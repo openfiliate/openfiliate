@@ -236,6 +236,12 @@ describe("setup UX fixes: webhooks and payouts", () => {
     expect(stdSecret.startsWith("whsec_")).toBe(true);
     const legacy = await t.send("POST", "/v1/webhooks", { programId: t.programId, url: "https://hooks.acme.io/of2", subscribedEvents: ["*"] }, t.H);
     expect(String(legacy.json.signingSecret ?? legacy.json.data?.signingSecret).startsWith("of_whsec_")).toBe(true);
+    // Who added each endpoint is recorded (Cloud's review of access added before an email was confirmed).
+    const audit = await t.db.prepare("SELECT actor_type, actor_id, target_id FROM audit_logs WHERE action = 'webhook.created' ORDER BY rowid").all<J>();
+    expect(audit.results.map((r) => [r.actor_type, r.actor_id, r.target_id])).toEqual([
+      ["merchant_user", "adm_owner", std.json.id ?? std.json.data?.id],
+      ["merchant_user", "adm_owner", legacy.json.id ?? legacy.json.data?.id],
+    ]);
   });
 
   it("reports payouts as not set up until a method is chosen (the default CSV export doesn't count)", async () => {

@@ -8480,7 +8480,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
   });
 
   app.post("/v1/webhooks", async (c) => {
-    const { ctx, db, bindings } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) {
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -8540,6 +8540,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         Date.now(),
       )
       .run();
+    // Who added the endpoint (a teammate, an API key or a connected app), e.g. for reviewing what an
+    // account set up before its email address was confirmed.
+    await service
+      .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "webhook.created", "webhook_endpoint", id, { url: body.url })
+      .catch(() => {});
     return c.json(
       { id, url: body.url, signingSecret: secret, signatureFormat: sigFormat, subscribedEvents: body.subscribedEvents ?? ["*"] },
       201,
