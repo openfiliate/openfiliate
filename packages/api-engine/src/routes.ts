@@ -210,6 +210,12 @@ export interface CreateEngineOptions {
   externalAuthVerifier?: (request: Request, orgId: string) => Promise<ExternalAuthResult>;
   /** Optional predicate identifying shared/unscoped default org IDs */
   isDefaultSharedOrg?: (orgId: string) => boolean;
+  /**
+   * True when one deployment serves many independent workspaces (Cloud). A request that names no
+   * workspace and no program then never lands in a "default" program: only a single-tenant
+   * deployment (self-host, default false) picks its newest active program for such a request.
+   */
+  multiTenant?: boolean;
   /** Optional host gateway routing resolver for custom short-link / portal domains */
   resolveGatewayDomainContext?: (
     request: Request,
@@ -1282,6 +1288,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     initRequest,
     externalAuthVerifier: options.externalAuthVerifier,
     isDefaultSharedOrg,
+    multiTenant: options.multiTenant === true,
     verifyExternalTaxGrant: options.verifyExternalTaxGrant,
     validateShortLinkDestination: options.validateShortLinkDestination,
     validatePartnerSignup: options.validatePartnerSignup,
@@ -9942,8 +9949,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
 
     if (!aff && body.mode === "join") {
-      const prog = resolvedProgramId
-        ? hasScopedOrg
+      // A named program that doesn't resolve is refused (never another program or workspace); with no
+      // program named, only the request's own workspace's newest program, and never on a multi-tenant
+      // host for a request that names no workspace.
+      const namedProgram = programRefFromInput(body) !== "";
+      const prog = namedProgram
+        ? !resolvedProgramId
+          ? null
+          : hasScopedOrg
           ? await db
               .prepare("SELECT * FROM programs WHERE id = ? AND org_id = ? AND status = 'active' LIMIT 1")
               .bind(resolvedProgramId, ctx.orgId)
@@ -9952,16 +9965,24 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
               .prepare("SELECT * FROM programs WHERE id = ? AND status = 'active' LIMIT 1")
               .bind(resolvedProgramId)
               .first<ProgramRow>()
-        : hasScopedOrg
+        : hasScopedOrg || !options.multiTenant
           ? await db
               .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
               .bind(ctx.orgId)
               .first<ProgramRow>()
-          : await db
-              .prepare("SELECT * FROM programs WHERE status = 'active' ORDER BY created_at DESC LIMIT 1")
-              .first<ProgramRow>();
+          : null;
       if (!prog) {
-        return c.json({ error: { code: "program_not_found", message: "No active partner program found to join" } }, 404);
+        return c.json(
+          {
+            error: {
+              code: "program_not_found",
+              message: namedProgram
+                ? "This program link isn't valid or the program isn't accepting partners. Ask the brand for its current sign-up link."
+                : "No active partner program found to join",
+            },
+          },
+          404,
+        );
       }
       const targetOrgId = prog.org_id || ctx.orgId;
       const targetCtx: TenantContext = { ...ctx, orgId: targetOrgId };

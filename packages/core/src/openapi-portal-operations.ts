@@ -491,7 +491,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "portalJoin",
     summary: "Apply to a program with email and password (also POST /portal/api/register); signs the applicant in",
     description:
-      "Creates a `pending` membership (or `active` when the program auto-approves and the applicant has no risk signal), the default referral link, and emails an address-verification link. Returns the session token in the body and as the `of_portal_sess` cookie, and the joined `programId`. Name the program with `programId` (`prg_…`); `programSlug` is a deprecated alias resolved inside this workspace only. Without either, the workspace's newest active program is used.\n\n" +
+      "Creates a `pending` membership (or `active` when the program auto-approves and the applicant has no risk signal), the default referral link, and emails an address-verification link. Returns the session token in the body and as the `of_portal_sess` cookie, and the joined `programId`. Name the program with `programId` (`prg_…`); `programSlug` is a deprecated alias resolved inside this workspace only. A program that is named but doesn't resolve (unknown, not active, or in another workspace) is refused with 404 `program_not_found`, never replaced by another program. Without either, the workspace's newest active program is used (never on a shared multi-tenant portal that names no workspace).\n\n" +
       "A declined applicant can re-apply after the brand's cooldown by sending the password of the first application (201 with `reapplied: true`). If the email is already an active partner in another program of this workspace, `password` must be that partner's password.",
     auth: "none",
     body: obj(

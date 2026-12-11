@@ -227,3 +227,61 @@ describe("portal API: programId canonical, programSlug a deprecated in-workspace
     expect((await call(`/v1/programs/${programId}`, { method: "PATCH", body: { slug, name: "Glow" } })).status).toBe(200);
   });
 });
+
+describe("a partner sign-up never lands in a program the partner didn't name", () => {
+  it("a named program that doesn't resolve is refused instead of falling back to another workspace's newest program", async () => {
+    const { call, sq } = await harness();
+    // The shared default workspace has no programs; another workspace has just created one.
+    insertProgram(sq, "prg_attacker", "org_attacker", "fresh", "Fresh Program");
+    const password = "correct-horse-battery-1";
+    // An old link (`/portal/join?program=acme`) whose slug no longer resolves.
+    const oldLink = await call("/portal/api/join", { headers: PUBLIC, body: { programSlug: "acme", displayName: "Ana", email: "ana@creator.test", password } });
+    expect([oldLink.status, oldLink.json.error?.code]).toEqual([404, "program_not_found"]);
+    expect(oldLink.json.error?.message).toMatch(/isn't valid|isn't accepting/);
+    const unknownId = await call("/portal/api/join", { headers: PUBLIC, body: { programId: "prg_gone", displayName: "Bo", email: "bo@creator.test", password } });
+    expect([unknownId.status, unknownId.json.error?.code]).toEqual([404, "program_not_found"]);
+    // No program named: never another workspace's program either.
+    const noProgram = await call("/portal/api/join", { headers: PUBLIC, body: { displayName: "Cy", email: "cy@creator.test", password } });
+    expect(noProgram.status).toBe(404);
+    expect((await call("/portal/api/public-default", { headers: PUBLIC })).status).toBe(404);
+    expect(sq.prepare("SELECT COUNT(*) AS n FROM affiliates").get()).toEqual({ n: 0 });
+    // The program's own ID still works from the shared portal.
+    const byId = await call("/portal/api/join", { headers: PUBLIC, body: { programId: "prg_attacker", displayName: "Di", email: "di@creator.test", password } });
+    expect([byId.status, byId.json.programId]).toEqual([201, "prg_attacker"]);
+  });
+
+  it("self-host: with no program named, the join form uses the instance's newest active program", async () => {
+    const { call } = await harness();
+    const created = await call("/v1/programs", { body: { name: "Solo", primaryLandingUrl: "https://solo.test" } });
+    const programId = created.json.data.id as string;
+    const joined = await call("/portal/api/join", { headers: PUBLIC, body: { displayName: "Ana", email: "ana@solo.test", password: "correct-horse-battery-1" } });
+    expect([joined.status, joined.json.programId]).toEqual([201, programId]);
+    expect((await call("/portal/api/public-default", { headers: PUBLIC })).json.program?.id).toBe(programId);
+  });
+
+  it("multi-tenant host: a request naming no workspace and no program never lands in a default program", async () => {
+    const { createOpenFiliateApp } = await import("../packages/api-engine/src/routes.js");
+    const { createSingleTenantPorts } = await import("../apps/self-host/src/index.ts");
+    const { db, sq } = createMemoryD1();
+    await applyDataPlaneSchema(db);
+    insertProgram(sq, "prg_shared", "org_default", "shared", "Shared");
+    const env = { DB: db, SIGNING_SECRET: "program_id_canonical_secret_32_bytes!!", OF_PUBLIC_ORIGIN: "https://partners.example.test" };
+    const mk = (multiTenant: boolean) =>
+      createOpenFiliateApp({ getBindings: () => env as never, getPorts: () => createSingleTenantPorts(env as never), multiTenant });
+    const join = (app: ReturnType<typeof mk>) =>
+      app.fetch(
+        new Request("https://partners.example.test/portal/api/join", {
+          method: "POST",
+          headers: PUBLIC,
+          body: JSON.stringify({ displayName: "Ana", email: `ana${Math.random()}@creator.test`, password: "correct-horse-battery-1" }),
+        }),
+        env as never,
+        { waitUntil: () => {}, passThroughOnException: () => {} } as never,
+      );
+    const cloud = await join(mk(true));
+    expect(cloud.status).toBe(404);
+    expect(sq.prepare("SELECT COUNT(*) AS n FROM affiliates").get()).toEqual({ n: 0 });
+    // The same request on a single-tenant host still joins the instance's program.
+    expect((await join(mk(false))).status).toBe(201);
+  });
+});

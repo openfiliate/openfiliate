@@ -146,6 +146,8 @@ export interface ExtendedRouteHelpers {
   }>;
   externalAuthVerifier?: (request: Request, orgId: string) => Promise<ExternalAuthResult>;
   isDefaultSharedOrg?: (orgId: string) => boolean;
+  /** See `CreateEngineOptions.multiTenant`. */
+  multiTenant?: boolean;
   verifyExternalTaxGrant?: (request: Request, affiliateId: string, orgId: string) => Promise<boolean>;
   validateShortLinkDestination?: (
     url: URL,
@@ -717,6 +719,18 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return null;
   };
   const isSharedDefaultOrg = (id: string) => id === "org_default" || Boolean(isDefaultSharedOrg?.(id));
+  /**
+   * The program a partner-portal request lands in when it names none: the newest active program of
+   * the request's own workspace. Never a program of another workspace, and on a multi-tenant host
+   * (Cloud) never for a request that names no workspace either (the shared default org).
+   */
+  const newestProgramOfRequestOrg = async (db: D1Database, orgId: string, hasScopedOrg: boolean): Promise<ProgramRow | null> => {
+    if (!hasScopedOrg && helpers.multiTenant) return null;
+    return db
+      .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+      .bind(orgId)
+      .first<ProgramRow>();
+  };
 
   // =========================================================================
   // 0. REAL AUTHENTICATION & RBAC ENFORCEMENT MIDDLEWARE ON /v1/* & /mcp
@@ -4873,14 +4887,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
-    const program =
-      (await db
-        .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-        .bind(ctx.orgId)
-        .first<ProgramRow>()) ??
-      (hasScopedOrg
-        ? null
-        : await db.prepare("SELECT * FROM programs WHERE status = 'active' ORDER BY created_at DESC LIMIT 1").first<ProgramRow>());
+    // Only this workspace's own programs: never the newest program of some other workspace.
+    const program = await newestProgramOfRequestOrg(db, ctx.orgId, hasScopedOrg);
     if (!program) return c.json({ error: { code: "program_not_found", message: "No active program available" } }, 404);
     return c.json({ program: await formatPublicProgram(db, program) });
   });
@@ -4949,24 +4957,26 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       !isSharedDefaultOrg(ctx.orgId);
 
     // `programId` is canonical; `programSlug` (deprecated) resolves only inside this workspace.
-    const resolvedRef = await resolvePortalProgramRef(db, programRefFromInput(body), {
-      orgId: ctx.orgId,
-      hasScopedOrg,
-      activeOnly: true,
-    });
-    const program =
-      (resolvedRef
-        ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(resolvedRef.id, resolvedRef.orgId).first<ProgramRow>()
-        : null) ??
-      (await db
-        .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-        .bind(ctx.orgId)
-        .first<ProgramRow>()) ??
-      (hasScopedOrg
-        ? null
-        : await db
-            .prepare("SELECT * FROM programs WHERE status = 'active' ORDER BY created_at DESC LIMIT 1")
-            .first<ProgramRow>());
+    // A named program that doesn't resolve is refused: falling back to some other program would put
+    // the partner's email, password and answers into a program (or workspace) they never chose.
+    const namedRef = programRefFromInput(body);
+    const resolvedRef = namedRef
+      ? await resolvePortalProgramRef(db, namedRef, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true })
+      : null;
+    if (namedRef && !resolvedRef) {
+      return c.json(
+        {
+          error: {
+            code: "program_not_found",
+            message: "This program link isn't valid or the program isn't accepting partners. Ask the brand for its current sign-up link.",
+          },
+        },
+        404,
+      );
+    }
+    const program = resolvedRef
+      ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(resolvedRef.id, resolvedRef.orgId).first<ProgramRow>()
+      : await newestProgramOfRequestOrg(db, ctx.orgId, hasScopedOrg);
     if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
     const targetCtx: TenantContext = { ...ctx, orgId: program.org_id };
 
