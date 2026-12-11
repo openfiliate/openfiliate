@@ -69,6 +69,44 @@ export function partnerDisplayNameError(name: unknown): string | null {
   return null;
 }
 
+/** Number of characters as a reader counts them (code points, so an emoji is one, never split). */
+function charCount(text: string): number {
+  return Array.from(text).length;
+}
+
+/**
+ * The validation message for a partner name a merchant sets (console / public API), or null when it
+ * is fine. Same length limit as partner-typed names (`PARTNER_DISPLAY_NAME_MAX_LENGTH`, counted after
+ * Unicode normalization with invisible characters removed) and no line breaks / control characters;
+ * the web-address rule is left to partner-typed names. An empty name is left to the caller.
+ */
+export function merchantPartnerDisplayNameError(name: unknown, field = "displayName"): string | null {
+  if (name === undefined || name === null) return null;
+  if (typeof name !== "string") return `${field} must be text.`;
+  if (/[\u0000-\u001f\u007f]/.test(name)) return `${field} can't contain line breaks or control characters.`;
+  if (charCount(name.normalize("NFKC").replace(INVISIBLE, "").trim()) > PARTNER_DISPLAY_NAME_MAX_LENGTH) {
+    return `${field} can be at most ${PARTNER_DISPLAY_NAME_MAX_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/**
+ * A partner name from a source that can't be asked to retype it (imports, provider webhooks, store
+ * plugins): control and invisible characters removed, whitespace collapsed, and cut to
+ * `PARTNER_DISPLAY_NAME_MAX_LENGTH` characters (never in the middle of a character). Returns "" when
+ * nothing is left, so the caller can fall back (for example to the email's local part).
+ */
+export function clampPartnerDisplayName(name: unknown): string {
+  if (typeof name !== "string") return "";
+  const clean = name
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return Array.from(clean).slice(0, PARTNER_DISPLAY_NAME_MAX_LENGTH).join("").trim();
+}
+
 /**
  * A safe display name from a name we did not ask the person to type (e.g. their Google profile, or a
  * name saved before the rule existed): web-address-looking words are dropped and it is cut to the

@@ -11,10 +11,13 @@ import {
   partnerSenderName,
   partnerDisplayNameError,
   sanitizePartnerDisplayName,
+  merchantPartnerDisplayNameError,
+  clampPartnerDisplayName,
   describeCommissionTerms,
   nextScheduledPayoutAt,
   type PartnerCommissionTerms,
   CURRENCY_EXPONENTS,
+  moneyAmountInputError,
   taxYearBoundsMs,
   taxYearOf,
   buildAccrualLines,
@@ -3698,7 +3701,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           canMintPortalSso ? body.externalCustomerId || null : null,
           rawEmail,
           normEmail,
-          (rawDisplayName || rawEmail.split("@")[0] || "Advocate").trim(),
+          // Sent from the browser: cut to the display-name limit like every other partner name.
+          clampPartnerDisplayName(rawDisplayName) || clampPartnerDisplayName(rawEmail.split("@")[0]) || "Advocate",
           widgetSubnet,
           program.terms_version ?? 1,
           JSON.stringify({ source: REFERRAL_WIDGET_SOURCE }),
@@ -3974,6 +3978,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (typeof body?.programId !== "string" || !body.programId.trim()) createAffErrors.push({ field: "programId", message: "programId is required (get it from GET /v1/programs)." });
     if (typeof body?.email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) createAffErrors.push({ field: "email", message: "email must be the partner's email address." });
     if (typeof body?.displayName !== "string" || !body.displayName.trim()) createAffErrors.push({ field: "displayName", message: "displayName is required (the partner's name as shown to them and in the console)." });
+    else {
+      const nameProblem = merchantPartnerDisplayNameError(body.displayName);
+      if (nameProblem) createAffErrors.push({ field: "displayName", message: nameProblem });
+    }
     if (createAffErrors.length > 0) return c.json(validationErrorBody(createAffErrors), 400);
     // A key limited to one program can only add partners to that program.
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
@@ -5650,6 +5658,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       immediatePayable?: boolean;
       idempotencyKey?: string;
     };
+    const bonusAmountProblem = moneyAmountInputError(body.amountMinor, "amountMinor", { positive: true });
+    if (bonusAmountProblem) return c.json(validationErrorBody([{ field: "amountMinor", message: bonusAmountProblem }]), 400);
     const resolvedAffiliateId = affiliateIdFromParam ?? body.affiliateId ?? "";
     let resolvedProgramId = body.programId ?? "";
     if (!resolvedProgramId && resolvedAffiliateId) {
@@ -5761,6 +5771,31 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       buyerCardFingerprint?: string;
       referrerDomain?: string;
     };
+    // Amounts are whole minor units in 0…MAX_MONEY_AMOUNT_MINOR (1e12). A negative "sale" is refused:
+    // refunds go through POST /v1/conversions/:id/refund or POST /v1/refunds.
+    {
+      const amountErrors: Array<{ field: string; message: string }> = [];
+      for (const field of ["amountMinor", "grossAmountMinor", "taxAmountMinor", "storeFeeAmountMinor"] as const) {
+        if (body[field] === undefined || body[field] === null) continue;
+        const problem = moneyAmountInputError(body[field], field);
+        if (problem) amountErrors.push({ field, message: problem });
+      }
+      if (body.lineItems !== undefined && body.lineItems !== null) {
+        if (!Array.isArray(body.lineItems)) {
+          amountErrors.push({ field: "lineItems", message: "lineItems must be an array of { skuCode, grossAmountMinor }." });
+        } else {
+          body.lineItems.forEach((li, i) => {
+            for (const field of ["grossAmountMinor", "taxAmountMinor", "storeFeeAmountMinor"] as const) {
+              const v = (li as Record<string, unknown> | null)?.[field];
+              if (v === undefined && field !== "grossAmountMinor") continue;
+              const problem = moneyAmountInputError(v, `lineItems[${i}].${field}`);
+              if (problem) amountErrors.push({ field: `lineItems[${i}].${field}`, message: problem });
+            }
+          });
+        }
+      }
+      if (amountErrors.length) return c.json(validationErrorBody(amountErrors), 400);
+    }
     // Currency is validated up front for every conversion (attributed or not), so no record is
     // ever stored with a code we cannot convert or report on.
     if (body.currency !== undefined) {
@@ -5853,6 +5888,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       );
     }
     body.reason = manualReason;
+    for (const field of ["refundAmountMinor", "refundGrossAmountMinor"] as const) {
+      if (body[field] === undefined || body[field] === null) continue;
+      const problem = moneyAmountInputError(body[field], field);
+      if (problem) return c.json(validationErrorBody([{ field, message: problem }]), 400);
+    }
     // A partial refund is only recognised as a retry by its key: without one, a retried request would
     // claw the partner's commission back twice. Full refunds are naturally idempotent.
     const refundKey = c.req.header("Idempotency-Key") ?? body.externalRefundId ?? body.idempotencyKey;
@@ -7514,6 +7554,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (!orderId) errors.push({ field: "orderId", message: "orderId of the original sale is required" });
     if (body.fullRefund !== true && !(Number.isInteger(amount) && (amount as number) > 0)) {
       errors.push({ field: "amountMinor", message: "amountMinor must be a positive integer (minor units), or send fullRefund: true" });
+    } else if (amount !== undefined && amount !== null) {
+      const problem = moneyAmountInputError(amount, "amountMinor", { positive: body.fullRefund !== true });
+      if (problem) errors.push({ field: "amountMinor", message: problem });
     }
     const ccy = body.currency?.trim().toUpperCase();
     if (ccy !== undefined && !/^[A-Z]{3}$/.test(ccy)) errors.push({ field: "currency", message: "currency must be a 3-letter ISO 4217 code" });

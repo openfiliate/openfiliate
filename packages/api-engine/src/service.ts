@@ -43,6 +43,7 @@ import {
   signPayloadToken as signEmailPrefsToken,
   formatMinorCurrency,
   isSafePublicHttpUrl,
+  moneyAmountInputError,
   mulBps,
   normalizeCouponCode,
   normalizeEmail,
@@ -3356,6 +3357,15 @@ export class OpenFiliateService {
     riskScore?: number;
   }> {
     const now = input.nowMs ?? Date.now();
+    // Every ingestion path (API, SDK, webhooks, imports, MCP) gets the same money bounds: whole minor
+    // units in 0…MAX_MONEY_AMOUNT_MINOR. Anything else is not recorded (refunds have their own path).
+    {
+      const amounts: unknown[] = [input.grossAmountMinor, input.taxAmountMinor, input.storeFeeAmountMinor];
+      for (const li of input.lineItems ?? []) amounts.push(li?.grossAmountMinor, li?.taxAmountMinor, li?.storeFeeAmountMinor);
+      if (amounts.some((v, i) => (v != null || i === 0) && moneyAmountInputError(v, "amount") !== null)) {
+        return { attributed: false, reason: "invalid_amount" };
+      }
+    }
     const program = await db
       .prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?")
       .bind(input.programId, ctx.orgId)
@@ -8899,6 +8909,8 @@ export class OpenFiliateService {
     if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
       throw new Error("Manual commission amountMinor must be a positive integer");
     }
+    const amountProblem = moneyAmountInputError(amountMinor, "amountMinor", { positive: true });
+    if (amountProblem) throw new Error(amountProblem);
     const reason = input.reason.trim();
     if (reason.length < 3) {
       throw new Error("A memo / reason (min 3 characters) is required for manual commission adjustments");

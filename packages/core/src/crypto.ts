@@ -516,9 +516,18 @@ export function escapeCsvCell(value: unknown): string {
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : '""';
   if (typeof value === "boolean") return String(value);
   const normalized = String(value).replace(/\r\n|\r|\n/g, " ");
-  const isSignedNumber = /^\s*[-+]?\d+(?:\.\d+)?\s*$/.test(normalized);
-  const safe = !isSignedNumber && /^\s*[=+\-@|\t]/.test(normalized) ? `'${normalized}` : normalized;
-  return `"${safe.replace(/"/g, '""')}"`;
+  return `"${neutralizeCsvFormula(normalized).replace(/"/g, '""')}"`;
+}
+
+/**
+ * The one OWASP spreadsheet formula-injection guard every CSV export uses (server exports through
+ * `escapeCsvCell`, browser downloads through `@openfiliate/ui`'s cell writer): a cell whose text
+ * starts — optionally after whitespace — with `=`, `+`, `-`, `@`, `|`, tab, CR or LF is prefixed with
+ * `'` so spreadsheet apps show it as text. Plain signed numbers ("-24.50") are left as they are.
+ */
+export function neutralizeCsvFormula(text: string): string {
+  if (/^\s*[-+]?\d+(?:\.\d+)?\s*$/.test(text)) return text;
+  return /^\s*[=+\-@|\t\r\n]/.test(text) ? `'${text}` : text;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { hasMlmCycle, normalizeCouponCode, normalizeEmail } from "@openfiliate/core";
+import { clampPartnerDisplayName, hasMlmCycle, normalizeCouponCode, normalizeEmail } from "@openfiliate/core";
 
 export interface ImportedAffiliateInput {
   referralHandle: string;
@@ -92,7 +92,8 @@ export function buildCompetitorMigrationPlan(
     affiliates.push({
       ...row,
       email: emailClean,
-      displayName: (typeof row.displayName === "string" && row.displayName.trim()) || handle,
+      // Imported names are cut to the display-name limit (never refused: the row still imports).
+      displayName: clampPartnerDisplayName(row.displayName) || handle,
       referralHandle: handle,
       parentReferralHandle: row.parentReferralHandle
         ? row.parentReferralHandle.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "")

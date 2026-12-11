@@ -10,17 +10,17 @@ import {
   type PaginationState,
   type SortingState,
 } from "@tanstack/react-table";
+import { neutralizeCsvFormula } from "@openfiliate/core";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
 
 /**
- * OWASP spreadsheet formula-injection guard (`=`, `+`, `-`, `@`, `\t`, `\r`) + RFC 4180 CSV escaping (`4.4.4`).
+ * OWASP spreadsheet formula-injection guard (the shared `neutralizeCsvFormula`: `=`, `+`, `-`, `@`,
+ * `|`, tab, CR, LF, also after leading whitespace) + RFC 4180 CSV escaping (`4.4.4`).
  */
 export function escapeCsvCell(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
-  let str = typeof raw === "object" ? JSON.stringify(raw) : String(raw);
-  if (/^[=+\-@\t\r]/.test(str) && !/^-[0-9]+(\.[0-9]+)?$/.test(str)) {
-    str = `'${str}`;
-  }
+  if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
+  const str = neutralizeCsvFormula(typeof raw === "object" ? JSON.stringify(raw) : String(raw));
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

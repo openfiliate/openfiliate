@@ -15,6 +15,7 @@ import {
   parseLandingPage,
   partnerSenderName,
   partnerDisplayNameError,
+  merchantPartnerDisplayNameError,
   sanitizePartnerDisplayName,
   describeCommissionTerms,
   type PartnerCommissionTerms,
@@ -36,6 +37,7 @@ import {
   escapeHtml,
   extractIpSubnet,
   formatMinorCurrency,
+  moneyAmountInputError,
   generateBrandThemeTokens,
   getCurrencyMinorExponent,
   getEnabledLocales,
@@ -2438,6 +2440,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       eventKind?: "initial" | "renewal" | "one_time" | "upgrade" | "downgrade" | "lead";
       ttlMs?: number;
     };
+    const clientTokenAmountProblem = moneyAmountInputError(body.amountMinor ?? 0, "amountMinor");
+    if (clientTokenAmountProblem) {
+      return c.json({ error: { code: "validation_failed", message: clientTokenAmountProblem, field: "amountMinor" } }, 400);
+    }
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -11937,9 +11943,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       programMinPayoutMinor: prog.min_payout_minor,
     });
     const effectiveMinPayout = instantSettings.minPayoutMinor;
-    const rawReqAmt = body.amountMinor != null ? Math.floor(Number(body.amountMinor)) : null;
-    if (rawReqAmt != null && (!Number.isSafeInteger(rawReqAmt) || rawReqAmt <= 0)) {
-      return c.json({ error: { code: "invalid_amount", message: "amountMinor must be a positive integer" } }, 400);
+    const rawReqAmt = body.amountMinor != null ? Number(body.amountMinor) : null;
+    if (rawReqAmt != null && moneyAmountInputError(rawReqAmt, "amountMinor", { positive: true })) {
+      return c.json(
+        { error: { code: "invalid_amount", message: moneyAmountInputError(rawReqAmt, "amountMinor", { positive: true }), field: "amountMinor" } },
+        400,
+      );
     }
     const requestedMinor = rawReqAmt ? Math.min(bal.payableMinor, rawReqAmt) : bal.payableMinor;
     if (requestedMinor < effectiveMinPayout || requestedMinor <= 0) {
@@ -12246,6 +12255,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       displayName?: string;
       stripeCustomerId?: string;
     };
+    const embedNameProblem = merchantPartnerDisplayNameError(body.displayName);
+    if (embedNameProblem) {
+      return c.json({ error: { code: "validation_failed", message: embedNameProblem, field: "displayName" } }, 400);
+    }
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }

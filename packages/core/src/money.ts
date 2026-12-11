@@ -240,6 +240,32 @@ export function majorToMinorUnits(majorAmount: number, currency: string): number
   return Math.round(majorAmount * 10 ** exp);
 }
 
+/**
+ * Largest money amount accepted from any external input (public API, webhooks, imports, MCP):
+ * 1,000,000,000,000 minor units — $10,000,000,000.00 in a 2-decimal currency, ¥1,000,000,000,000,
+ * ~US$40M in VND/IDR. Far above any single real sale, refund, bonus or payout, while sums of many
+ * capped amounts (and amount × bps, done in BigInt) stay well inside Number.MAX_SAFE_INTEGER.
+ */
+export const MAX_MONEY_AMOUNT_MINOR = 1_000_000_000_000;
+
+/**
+ * Checks one money amount from an external input. Returns a plain-English problem that names the
+ * field, or null when the value is a whole number of minor units in 0…MAX_MONEY_AMOUNT_MINOR
+ * (1…MAX when `positive`).
+ */
+export function moneyAmountInputError(value: unknown, field: string, opts?: { positive?: boolean }): string | null {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    return `${field} must be a whole number of minor units (for example 1999 for 19.99).`;
+  }
+  if (opts?.positive ? value < 1 : value < 0) {
+    return opts?.positive ? `${field} must be greater than zero.` : `${field} can't be negative.`;
+  }
+  if (value > MAX_MONEY_AMOUNT_MINOR) {
+    return `${field} is too large: the maximum is ${MAX_MONEY_AMOUNT_MINOR} minor units.`;
+  }
+  return null;
+}
+
 export function assertSafeMinor(amount: number, label = "amount"): void {
   if (!Number.isSafeInteger(amount)) {
     throw new Error(`Invalid minor monetary integer for ${label}: ${String(amount)}`);

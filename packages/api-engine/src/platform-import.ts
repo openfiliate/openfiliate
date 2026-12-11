@@ -1,9 +1,11 @@
 import {
+  clampPartnerDisplayName,
   createId,
   decryptField,
   deriveDeterministicId,
   hasMlmCycle,
   majorToMinorUnits,
+  MAX_MONEY_AMOUNT_MINOR,
   normalizeCouponCode,
   normalizeEmail,
   normalizeLocale,
@@ -745,7 +747,7 @@ async function importPartners(deps: PlatformImportDeps, st: RunState, items: Sou
           p.sourceId.slice(0, 120),
           email,
           normalizedEmail,
-          (p.name || handle).slice(0, 120),
+          clampPartnerDisplayName(p.name) || handle,
           status,
           p.createdAt ?? now,
           status === "active" ? now : null,
@@ -922,6 +924,12 @@ async function importCommissions(deps: PlatformImportDeps, st: RunState, items: 
     if (!c.sourceId || !Number.isSafeInteger(c.amountMinor)) {
       st.counts.commissions.skipped++;
       addError(st, { entity: "commission", sourceId: c.sourceId || null, kind: "skipped", message: "Skipped: missing id or amount." });
+      continue;
+    }
+    // Same bound as every other money input (history rows may be negative adjustments).
+    if (Math.abs(c.amountMinor) > MAX_MONEY_AMOUNT_MINOR) {
+      st.counts.commissions.skipped++;
+      addError(st, { entity: "commission", sourceId: c.sourceId, kind: "skipped", message: `Skipped: amount is larger than ${MAX_MONEY_AMOUNT_MINOR} minor units.` });
       continue;
     }
     const partner = c.partnerSourceId ? await recordFor(db, st, "partner", c.partnerSourceId) : null;

@@ -31,6 +31,19 @@ export interface CreateAuthOptions {
    * on request (`/api/auth/send-verification-email`); following the link verifies and signs in.
    */
   sendVerificationEmail?: (input: { email: string; name: string | null; url: string }) => Promise<void>;
+  /**
+   * Enumeration-safe email sign-up (OWASP). When set together with `sendVerificationEmail`, sign-up
+   * never signs anyone in and answers an address that already has an account exactly like a new one
+   * (`200 { token: null, user }`, same password-hashing work). Instead of creating a duplicate, this
+   * callback tells the existing owner that someone tried to register (offer sign-in / reset). New
+   * accounts get in through the emailed verification link (`autoSignInAfterVerification`).
+   */
+  onExistingAccountSignUp?: (input: { email: string; name: string | null }, request?: Request) => Promise<void>;
+  /**
+   * Runs Better Auth's deferred work (verification / existing-account emails) after the response,
+   * e.g. `(p) => ctx.waitUntil(p)`, so sending mail adds no timing difference to sign-up.
+   */
+  runInBackground?: (promise: Promise<unknown>) => void;
 }
 
 /**
@@ -66,6 +79,7 @@ function buildBaseAuthOptions(opts: CreateAuthOptions) {
   const effectiveSecret = effectiveBetterAuthSecret(opts.secret, opts.baseURL);
   const googleClientId = opts.googleClientId?.trim();
   const googleClientSecret = opts.googleClientSecret?.trim();
+  const enumerationSafeSignUp = Boolean(opts.sendVerificationEmail && opts.onExistingAccountSignUp);
 
   return {
     appName: "OpenFiliate",
@@ -153,7 +167,16 @@ function buildBaseAuthOptions(opts: CreateAuthOptions) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
-      autoSignIn: true,
+      // Enumeration-safe sign-up: no session from sign-up itself (new accounts sign in through the
+      // verification link), so a new and an existing address get the same answer.
+      autoSignIn: !enumerationSafeSignUp,
+      ...(enumerationSafeSignUp
+        ? {
+            onExistingUserSignUp: async ({ user }: { user: { email: string; name?: string | null } }, request?: Request) => {
+              await opts.onExistingAccountSignUp!({ email: user.email, name: user.name ?? null }, request);
+            },
+          }
+        : {}),
       password: {
         hash: (password) => hashPassword(password),
         verify: ({ hash, password }) => verifyPassword(password, hash),
@@ -179,6 +202,7 @@ function buildBaseAuthOptions(opts: CreateAuthOptions) {
       ipAddress: {
         ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"],
       },
+      ...(opts.runInBackground ? { backgroundTasks: { handler: opts.runInBackground } } : {}),
       ...(cookieDomain
         ? {
             crossSubDomainCookies: {
