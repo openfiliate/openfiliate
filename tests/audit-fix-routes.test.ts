@@ -23,6 +23,9 @@ vi.mock("../packages/auth/src/index.ts", async (importOriginal) => {
     // The mocked session stands for a real Google sign-in (Google linked and vouching for the address).
     betterAuthGoogleVouchesFor: async (...args: unknown[]) =>
       google.session ? true : (orig.betterAuthGoogleVouchesFor as (...a: unknown[]) => Promise<boolean>)(...args),
+    // …with no password left that no one proved through the mailbox.
+    betterAuthCredentialsTrusted: async (...args: unknown[]) =>
+      google.session ? true : (orig.betterAuthCredentialsTrusted as (...a: unknown[]) => Promise<boolean>)(...args),
   };
 });
 

@@ -43,6 +43,15 @@ export interface CreateAuthOptions {
    */
   emailConfirmation?: { password: string | null };
   /**
+   * Host hook: the mailbox owner just proved the address on an account whose earlier sign-in methods
+   * may have been someone else's (email confirmation, or Google proving the address while an unproven
+   * password existed). Better Auth sessions and the `users.session_version` mirror are already revoked;
+   * the host revokes its own long-lived access issued to that account before the proof (OAuth grants,
+   * API keys it minted, ...). `revokeIntegrations` is false when the prover is evidently the same person
+   * who set the account up (they confirmed with the sign-up password), so their integrations are kept.
+   */
+  onAccessBeforeProofRevoked?: (input: { userId: string; email: string; revokeIntegrations: boolean }) => Promise<void>;
+  /**
    * Enumeration-safe email sign-up (OWASP). When set together with `sendVerificationEmail`, sign-up
    * never signs anyone in and answers an address that already has an account exactly like a new one
    * (`200 { token: null, user }`, same password-hashing work). Instead of creating a duplicate, this
@@ -91,48 +100,53 @@ export async function markBetterAuthCredentialsProven(db: D1Database, userId: st
     .catch(() => {});
 }
 
-/**
- * Whether the account's sign-in methods can be trusted to belong to the address owner: it has no
- * password, its password was set by someone who proved the mailbox (see
- * {@link markBetterAuthCredentialsProven}), or Google vouched for the address. A password chosen at
- * sign-up and never re-proven may be an earlier registrant's (account pre-hijacking), so hosts must not
- * hand such an account anything keyed only by its email address (e.g. memberships of other records).
- */
-export async function betterAuthCredentialsTrusted(db: D1Database, userId: string): Promise<boolean> {
-  if (!userId) return false;
+async function credentialState(db: D1Database, userId: string): Promise<{ creds: number; proven: boolean } | null> {
   const row = await db
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM ba_account WHERE user_id = ? AND provider_id = 'credential') AS creds,
-         (SELECT COUNT(*) FROM ba_account WHERE user_id = ? AND provider_id = 'google') AS google,
          (SELECT COUNT(*) FROM ba_verification WHERE identifier = ?) AS proven`,
     )
-    .bind(userId, userId, `${EMAIL_PROVEN_PREFIX}${userId}`)
-    .first<{ creds: number; google: number; proven: number }>()
+    .bind(userId, `${EMAIL_PROVEN_PREFIX}${userId}`)
+    .first<{ creds: number; proven: number }>()
     .catch(() => null);
-  if (!row) return false;
-  return Number(row.creds) === 0 || Number(row.proven) > 0 || Number(row.google) > 0;
+  return row ? { creds: Number(row.creds), proven: Number(row.proven) > 0 } : null;
 }
 
 /**
- * Whether Google vouches for `email` on this account: a linked Google account whose ID token (as
- * received from Google's token endpoint at sign-in) names this exact address as verified. A verified
- * address alone is not enough for "Sign in with Google" hand-offs: it may have been confirmed by a
- * prefetched link, and the password may be an earlier registrant's.
+ * Whether the account's sign-in methods can be trusted to belong to the address owner: it has no
+ * password, or its password was set by someone who proved the mailbox (see
+ * {@link markBetterAuthCredentialsProven}). A linked Google account does not make an unproven password
+ * trustworthy: a password chosen at sign-up and never re-proven may be an earlier registrant's (account
+ * pre-hijacking), so hosts must not hand such an account anything keyed only by its email address
+ * (e.g. memberships of other records). Google proving the address drops such a password (see the
+ * account-link guard and Google sign-in below), after which the account is trusted again.
  */
-export async function betterAuthGoogleVouchesFor(db: D1Database, userId: string, email: string): Promise<boolean> {
-  if (!userId || !email) return false;
-  const row = await db
-    .prepare("SELECT id_token FROM ba_account WHERE user_id = ? AND provider_id = 'google' ORDER BY updated_at DESC LIMIT 1")
-    .bind(userId)
-    .first<{ id_token: string | null }>()
-    .catch(() => null);
+export async function betterAuthCredentialsTrusted(db: D1Database, userId: string): Promise<boolean> {
+  if (!userId) return false;
+  const state = await credentialState(db, userId);
+  if (!state) return false;
+  return state.creds === 0 || state.proven;
+}
+
+const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
+
+/**
+ * Whether a Google ID token (as received from Google's token endpoint) says Google verified `email`:
+ * issued by Google, for this app when the client ID is known, naming this exact address as verified.
+ */
+function googleIdTokenVouchesFor(idToken: unknown, email: string, googleClientId?: string | null): boolean {
   try {
-    const payload = String(row?.id_token ?? "").split(".")[1] ?? "";
-    if (!payload) return false;
+    const payload = String(idToken ?? "").split(".")[1] ?? "";
+    if (!payload || !email) return false;
     const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(payload.length / 4) * 4, "="));
-    const claims = JSON.parse(json) as { email?: unknown; email_verified?: unknown };
+    const claims = JSON.parse(json) as { iss?: unknown; aud?: unknown; email?: unknown; email_verified?: unknown };
+    const clientId = googleClientId?.trim();
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     return (
+      typeof claims.iss === "string" &&
+      GOOGLE_ISSUERS.has(claims.iss) &&
+      (!clientId || audiences.includes(clientId)) &&
       typeof claims.email === "string" &&
       claims.email.trim().toLowerCase() === email.trim().toLowerCase() &&
       (claims.email_verified === true || claims.email_verified === "true")
@@ -143,17 +157,47 @@ export async function betterAuthGoogleVouchesFor(db: D1Database, userId: string,
 }
 
 /**
- * The address was just proven by someone who may not be whoever set the account up. Every session is
- * revoked and the earlier password is replaced by `newPasswordHash` (chosen by the prover) or dropped.
+ * Whether Google vouches for `email` on this account: a linked Google account whose ID token (as
+ * received from Google's token endpoint at sign-in) names this exact address as verified. A verified
+ * address alone is not enough for "Sign in with Google" hand-offs: it may have been confirmed by a
+ * prefetched link, and the password may be an earlier registrant's. Hand-offs must ALSO require
+ * {@link betterAuthCredentialsTrusted}: Better Auth does not record how a session signed in, so a
+ * session on an account that still has an unproven password may be that earlier registrant's.
  */
-async function revokeUnprovenAccess(db: D1Database, user: { id: string; email: string }, newPasswordHash: string | null): Promise<void> {
+export async function betterAuthGoogleVouchesFor(db: D1Database, userId: string, email: string, googleClientId?: string | null): Promise<boolean> {
+  if (!userId || !email) return false;
+  const row = await db
+    .prepare("SELECT id_token FROM ba_account WHERE user_id = ? AND provider_id = 'google' ORDER BY updated_at DESC LIMIT 1")
+    .bind(userId)
+    .first<{ id_token: string | null }>()
+    .catch(() => null);
+  return googleIdTokenVouchesFor(row?.id_token, email, googleClientId);
+}
+
+/**
+ * The address was just proven by someone who may not be whoever set the account up. Every session
+ * (except `exceptSessionId`, the prover's own) is revoked, the earlier password is replaced by
+ * `newPasswordHash` (chosen by the prover) or dropped, and the host revokes its own long-lived access.
+ */
+async function revokeUnprovenAccess(
+  db: D1Database,
+  user: { id: string; email: string },
+  newPasswordHash: string | null,
+  opts: {
+    exceptSessionId?: string;
+    revokeIntegrations: boolean;
+    onRevoked?: CreateAuthOptions["onAccessBeforeProofRevoked"];
+  },
+): Promise<void> {
   const nowMs = Date.now();
   await db
     .batch([
       newPasswordHash
         ? db.prepare("UPDATE ba_account SET password = ?, updated_at = ? WHERE user_id = ? AND provider_id = 'credential'").bind(newPasswordHash, nowMs, user.id)
         : db.prepare("DELETE FROM ba_account WHERE user_id = ? AND provider_id = 'credential'").bind(user.id),
-      db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(user.id),
+      opts.exceptSessionId
+        ? db.prepare("DELETE FROM ba_session WHERE user_id = ? AND id != ?").bind(user.id, opts.exceptSessionId)
+        : db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(user.id),
     ])
     .catch(() => {});
   await markBetterAuthCredentialsProven(db, user.id);
@@ -166,15 +210,55 @@ async function revokeUnprovenAccess(db: D1Database, user: { id: string; email: s
     .bind(user.email.trim().toLowerCase())
     .run()
     .catch(() => {});
-  // Hosts that mirror credentials into their own user table (Cloud control plane). That table has no
-  // email_verified column; the address is already known to be unverified here.
+  // Hosts that mirror credentials into their own user table (Cloud control plane). A legacy password
+  // mirrored there is retired with the unproven one.
   await db
-    .prepare(
-      "UPDATE users SET password_hash = 'reset_required', session_version = COALESCE(session_version, 1) + 1 WHERE LOWER(email) = LOWER(?) AND password_hash IS NOT NULL",
-    )
+    .prepare("UPDATE users SET password_hash = 'reset_required' WHERE LOWER(email) = LOWER(?) AND password_hash IS NOT NULL")
     .bind(user.email)
     .run()
     .catch(() => {});
+  // Every session token keyed to that table's version ends, whether or not the row has a password:
+  // rows created for Better Auth users have none, and a session minted from an unproven sign-in (e.g. a
+  // workspace switch) must not survive the owner's proof.
+  await db
+    .prepare("UPDATE users SET session_version = COALESCE(session_version, 1) + 1 WHERE id = ? OR LOWER(email) = LOWER(?)")
+    .bind(user.id, user.email)
+    .run()
+    .catch(() => {});
+  if (opts.onRevoked) {
+    await opts.onRevoked({ userId: user.id, email: user.email, revokeIntegrations: opts.revokeIntegrations }).catch(() => {});
+  }
+}
+
+/**
+ * Google just proved the address on this account (a link, or a sign-in with a linked Google account).
+ * If a password set before any mailbox proof is still there, it may be an earlier registrant's: it is
+ * dropped and every other session and host-issued access ends. Then the account is marked proven (and
+ * its address verified).
+ */
+async function proveAddressThroughGoogle(
+  db: D1Database,
+  user: { id: string; email: string; emailVerified: boolean },
+  opts: { exceptSessionId?: string; onRevoked?: CreateAuthOptions["onAccessBeforeProofRevoked"] },
+): Promise<void> {
+  const state = await credentialState(db, user.id);
+  if (!state) return;
+  if (!state.proven && (state.creds > 0 || !user.emailVerified)) {
+    await revokeUnprovenAccess(db, user, null, {
+      exceptSessionId: opts.exceptSessionId,
+      revokeIntegrations: state.creds > 0,
+      onRevoked: opts.onRevoked,
+    });
+  } else if (!state.proven) {
+    await markBetterAuthCredentialsProven(db, user.id);
+  }
+  if (!user.emailVerified) {
+    await db
+      .prepare("UPDATE ba_user SET email_verified = 1, updated_at = ? WHERE id = ?")
+      .bind(Date.now(), user.id)
+      .run()
+      .catch(() => {});
+  }
 }
 
 function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (email: string) => Promise<void>) {
@@ -224,25 +308,59 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
           // Pre-account-hijack guard. Email/password sign-up does not prove ownership of the
           // address, so someone can register a victim's email first. When the real owner later
           // signs in with a provider that HAS verified the address, the provider account is linked
-          // to that same user. Any password set while the address was unverified is dropped at
-          // that moment (and existing sessions are revoked), so the earlier registrant is locked
-          // out instead of keeping a working password on the owner's account.
+          // to that same user. Any password not set through a mailbox proof is dropped at that
+          // moment (and existing sessions are revoked), so the earlier registrant is locked out
+          // instead of keeping a working password on the owner's account. This holds even when the
+          // address already looks verified: older confirmation links were GETs a mail scanner could
+          // spend. Only Google's own ID token for this app, saying it verified this exact address,
+          // counts as proof (and only then is the address marked verified).
           before: async (account) => {
             const providerId = String((account as { providerId?: string }).providerId ?? "");
             const userId = String((account as { userId?: string }).userId ?? "");
-            if (!userId || !providerId || providerId === "credential") return;
+            if (!userId || providerId !== "google") return;
             const userRow = await opts.db
               .prepare("SELECT email, email_verified FROM ba_user WHERE id = ? LIMIT 1")
               .bind(userId)
               .first<{ email: string; email_verified: number }>()
               .catch(() => null);
-            if (!userRow || userRow.email_verified) return;
-            await revokeUnprovenAccess(opts.db, { id: userId, email: userRow.email }, null);
-            await opts.db
-              .prepare("UPDATE ba_user SET email_verified = 1, updated_at = ? WHERE id = ?")
-              .bind(Date.now(), userId)
-              .run()
-              .catch(() => {});
+            if (!userRow) return;
+            if (!googleIdTokenVouchesFor((account as { idToken?: unknown }).idToken, userRow.email, googleClientId)) return;
+            await proveAddressThroughGoogle(
+              opts.db,
+              { id: userId, email: userRow.email, emailVerified: Boolean(userRow.email_verified) },
+              { onRevoked: opts.onAccessBeforeProofRevoked },
+            );
+          },
+        },
+      },
+      session: {
+        create: {
+          // A sign-in with an already-linked Google account proves the address too. Accounts linked
+          // before the guard above covered verified addresses may still carry an earlier registrant's
+          // password: it is dropped here, and every other session ends (this one is the owner's).
+          after: async (session, ctx) => {
+            const path = String((ctx as { path?: string } | null | undefined)?.path ?? "");
+            const params = (ctx as { params?: Record<string, unknown> } | null | undefined)?.params ?? {};
+            const body = (ctx as { body?: Record<string, unknown> } | null | undefined)?.body ?? {};
+            const viaGoogle =
+              (path.startsWith("/callback/") && (params.id === "google" || path === "/callback/google")) ||
+              (path === "/sign-in/social" && body.provider === "google" && Boolean(body.idToken));
+            const s = session as { id?: string; userId?: string };
+            if (!viaGoogle || !s.id || !s.userId) return;
+            const userRow = await opts.db
+              .prepare("SELECT email, email_verified FROM ba_user WHERE id = ? LIMIT 1")
+              .bind(s.userId)
+              .first<{ email: string; email_verified: number }>()
+              .catch(() => null);
+            if (!userRow) return;
+            const state = await credentialState(opts.db, s.userId);
+            if (!state || state.proven) return;
+            if (!(await betterAuthGoogleVouchesFor(opts.db, s.userId, userRow.email, googleClientId))) return;
+            await proveAddressThroughGoogle(
+              opts.db,
+              { id: s.userId, email: userRow.email, emailVerified: Boolean(userRow.email_verified) },
+              { exceptSessionId: s.id, onRevoked: opts.onAccessBeforeProofRevoked },
+            );
           },
         },
       },
@@ -326,9 +444,9 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
               }
               const password = opts.emailConfirmation.password ?? "";
               const credential = await opts.db
-                .prepare("SELECT id FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
+                .prepare("SELECT id, password FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
                 .bind(user.id)
-                .first<{ id: string }>();
+                .first<{ id: string; password: string | null }>();
               if (credential && !password) {
                 throw new APIError("BAD_REQUEST", {
                   code: "PASSWORD_REQUIRED",
@@ -341,7 +459,17 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
                   message: "Choose a password between 8 and 128 characters.",
                 });
               }
-              await revokeUnprovenAccess(opts.db, user, credential ? await hashPassword(password) : null);
+              // Sessions always end. Integrations (API keys, connected apps) the account set up before
+              // the proof are kept only when they can't be someone else's: the password was already
+              // proven, or the confirmer typed the sign-up password (so they are who set it).
+              const state = await credentialState(opts.db, user.id);
+              const sameRegistrant = Boolean(
+                credential?.password && (await verifyPassword(password, credential.password).catch(() => false)),
+              );
+              await revokeUnprovenAccess(opts.db, user, credential ? await hashPassword(password) : null, {
+                revokeIntegrations: Boolean(credential) && !state?.proven && !sameRegistrant,
+                onRevoked: opts.onAccessBeforeProofRevoked,
+              });
             },
           },
         }

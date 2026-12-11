@@ -31,6 +31,11 @@ const ALLOWLIST: AllowlistEntry[] = [
   },
   {
     file: "packages/auth/src/index.ts",
+    sqlIncludes: "UPDATE users SET session_version = COALESCE(session_version, 1) + 1 WHERE id = ? OR LOWER(email)",
+    reason: "Same Cloud control-plane mirror table (session versions); .catch()-guarded no-op on self-host.",
+  },
+  {
+    file: "packages/auth/src/index.ts",
     sqlIncludes: "FROM org_memberships",
     reason: "Cloud control-plane membership table; .catch()-guarded fallback, no-op on self-host. Checked by Cloud's guard.",
   },

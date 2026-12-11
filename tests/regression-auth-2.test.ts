@@ -178,8 +178,11 @@ describe("Google pre-hijack hook keeps two-factor that is on", () => {
     sq.prepare("INSERT INTO brand_two_factor (email, pending_secret_enc, enabled_at, updated_at) VALUES ('half@shop.test', 'enc', NULL, ?)").run(now);
     const auth = createOpenFiliateAuth({ db, secret: "regression_auth_2_secret_32_bytes_min!!", baseURL: "https://aff.shop.test" });
     const hook = (auth.options.databaseHooks as any).account.create.before as (a: unknown) => Promise<void>;
-    await hook({ providerId: "google", userId: "u_owner" });
-    await hook({ providerId: "google", userId: "u_half" });
+    // Only Google's own ID token saying it verified the address counts as proof.
+    const idToken = (email: string) =>
+      `e30.${Buffer.from(JSON.stringify({ iss: "https://accounts.google.com", email, email_verified: true })).toString("base64url")}.sig`;
+    await hook({ providerId: "google", userId: "u_owner", idToken: idToken("owner@shop.test") });
+    await hook({ providerId: "google", userId: "u_half", idToken: idToken("half@shop.test") });
     // Attack (mailbox / provider only) can't strip the owner's second factor.
     expect(sq.prepare("SELECT email, enabled_at IS NOT NULL AS on_ FROM brand_two_factor ORDER BY email").all()).toEqual([{ email: "owner@shop.test", on_: 1 }]);
     // Password and sessions set while unproven are still dropped.

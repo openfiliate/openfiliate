@@ -9872,7 +9872,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     }
     const authDb = options.getAuthDb ? options.getAuthDb(c.req.raw) : db;
-    const { resolveBetterAuthSession, betterAuthGoogleVouchesFor } = await import("@openfiliate/auth");
+    const { resolveBetterAuthSession, betterAuthGoogleVouchesFor, betterAuthCredentialsTrusted } = await import("@openfiliate/auth");
     const baSession = await resolveBetterAuthSession({
       db: authDb,
       secret: secretRes.secret,
@@ -9887,8 +9887,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
     // A verified address is not Google: the account must have Google linked, vouching for this address
     // (an email sign-up's password may be an earlier registrant's).
-    if (!(await betterAuthGoogleVouchesFor(authDb, baSession.userId, baSession.email))) {
+    if (!(await betterAuthGoogleVouchesFor(authDb, baSession.userId, baSession.email, bindings.GOOGLE_CLIENT_ID))) {
       return c.json({ error: { code: "unauthorized_google_session", message: "Sign in with Google to continue. This account isn't connected to Google yet." } }, 401);
+    }
+    // Better Auth doesn't record how this session signed in. While the account still has a password no
+    // one proved through the mailbox, the session may be that password's (an earlier registrant's);
+    // signing in with Google drops such a password, after which this passes.
+    if (!(await betterAuthCredentialsTrusted(authDb, baSession.userId))) {
+      return c.json({ error: { code: "unauthorized_google_session", message: "Sign in with Google to continue." } }, 401);
     }
 
     const body = (await c.req.json().catch(() => ({}))) as {
