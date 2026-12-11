@@ -1043,6 +1043,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
   const requestActors = new WeakMap<Request, AuthenticatedActor>();
   /**
+   * The person behind a request, recorded in audit entries at the time (`byUserId`): the signed-in
+   * member, or the member an OAuth grant acts for. Credential rows (e.g. purged OAuth tokens) may be gone
+   * when the entry is read later.
+   */
+  const auditByUserId = (req: Request, ctx: { actorType?: string; actorId?: string }): string | undefined =>
+    ctx.actorType === "merchant_user" ? ctx.actorId : requestActors.get(req)?.onBehalfOfUserId;
+  /**
    * A coupon's commission override is a commission rate: managing codes (`coupons:write`) is not
    * enough to set one; it needs the same right as editing commission rules (`programs:write`).
    */
@@ -8543,7 +8550,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // Who added the endpoint (a teammate, an API key or a connected app), e.g. for reviewing what an
     // account set up before its email address was confirmed.
     await service
-      .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "webhook.created", "webhook_endpoint", id, { url: body.url })
+      .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "webhook.created", "webhook_endpoint", id, {
+        url: body.url,
+        ...(auditByUserId(c.req.raw, ctx) ? { byUserId: auditByUserId(c.req.raw, ctx) } : {}),
+      })
       .catch(() => {});
     return c.json(
       { id, url: body.url, signingSecret: secret, signatureFormat: sigFormat, subscribedEvents: body.subscribedEvents ?? ["*"] },
@@ -8614,8 +8624,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if ((rotated.meta?.changes ?? 0) === 0) {
       return c.json({ error: { code: "rotation_conflict", message: "The secret was changed at the same time. Try rotating again." } }, 409);
     }
+    // Whoever rotates learns the new secret: a later proof of their email address pauses the endpoint
+    // for review like one they created (see `byUserId`).
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "webhook.secret_rotated", "webhook_endpoint", endpointId, {
       gracePeriodHours: graceHours,
+      ...(auditByUserId(c.req.raw, ctx) ? { byUserId: auditByUserId(c.req.raw, ctx) } : {}),
     });
     return c.json({
       id: endpointId,

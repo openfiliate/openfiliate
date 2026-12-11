@@ -71,6 +71,11 @@ export interface AuthenticatedActor {
    * every refresh (OAuth: the authorizing subject + client). Defaults to `actorType:actorId`.
    */
   streamCredentialKey?: string;
+  /**
+   * The person a credential acts for when `actorId` isn't them (OAuth: the authorizing member). Written
+   * into audit entries at the time, so the attribution survives the credential's row being purged.
+   */
+  onBehalfOfUserId?: string;
 }
 
 const trustedInternalActors = new WeakMap<Request, AuthenticatedActor>();
