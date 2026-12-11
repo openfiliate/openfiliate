@@ -48,10 +48,13 @@ export interface CreateAuthOptions {
    * password reset, a sign-in link: all go through {@link proveBetterAuthEmail}) BEFORE the account is
    * marked proven. `setterProven` is true when whoever set the account's sign-in methods is evidently
    * the prover (no password, a password already proven, or the confirmer typed the sign-up password):
-   * nothing needs to end. When false, an earlier registrant may have used the account: the host ends
-   * everything tied to the person (its own sessions, OAuth grants, ...) and suspends workspace access
-   * they could have added (API keys, teammates, webhooks, integrations) for the owner to review.
-   * Throwing aborts the proof: nothing is changed or marked proven, so a later proof runs it again.
+   * nothing needs to end. When false, an earlier registrant may have used the account: by the time the
+   * hook runs their Better Auth sessions, unproven password and host session tokens have ALREADY ended
+   * (so they can't add anything while the host looks); the host ends what else is tied to the person
+   * (OAuth grants, ...) and then suspends workspace access they could have added (API keys, teammates,
+   * webhooks, integrations) for the owner to review. Throwing aborts the proof: the account is not
+   * marked proven and the proof stays owed (see {@link betterAuthEmailProofOwed}), so the next proof
+   * (or the host's {@link settleBetterAuthEmailProofOwed}) runs everything again.
    */
   onEmailProven?: (input: { userId: string; email: string; setterProven: boolean }) => Promise<void>;
   /**
@@ -103,23 +106,62 @@ export async function markBetterAuthCredentialsProven(db: D1Database, userId: st
     .catch(() => {});
 }
 
-async function credentialState(db: D1Database, userId: string): Promise<{ creds: number; proven: boolean } | null> {
+/**
+ * `ba_verification` row written BEFORE anything changes on a proof whose prover may not be whoever set
+ * the account up (`setterProven` false): the full revocation + suspension is owed until the host hook
+ * succeeded. Some proofs change the account before {@link proveBetterAuthEmail} runs (Better Auth's
+ * sign-in link drops the password and marks the address verified first), so without it a failed proof
+ * would look, on retry, like an account whose setter is the prover and skip everything. Looked up by
+ * primary key (`bav_proof_pending_<userId>`); `revoked` records that the sessions and the unproven
+ * password already ended. Deleted only when the proof completes.
+ */
+const EMAIL_PROOF_PENDING_PREFIX = "email_proof_pending:";
+const proofPendingRowId = (userId: string) => `bav_proof_pending_${userId}`;
+
+/** The owed proof of `userId` (see {@link recordBetterAuthEmailProofOwed}), or null when none is owed. */
+export async function betterAuthEmailProofOwed(db: D1Database, userId: string): Promise<{ revoked: boolean } | null> {
+  if (!userId) return null;
+  const row = await db.prepare("SELECT value FROM ba_verification WHERE id = ? LIMIT 1").bind(proofPendingRowId(userId)).first<{ value: string }>();
+  if (!row) return null;
+  try {
+    return { revoked: (JSON.parse(row.value) as { revoked?: unknown }).revoked === true };
+  } catch {
+    return { revoked: false };
+  }
+}
+
+/**
+ * Records that a proof with `setterProven: false` is under way for `userId`. Call it BEFORE any
+ * mutation a proof path makes outside {@link proveBetterAuthEmail} (e.g. before Better Auth's own
+ * sign-in-link verification). Throws when it can't be written: the proof must not go ahead then.
+ */
+export async function recordBetterAuthEmailProofOwed(db: D1Database, userId: string): Promise<void> {
+  if (!userId) return;
+  const nowMs = Date.now();
+  await db
+    .prepare("INSERT OR IGNORE INTO ba_verification (id, identifier, value, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(proofPendingRowId(userId), `${EMAIL_PROOF_PENDING_PREFIX}${userId}`, JSON.stringify({ setterProven: false, revoked: false }), NEVER_EXPIRES_MS, nowMs, nowMs)
+    .run();
+}
+
+async function credentialState(db: D1Database, userId: string): Promise<{ creds: number; proven: boolean; owed: boolean } | null> {
   const row = await db
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM ba_account WHERE user_id = ? AND provider_id = 'credential') AS creds,
-         (SELECT COUNT(*) FROM ba_verification WHERE identifier = ?) AS proven`,
+         (SELECT COUNT(*) FROM ba_verification WHERE identifier = ?) AS proven,
+         (SELECT COUNT(*) FROM ba_verification WHERE id = ?) AS owed`,
     )
-    .bind(userId, `${EMAIL_PROVEN_PREFIX}${userId}`)
-    .first<{ creds: number; proven: number }>()
+    .bind(userId, `${EMAIL_PROVEN_PREFIX}${userId}`, proofPendingRowId(userId))
+    .first<{ creds: number; proven: number; owed: number }>()
     .catch(() => null);
-  return row ? { creds: Number(row.creds), proven: Number(row.proven) > 0 } : null;
+  return row ? { creds: Number(row.creds), proven: Number(row.proven) > 0, owed: Number(row.owed) > 0 } : null;
 }
 
 /**
- * Whether the account's sign-in methods can be trusted to belong to the address owner: it has no
- * password, or its password was set by someone who proved the mailbox (see
- * {@link markBetterAuthCredentialsProven}). A linked Google account does not make an unproven password
+ * Whether the account's sign-in methods can be trusted to belong to the address owner: no proof is
+ * owed (see {@link betterAuthEmailProofOwed}) and it has no password, or its password was set by
+ * someone who proved the mailbox (see {@link markBetterAuthCredentialsProven}). A linked Google account does not make an unproven password
  * trustworthy: a password chosen at sign-up and never re-proven may be an earlier registrant's (account
  * pre-hijacking), so hosts must not hand such an account anything keyed only by its email address
  * (e.g. memberships of other records). Google proving the address drops such a password (see the
@@ -128,7 +170,7 @@ async function credentialState(db: D1Database, userId: string): Promise<{ creds:
 export async function betterAuthCredentialsTrusted(db: D1Database, userId: string): Promise<boolean> {
   if (!userId) return false;
   const state = await credentialState(db, userId);
-  if (!state) return false;
+  if (!state || state.owed) return false;
   return state.creds === 0 || state.proven;
 }
 
@@ -182,12 +224,18 @@ export type ProofPasswordChange = "keep" | "drop" | { hash: string };
 
 /**
  * The ONE place an address becomes proven (email confirmation, Google, an emailed password reset, a
- * sign-in link). Order matters: the host hook runs first (so a failure changes nothing and the next
- * proof runs it again), then, when `setterProven` is false, the unproven password is replaced or
- * dropped, every Better Auth session but `exceptSessionId` (the prover's own) ends, an unfinished 2FA
- * setup is dropped and the host's `users.session_version` mirror is bumped; last the account is marked
- * proven. When `setterProven` is true nothing ends (a `{ hash }` password is still applied: the
- * prover's own choice).
+ * sign-in link). When `setterProven` is false (or a proof is already owed, see
+ * {@link betterAuthEmailProofOwed}: then it is false whatever the caller computed):
+ * 1. the owed proof is recorded (before anything changes);
+ * 2. person-bound access ends FIRST: the unproven password is replaced or dropped and every Better Auth
+ *    session but `exceptSessionId` (the prover's own) ends (one batch, which also marks the owed proof
+ *    `revoked`), an unfinished 2FA setup is dropped and the host's `users.session_version` mirror is
+ *    bumped, so the earlier registrant can't add anything while the host looks;
+ * 3. the host hook runs (it ends the host's own grants, then suspends what was added for review);
+ * 4. the account is marked proven and the owed proof cleared.
+ * A failure at any step throws and leaves the proof owed, so the next proof (or
+ * {@link settleBetterAuthEmailProofOwed}) runs every step again. When `setterProven` is true nothing
+ * ends (a `{ hash }` password is still applied: the prover's own choice).
  */
 export async function proveBetterAuthEmail(
   db: D1Database,
@@ -200,9 +248,8 @@ export async function proveBetterAuthEmail(
   },
 ): Promise<void> {
   if (!user.id) return;
-  if (opts.onEmailProven) {
-    await opts.onEmailProven({ userId: user.id, email: user.email.trim().toLowerCase(), setterProven: opts.setterProven });
-  }
+  const cleanEmail = user.email.trim().toLowerCase();
+  const setterProven = opts.setterProven && !(await betterAuthEmailProofOwed(db, user.id));
   const password = opts.password ?? "keep";
   const nowMs = Date.now();
   const passwordStmt =
@@ -211,32 +258,35 @@ export async function proveBetterAuthEmail(
       : password !== "keep"
         ? db.prepare("UPDATE ba_account SET password = ?, updated_at = ? WHERE user_id = ? AND provider_id = 'credential'").bind(password.hash, nowMs, user.id)
         : null;
-  if (opts.setterProven) {
+  if (setterProven) {
+    if (opts.onEmailProven) await opts.onEmailProven({ userId: user.id, email: cleanEmail, setterProven: true });
     if (passwordStmt) await passwordStmt.run().catch(() => {});
     // An unfinished 2FA setup started before the proof is dropped either way (harmless to redo).
     await db
       .prepare("DELETE FROM brand_two_factor WHERE email = ? AND enabled_at IS NULL")
-      .bind(user.email.trim().toLowerCase())
+      .bind(cleanEmail)
       .run()
       .catch(() => {});
     await markBetterAuthCredentialsProven(db, user.id);
     return;
   }
-  await db
-    .batch([
-      ...(passwordStmt ? [passwordStmt] : []),
-      opts.exceptSessionId
-        ? db.prepare("DELETE FROM ba_session WHERE user_id = ? AND id != ?").bind(user.id, opts.exceptSessionId)
-        : db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(user.id),
-    ])
-    .catch(() => {});
+  await recordBetterAuthEmailProofOwed(db, user.id);
+  await db.batch([
+    ...(passwordStmt ? [passwordStmt] : []),
+    opts.exceptSessionId
+      ? db.prepare("DELETE FROM ba_session WHERE user_id = ? AND id != ?").bind(user.id, opts.exceptSessionId)
+      : db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(user.id),
+    db
+      .prepare("UPDATE ba_verification SET value = ?, updated_at = ? WHERE id = ?")
+      .bind(JSON.stringify({ setterProven: false, revoked: true }), nowMs, proofPendingRowId(user.id)),
+  ]);
   // A second factor that is already ON is kept. Hosts never required a verified address before this
   // point, so a real owner's long-standing account can look "unverified"; proving the mailbox must not
   // strip their 2FA. An earlier registrant can't have one: turning 2FA on requires a verified address.
   // Only an unfinished setup (no enabled_at) is dropped with the password.
   await db
     .prepare("DELETE FROM brand_two_factor WHERE email = ? AND enabled_at IS NULL")
-    .bind(user.email.trim().toLowerCase())
+    .bind(cleanEmail)
     .run()
     .catch(() => {});
   // Hosts that mirror credentials into their own user table (Cloud control plane). A legacy password
@@ -254,7 +304,34 @@ export async function proveBetterAuthEmail(
     .bind(user.id, user.email)
     .run()
     .catch(() => {});
+  // Only now (nothing left that the earlier registrant can use) does the host look for what they added.
+  if (opts.onEmailProven) await opts.onEmailProven({ userId: user.id, email: cleanEmail, setterProven: false });
   await markBetterAuthCredentialsProven(db, user.id);
+  await db.prepare("DELETE FROM ba_verification WHERE id = ?").bind(proofPendingRowId(user.id)).run();
+}
+
+/**
+ * Finishes a proof that is still owed for `user` (an earlier proof failed part-way, see
+ * {@link betterAuthEmailProofOwed}): every step runs again with `setterProven: false`. Hosts call it
+ * on requests of that account so the owed revocation and suspension happen before anything else.
+ * When the earlier attempt never got as far as ending sessions, every session ends (the current one
+ * too) and the unproven password is dropped; otherwise `currentSessionId` (created after that, so the
+ * prover's) is kept. Returns false when nothing was owed. Throws when the proof fails again.
+ */
+export async function settleBetterAuthEmailProofOwed(
+  db: D1Database,
+  user: { id: string; email: string },
+  opts: { currentSessionId?: string; onEmailProven?: CreateAuthOptions["onEmailProven"] } = {},
+): Promise<boolean> {
+  const owed = await betterAuthEmailProofOwed(db, user.id);
+  if (!owed) return false;
+  await proveBetterAuthEmail(db, user, {
+    setterProven: false,
+    password: owed.revoked ? "keep" : "drop",
+    ...(owed.revoked && opts.currentSessionId ? { exceptSessionId: opts.currentSessionId } : {}),
+    onEmailProven: opts.onEmailProven,
+  });
+  return true;
 }
 
 /** The Better Auth session id behind the session cookie in `setCookies` (null when none). */
@@ -293,8 +370,8 @@ async function proveAddressThroughGoogle(
 ): Promise<void> {
   const state = await credentialState(db, user.id);
   if (!state) return;
-  if (!state.proven) {
-    const setterProven = state.creds === 0;
+  if (!state.proven || state.owed) {
+    const setterProven = state.creds === 0 && !state.owed;
     await proveBetterAuthEmail(db, user, {
       setterProven,
       password: setterProven ? "keep" : "drop",
@@ -404,7 +481,7 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
               .catch(() => null);
             if (!userRow) return;
             const state = await credentialState(opts.db, s.userId);
-            if (!state || state.proven) return;
+            if (!state || (state.proven && !state.owed)) return;
             if (!(await betterAuthGoogleVouchesFor(opts.db, s.userId, userRow.email, googleClientId))) return;
             // The sign-in itself already succeeded: a failed host hook leaves the account unproven
             // (the next Google sign-in runs the proof again) instead of failing the sign-in.
@@ -465,7 +542,7 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }: { user: { id: string; email: string } }) => {
         const state = await credentialState(opts.db, user.id);
-        if (state?.proven) return;
+        if (state?.proven && !state.owed) return;
         // A credential created by this very reset means there was no earlier password to distrust.
         const cred = await opts.db
           .prepare("SELECT created_at FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
