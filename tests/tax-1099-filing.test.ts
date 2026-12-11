@@ -61,14 +61,14 @@ function mockTaxBandits() {
   const calls: Captured[] = [];
   const records = new Map<string, { status: string }>();
   let n = 0;
-  const state = { failCreate: false, statusOverride: null as string | null };
+  const state = { failCreate: false, statusOverride: null as string | null, loseTransmitReply: false };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>));
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ url, method: init?.method ?? "GET", headers, body });
     const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-    if (url.startsWith("https://testoauth.expressauth.net/v2/tbsauth")) {
+    if (url.startsWith("https://testoauth.expressauth.net/v2/tbsauth") || url.startsWith("https://oauth.expressauth.net/v2/tbsauth")) {
       return json(200, { StatusCode: 200, AccessToken: "tb_access_token", TokenType: "Bearer", ExpiresIn: 3600 });
     }
     if (url.includes("/v2.0.0/Form1099NEC/Create") || url.includes("/v2.0.0/Form1099NECCorrection/Create")) {
@@ -88,6 +88,11 @@ function mockTaxBandits() {
       });
     }
     if (url.includes("/v2.0.0/Form1099/transmit")) {
+      // The provider sends the forms, but its reply never arrives.
+      if (state.loseTransmitReply) {
+        for (const id of body.RecordIds) records.set(id, { status: "TRANSMITTED" });
+        return json(504, { Errors: [{ Message: "Gateway timeout" }] });
+      }
       return json(200, {
         Form1099Records: body.RecordIds.map((id: string) => {
           records.set(id, { status: "TRANSMITTED" });
@@ -207,7 +212,17 @@ async function setupApp(envExtra: Record<string, string> = {}) {
       .run();
     tokens[role] = await signPayloadToken({ sub: id, orgId: "org_default", role, scope: "merchant_session", ver: 1, iat: now, exp: now + 3600_000 }, SIGNING);
   }
-  const H = (role = "owner", extra: Record<string, string> = {}) => ({ "Content-Type": "application/json", Authorization: `Bearer ${tokens[role]}`, ...extra });
+  // Brand calls default to live mode; `useEnv("test")` switches them to test mode (sandbox filing).
+  let envMode: "live" | "test" = "live";
+  const useEnv = (m: "live" | "test") => {
+    envMode = m;
+  };
+  const H = (role = "owner", extra: Record<string, string> = {}) => ({
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${tokens[role]}`,
+    ...(envMode === "test" ? { "X-OpenFiliate-Env": "test" } : {}),
+    ...extra,
+  });
   const send = async (method: string, path: string, body?: unknown, headers: Record<string, string> = H()) => {
     const res = await call(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
@@ -219,12 +234,13 @@ async function setupApp(envExtra: Record<string, string> = {}) {
     }
     return { status: res.status, text, json, headers: res.headers };
   };
-  return { db, sq, call, send, H };
+  return { db, sq, call, send, H, useEnv };
 }
 
 type App = Awaited<ReturnType<typeof setupApp>>;
 
-async function seedProgram(t: App) {
+async function seedProgram(t: App, opts: { payEnv?: "live" | "test" } = {}) {
+  const payEnv = opts.payEnv ?? "live";
   const prog = await t.send("POST", "/v1/programs", { name: "Acme Tax", slug: "acme-tax", primaryLandingUrl: "https://acme.io", holdWindowDays: 0 });
   expect(prog.status).toBe(201);
   const programId = prog.json.data.id as string;
@@ -270,7 +286,7 @@ async function seedProgram(t: App) {
 
   // Payments (settled payout items). The tax year follows the payment date in New York time.
   let seq = 0;
-  const pay = async (affiliateId: string, amountMinor: number, settledAtIso: string, rail = "ach", currency = "USD", withheld = 0, env = "live") => {
+  const pay = async (affiliateId: string, amountMinor: number, settledAtIso: string, rail = "ach", currency = "USD", withheld = 0, env: string = payEnv) => {
     const batch = `pb_t99_${++seq}`;
     await t.db
       .prepare("INSERT INTO payout_batches (id, org_id, program_id, env_mode, currency, execution_mode, status, affiliate_count, total_amount_minor, created_at) VALUES (?, 'org_default', ?, ?, ?, 'manual_export', 'completed', 1, ?, ?)")
@@ -292,8 +308,8 @@ async function seedProgram(t: App) {
   await pay(ids.intl, 500_000, "2026-05-01T12:00:00Z");
   await pay(ids.corp, 500_000, "2026-05-01T12:00:00Z");
   await pay(ids.eur, 200_000, "2026-06-01T12:00:00Z", "wise", "EUR");
-  // A test-mode payout never counts in live mode.
-  await pay(ids.low, 900_000, "2026-05-02T12:00:00Z", "ach", "USD", 0, "test");
+  // A payout in the other mode never counts (a test-mode payout never counts in live mode).
+  await pay(ids.low, 900_000, "2026-05-02T12:00:00Z", "ach", "USD", 0, payEnv === "live" ? "test" : "live");
   return { programId, ids, portal };
 }
 
@@ -514,7 +530,9 @@ describe("1099-NEC filing routes", () => {
     const tb = mockTaxBandits();
     globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
     const t = await setupApp(SANDBOX);
-    const { programId, ids, portal } = await seedProgram(t);
+    // A sandbox provider files test-mode data only.
+    const { programId, ids, portal } = await seedProgram(t, { payEnv: "test" });
+    t.useEnv("test");
     const url = `/v1/programs/${programId}/tax-1099/file`;
 
     // Permission: viewer has no payouts:execute; finance has it but can't sign a federal filing.
@@ -636,7 +654,8 @@ describe("1099-NEC filing routes", () => {
     const tb = mockTaxBandits();
     globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
     const t = await setupApp(SANDBOX);
-    const { programId } = await seedProgram(t);
+    const { programId } = await seedProgram(t, { payEnv: "test" });
+    t.useEnv("test");
     await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, { legalName: "Acme Inc", ein: PAYER_EIN, address: { address1: "1 Market St", city: "San Francisco", state: "CA", zip: "94105" } });
     tb.state.failCreate = true;
     const first = await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, attestation: ATTEST });
@@ -667,5 +686,214 @@ describe("1099-NEC filing routes", () => {
     expect(open.status).toBe(409);
     expect(open.json.error.code).toBe("tax_year_open");
     expect(tb.calls).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Security audit follow-up: provider modes, retryable corrections, team members, e-delivery
+// consent, lost transmit replies, payer role.
+// ---------------------------------------------------------------------------------------------
+
+const PAYER_BODY = { legalName: "Acme Inc", ein: PAYER_EIN, address: { address1: "1 Market St", city: "San Francisco", state: "CA", zip: "94105" } };
+
+describe("1099-NEC filing: audit follow-up", () => {
+  it("sandbox filings never block or stand in for real ones; live-mode data can't be filed with a sandbox provider", async () => {
+    // A sandbox provider in live mode: the review is readable, filing is refused.
+    {
+      const t = await setupApp(SANDBOX);
+      const { programId } = await seedProgram(t);
+      await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY);
+      const review = await t.send("GET", `/v1/programs/${programId}/tax-1099/filing?year=2026`);
+      expect(review.json.data.provider).toMatchObject({ mode: "sandbox", sandboxBlocked: true });
+      const filed = await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, attestation: ATTEST });
+      expect(filed.status).toBe(409);
+      expect(filed.json.error.code).toBe("tax_filing_sandbox_provider");
+      // Test mode files with the sandbox.
+      t.useEnv("test");
+      expect((await t.send("GET", `/v1/programs/${programId}/tax-1099/filing?year=2026`)).json.data.provider.sandboxBlocked).toBe(false);
+    }
+
+    // The provider was switched to live after sandbox forms were sent in live mode (before this guard).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-02-15T12:00:00Z"));
+    try {
+      const tb = mockTaxBandits();
+      globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
+      const t = await setupApp({ ...SANDBOX, TAXBANDITS_ENV: "live" });
+      const { programId, ids, portal } = await seedProgram(t);
+      await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY);
+      const now = Date.now();
+      t.sq
+        .prepare(
+          `INSERT INTO tax_1099_filings (id, org_id, program_id, tax_year, affiliate_id, env_mode, provider, provider_mode, kind, idempotency_key, submission_id, record_id, status,
+             box1_minor, recipient_name, tin_type, tin_last4, distribution, attested_by, created_at, updated_at)
+           VALUES ('t99_sandbox', 'org_default', ?, 2026, ?, 'live', 'taxbandits', 'sandbox', 'original', ?, 'sub_sb', 'rec_sb', 'accepted', 250000, 'Maya Q Lopez', 'SSN', '6781', 'online', 'adm', ?, ?)`,
+        )
+        .run(programId, ids.maya, `t1099:original:live:${programId}:2026:${ids.maya}:0`, now, now);
+      const review = await t.send("GET", `/v1/programs/${programId}/tax-1099/filing?year=2026`);
+      const maya = review.json.data.recipients.find((r: any) => r.affiliateId === ids.maya);
+      expect(maya).toMatchObject({ filing: null, canFile: true, canCorrect: false });
+      expect(review.json.data.summary.filed).toBe(0);
+      // Nothing to correct with the live provider.
+      const corr = await t.send("POST", `/v1/programs/${programId}/tax-1099/filing/correct`, { year: 2026, affiliateId: ids.maya, correctionType: "amount", attestation: ATTEST });
+      expect(corr.status).toBe(409);
+      expect(corr.json.error.code).toBe("correction_not_allowed");
+      // The real form is filed (a new idempotency key: the sandbox attempt still counts).
+      const filed = await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, affiliateIds: [ids.maya], attestation: ATTEST });
+      expect(filed.status).toBe(201);
+      expect(filed.json.data.provider).toEqual({ id: "taxbandits", mode: "live" });
+      expect(filed.json.data.filed).toEqual([expect.objectContaining({ affiliateId: ids.maya, status: "transmitted" })]);
+      expect(tb.calls.some((c) => c.url.startsWith("https://api.taxbandits.com/"))).toBe(true);
+      // The partner sees only the live form; the sandbox one can't be downloaded.
+      await t.send("PUT", "/portal/api/tax-1099/consent", { electronic: true }, await portal(ids.maya));
+      const list = await t.send("GET", "/portal/api/tax-1099", undefined, await portal(ids.maya));
+      expect(list.json.data.forms.map((f: any) => f.providerMode)).toEqual(["live"]);
+      expect(list.json.data.forms.map((f: any) => f.id)).not.toContain("t99_sandbox");
+      expect((await t.send("GET", "/portal/api/tax-1099?filingId=t99_sandbox", undefined, await portal(ids.maya))).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a failed or rejected correction doesn't block the next one", async () => {
+    const tb = mockTaxBandits();
+    globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
+    const t = await setupApp(SANDBOX);
+    const { programId, ids } = await seedProgram(t, { payEnv: "test" });
+    t.useEnv("test");
+    await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY);
+    expect((await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, affiliateIds: [ids.maya], attestation: ATTEST })).status).toBe(201);
+    tb.state.statusOverride = "ACCEPTED";
+    await t.send("POST", `/v1/programs/${programId}/tax-1099/filing/refresh`, { year: 2026, force: true });
+    tb.state.statusOverride = null;
+    const correct = () => t.send("POST", `/v1/programs/${programId}/tax-1099/filing/correct`, { year: 2026, affiliateId: ids.maya, correctionType: "amount", attestation: ATTEST });
+    tb.state.failCreate = true;
+    const failed = await correct();
+    expect(failed.status).toBe(201);
+    expect(failed.json.data.status).toBe("failed");
+    const review = await t.send("GET", `/v1/programs/${programId}/tax-1099/filing?year=2026`);
+    const maya = review.json.data.recipients.find((r: any) => r.affiliateId === ids.maya);
+    expect(maya).toMatchObject({ canCorrect: true, filing: { status: "accepted" }, corrections: [{ status: "failed" }] });
+    tb.state.failCreate = false;
+    const retried = await correct();
+    expect(retried.status).toBe(201);
+    expect(retried.json.data).toMatchObject({ status: "transmitted", previousFilingId: maya.filing.id });
+    // A rejected correction is retryable too; the history keeps every attempt.
+    t.sq.prepare("UPDATE tax_1099_filings SET status = 'rejected' WHERE id = ?").run(retried.json.data.filingId);
+    const again = await t.send("GET", `/v1/programs/${programId}/tax-1099/filing?year=2026`);
+    const row = again.json.data.recipients.find((r: any) => r.affiliateId === ids.maya);
+    expect(row.canCorrect).toBe(true);
+    expect(row.corrections.map((x: any) => x.status)).toEqual(["failed", "rejected"]);
+    // While one is in progress, no second one.
+    expect((await correct()).status).toBe(201);
+    expect((await correct()).status).toBe(409);
+  });
+
+  it("a partner's team member can't list or download the partner's 1099-NEC", async () => {
+    const tb = mockTaxBandits();
+    globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
+    const t = await setupApp(SANDBOX);
+    const { programId, ids, portal } = await seedProgram(t, { payEnv: "test" });
+    t.useEnv("test");
+    await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY);
+    await t.send("PUT", "/portal/api/tax-1099/consent", { electronic: true }, await portal(ids.maya));
+    await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, affiliateIds: [ids.maya], attestation: ATTEST });
+    const filingId = (t.sq.prepare("SELECT id FROM tax_1099_filings WHERE affiliate_id = ?").get(ids.maya) as { id: string }).id;
+    t.sq.prepare("INSERT INTO partner_team_members (id, org_id, affiliate_id, email, status, invited_at, accepted_at) VALUES ('ptm_1', 'org_default', ?, 'va@helper.io', 'active', ?, ?)").run(ids.maya, Date.now(), Date.now());
+    const member = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await signPayloadToken({ sub: ids.maya, orgId: "org_default", programId, scope: "portal_session", teamMemberId: "ptm_1", iat: Date.now(), exp: Date.now() + 3600_000 }, SIGNING)}`,
+    };
+    const list = await t.send("GET", "/portal/api/tax-1099", undefined, member);
+    expect(list.status).toBe(403);
+    expect(list.json.error.code).toBe("team_member_forbidden");
+    expect((await t.send("GET", `/portal/api/tax-1099?filingId=${filingId}`, undefined, member)).status).toBe(403);
+    expect((await t.send("PUT", "/portal/api/tax-1099/consent", { electronic: false }, member)).status).toBe(403);
+    // Day-to-day work still works for the team member; the partner still sees the form.
+    expect((await t.send("GET", "/portal/api/links", undefined, member)).status).not.toBe(403);
+    expect((await t.send("GET", "/portal/api/tax-1099", undefined, await portal(ids.maya))).json.data.forms).toHaveLength(1);
+  });
+
+  it("e-delivery consent: only the partner's own session, also when paused or gone; history with the disclosure version", async () => {
+    const t = await setupApp(SANDBOX);
+    const { programId, ids, portal } = await seedProgram(t);
+    const token = (extra: Record<string, unknown>) =>
+      signPayloadToken({ sub: ids.maya, orgId: "org_default", programId, scope: "portal_session", iat: Date.now(), exp: Date.now() + 3600_000, ...extra }, SIGNING).then((tk) => ({
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tk}`,
+      }));
+    const put = async (electronic: boolean, headers: Record<string, string>, extra: Record<string, unknown> = {}) => t.send("PUT", "/portal/api/tax-1099/consent", { electronic, ...extra }, headers);
+    // The brand's single sign-on, a connected app with portal:write and a brand preview can't consent.
+    const sso = await put(true, await token({ mintedBy: "brand_server" }));
+    expect(sso.status).toBe(403);
+    expect(sso.json.error.code).toBe("sso_session_forbidden");
+    const app = await put(true, await token({ oauthScopes: ["portal:read", "portal:write"], jti: "grant_1" }));
+    expect(app.status).toBe(403);
+    expect(app.json.error.code).toBe("connected_app_forbidden");
+    expect((await put(true, await token({ impersonatedBy: "adm_t99_owner" }))).status).toBe(403);
+    expect(t.sq.prepare("SELECT e_delivery_consent_at FROM affiliate_tax_profiles WHERE affiliate_id = ?").get(ids.maya)).toEqual({ e_delivery_consent_at: null });
+
+    // The partner themselves.
+    const consented = await put(true, await portal(ids.maya));
+    expect(consented.status).toBe(200);
+    expect(consented.json.data).toMatchObject({ electronicConsent: true, disclosureVersion: expect.any(String) });
+    // An outdated disclosure is refused.
+    expect((await put(true, await portal(ids.maya), { disclosureVersion: "2001-01" })).json.error.code).toBe("disclosure_outdated");
+
+    // Paused by the brand, or left the program: can still withdraw (and consent again).
+    t.sq.prepare("UPDATE affiliates SET status = 'paused', left_program_at = ? WHERE id = ?").run(Date.now(), ids.maya);
+    const withdrawn = await put(false, await portal(ids.maya));
+    expect(withdrawn.status).toBe(200);
+    const afterWithdraw = t.sq.prepare("SELECT e_delivery_consent_at AS c, e_delivery_withdrawn_at AS w FROM affiliate_tax_profiles WHERE affiliate_id = ?").get(ids.maya) as { c: number; w: number };
+    expect(afterWithdraw.w).toBeGreaterThanOrEqual(afterWithdraw.c);
+    const reconsent = await put(true, await portal(ids.maya));
+    expect(reconsent.status).toBe(200);
+    // Re-consenting keeps the withdrawal time.
+    const afterReconsent = t.sq.prepare("SELECT e_delivery_consent_at AS c, e_delivery_withdrawn_at AS w FROM affiliate_tax_profiles WHERE affiliate_id = ?").get(ids.maya) as { c: number; w: number };
+    expect(afterReconsent.w).toBe(afterWithdraw.w);
+    expect(afterReconsent.c).toBeGreaterThan(afterReconsent.w);
+    const list = await t.send("GET", "/portal/api/tax-1099", undefined, await portal(ids.maya));
+    expect(list.json.data.electronicConsent).toBe(true);
+
+    // Append-only history, each with the disclosure version.
+    const history = t.sq.prepare("SELECT org_id, program_id, action, disclosure_version FROM tax_1099_e_delivery_consents WHERE affiliate_id = ? ORDER BY created_at, rowid").all(ids.maya) as Array<Record<string, string>>;
+    expect(history.map((h) => h.action)).toEqual(["consented", "withdrawn", "consented"]);
+    expect(history.every((h) => h.org_id === "org_default" && h.program_id === programId && h.disclosure_version === consented.json.data.disclosureVersion)).toBe(true);
+  });
+
+  it("a lost transmit reply: refresh asks the provider first and never sends a form twice", async () => {
+    const tb = mockTaxBandits();
+    globalThis.fetch = tb.fetchMock as unknown as typeof fetch;
+    const t = await setupApp(SANDBOX);
+    const { programId, ids } = await seedProgram(t, { payEnv: "test" });
+    t.useEnv("test");
+    await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY);
+    tb.state.loseTransmitReply = true;
+    const filed = await t.send("POST", `/v1/programs/${programId}/tax-1099/file`, { year: 2026, affiliateIds: [ids.maya], attestation: ATTEST });
+    expect(filed.json.data.filed).toEqual([expect.objectContaining({ status: "created" })]);
+    tb.state.loseTransmitReply = false;
+    const transmits = () => tb.calls.filter((c) => c.url.includes("/Form1099/transmit")).length;
+    expect(transmits()).toBe(1);
+    const refreshed = await t.send("POST", `/v1/programs/${programId}/tax-1099/filing/refresh`, { year: 2026, force: true });
+    expect(refreshed.json.data).toMatchObject({ checked: 1, updated: 1, providerErrors: 0 });
+    expect(transmits()).toBe(1);
+    expect(t.sq.prepare("SELECT status, transmitted_at IS NOT NULL AS sent FROM tax_1099_filings WHERE affiliate_id = ?").get(ids.maya)).toEqual({ status: "transmitted", sent: 1 });
+
+    // A form the provider never sent is still sent on refresh.
+    t.sq.prepare("UPDATE tax_1099_filings SET status = 'created', transmitted_at = NULL WHERE affiliate_id = ?").run(ids.maya);
+    tb.records.set(`rec_${(t.sq.prepare("SELECT id FROM tax_1099_filings WHERE affiliate_id = ?").get(ids.maya) as { id: string }).id}`, { status: "CREATED" });
+    await t.send("POST", `/v1/programs/${programId}/tax-1099/filing/refresh`, { year: 2026, force: true });
+    expect(transmits()).toBe(2);
+    expect((t.sq.prepare("SELECT status FROM tax_1099_filings WHERE affiliate_id = ?").get(ids.maya) as { status: string }).status).toBe("transmitted");
+  });
+
+  it("payer details (the EIN on every form) need an owner or admin, like filing", async () => {
+    const t = await setupApp(SANDBOX);
+    const { programId } = await seedProgram(t);
+    const fin = await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY, t.H("finance"));
+    expect(fin.status).toBe(403);
+    expect(fin.json.error.code).toBe("forbidden_insufficient_role");
+    expect(t.sq.prepare("SELECT COUNT(*) AS n FROM tax_payer_profiles").get()).toEqual({ n: 0 });
+    expect((await t.send("PUT", `/v1/programs/${programId}/tax-1099/payer`, PAYER_BODY, t.H("admin"))).status).toBe(200);
   });
 });

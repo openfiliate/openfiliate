@@ -1186,6 +1186,17 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tax_1099_filings_prog_year ON tax_1099_filings(org_id, program_id, tax_year, affiliate_id)`,
   `CREATE INDEX IF NOT EXISTS idx_tax_1099_filings_aff ON tax_1099_filings(affiliate_id, tax_year)`,
+  // Append-only history of a partner's e-delivery consents and withdrawals, with the disclosure version (migration 0026).
+  `CREATE TABLE IF NOT EXISTS tax_1099_e_delivery_consents (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    affiliate_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('consented', 'withdrawn')),
+    disclosure_version TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_tax_1099_e_delivery_consents_aff ON tax_1099_e_delivery_consents(org_id, affiliate_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS payout_provider_webhooks (
     program_id TEXT PRIMARY KEY REFERENCES programs(id) ON DELETE CASCADE,
     org_id TEXT NOT NULL,

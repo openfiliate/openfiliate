@@ -13,6 +13,7 @@ import {
   normalizeProviderFilingStatus,
   normalizeUsTin,
   parseUsAddressLine,
+  portalSessionOwnerProblem,
   redactTins,
   TAX_1099_CORRECTABLE_STATUSES,
   TAX_1099_OPEN_STATUSES,
@@ -53,7 +54,13 @@ import { parseTaxReportParams } from "./validation.js";
  *   Partner (portal session):
  *     GET  /portal/api/tax-1099                           the partner's filed forms and e-delivery consent;
  *                                                         ?filingId= downloads that form's copy (Copy B), with electronic consent
- *     PUT  /portal/api/tax-1099/consent                   { electronic: boolean }
+ *     PUT  /portal/api/tax-1099/consent                   { electronic: boolean, disclosureVersion? } (the partner's own sign-in only)
+ *
+ * Every brand route takes `?timeZone=` (an IANA zone, default America/New_York): payments count toward
+ * the tax year by their date in that zone. The console sends the browser's zone; send the same zone
+ * to the review, file and correct calls so they agree. The payer details need owner/admin too.
+ * Only forms sent in the provider's current mode (sandbox / live) count; live-mode data can't be filed
+ * with a sandbox provider, and test-mode data can't be filed with a live one.
  *
  * Full TINs/EINs are decrypted only while a form is sent and never logged, stored in the filing rows,
  * audited or returned (only the last 4 digits). The feature is hidden when no provider is configured.
@@ -72,6 +79,11 @@ const PROVIDER_CHUNK = 100;
 /** A form left "queued" this long without a provider record is treated as failed (safe to file again). */
 const STALE_QUEUED_MS = 15 * 60_000;
 const REFRESH_MIN_INTERVAL_MS = 60_000;
+/**
+ * The version of the electronic-delivery disclosure the partner portal shows (IRS Pub. 1179 / Treas.
+ * Reg. 31.6051-1(j)). Bump it when that text changes; each consent records the version agreed to.
+ */
+export const TAX_1099_E_DELIVERY_DISCLOSURE_VERSION = "2026-12-1";
 
 const err = (code: string, message: string, extra: Record<string, unknown> = {}) => ({ error: { code, message, ...extra } });
 
@@ -249,6 +261,8 @@ async function inChunks<T>(ids: string[], size: number, fn: (chunk: string[]) =>
  * The review list: every partner paid in the year (or with a filed form), their Box 1/Box 4 totals in
  * USD (cash basis, by payment date in the payer's time zone), and whether a 1099-NEC is needed and can
  * be filed. Reads only the TIN's last 4 and whether a full TIN is stored: nothing is decrypted here.
+ * Only forms sent with the current provider mode count (`providerMode`): a sandbox form never reached
+ * the IRS, so it neither blocks a real filing nor can be corrected once the provider is live.
  */
 export async function buildTax1099FilingReview(
   db: D1Database,
@@ -256,6 +270,7 @@ export async function buildTax1099FilingReview(
   programId: string,
   taxYear: number,
   timeZone = "America/New_York",
+  providerMode: "sandbox" | "live" = "live",
 ): Promise<{ thresholdUsdMinor: number; rows: Tax1099ReviewRow[] }> {
   const thresholdUsdMinor = get1099NecFilingThresholdUsdMinor(taxYear);
   const { startMs, endMs } = taxYearBoundsMs(taxYear, timeZone);
@@ -296,8 +311,10 @@ export async function buildTax1099FilingReview(
   }
   const filings = (
     await db
-      .prepare("SELECT * FROM tax_1099_filings WHERE org_id = ? AND program_id = ? AND tax_year = ? AND env_mode = ? ORDER BY created_at ASC, id ASC")
-      .bind(ctx.orgId, programId, taxYear, env)
+      .prepare(
+        "SELECT * FROM tax_1099_filings WHERE org_id = ? AND program_id = ? AND tax_year = ? AND env_mode = ? AND provider_mode = ? ORDER BY created_at ASC, id ASC",
+      )
+      .bind(ctx.orgId, programId, taxYear, env, providerMode)
       .all<FilingRow>()
   ).results;
   const edits = (
@@ -359,7 +376,10 @@ export async function buildTax1099FilingReview(
     const originals = mine.filter((f) => f.kind === "original");
     const corrections = mine.filter((f) => f.kind === "correction");
     const latestOriginal = originals[originals.length - 1] ?? null;
-    const latestAny = mine[mine.length - 1] ?? null;
+    // A correction that failed or was rejected changed nothing at the IRS: it stays in the history
+    // but doesn't stop another correction.
+    const standing = mine.filter((f) => !(f.kind === "correction" && isRetryable(f)));
+    const latestStanding = standing[standing.length - 1] ?? null;
     const originalBlocks = latestOriginal != null && !isRetryable(latestOriginal);
     return {
       affiliateId: p.affiliate_id,
@@ -391,7 +411,9 @@ export async function buildTax1099FilingReview(
       corrections: corrections.map(filingToApi),
       canFile: cls.fileable && !originalBlocks,
       canCorrect:
-        latestAny != null && TAX_1099_CORRECTABLE_STATUSES.has(latestAny.status) && !mine.some((f) => TAX_1099_OPEN_STATUSES.has(f.status) || f.status === "queued"),
+        latestStanding != null &&
+        TAX_1099_CORRECTABLE_STATUSES.has(latestStanding.status) &&
+        !standing.some((f) => TAX_1099_OPEN_STATUSES.has(f.status) || f.status === "queued"),
     };
   });
   rows.sort((a, b) => Number(b.reportable) - Number(a.reportable) || b.box1UsdMinor - a.box1UsdMinor || a.affiliateId.localeCompare(b.affiliateId));
@@ -465,11 +487,15 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
   };
 
   /** Filing needs the owner/admin role (a federal filing is signed for the company) and an explicit attestation. */
-  const filerCheck = (c: Context, r: Scoped, body: Record<string, unknown>) => {
+  const filerRole = (c: Context, message = "Only a workspace owner or admin can file tax forms.") => {
     const actor: AuthenticatedActor | undefined = helpers.getAuthenticatedActor?.(c.req.raw);
-    if (!actor || !FILER_ROLES.has(actor.role)) {
-      return { error: c.json(err("forbidden_insufficient_role", "Only a workspace owner or admin can file tax forms."), 403) };
-    }
+    if (!actor || !FILER_ROLES.has(actor.role)) return { error: c.json(err("forbidden_insufficient_role", message), 403) };
+    return { actor };
+  };
+  const filerCheck = (c: Context, r: Scoped, body: Record<string, unknown>) => {
+    const role = filerRole(c);
+    if (role.error) return { error: role.error };
+    const { actor } = role;
     const a = (body.attestation && typeof body.attestation === "object" ? body.attestation : {}) as Record<string, unknown>;
     const signerName = cleanText(a.signerName, 120);
     const signerTitle = cleanText(a.signerTitle, 120);
@@ -493,6 +519,18 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     // Test-mode data never reaches the IRS: test mode files only with a sandbox provider.
     if (r.ctx.envMode === "test" && provider.mode !== "sandbox") {
       return { error: c.json(err("tax_filing_test_mode", "Test mode can't file real tax forms. Switch to live mode to file."), 409) };
+    }
+    // ...and live-mode data is never "filed" with a sandbox provider: nothing would reach the IRS.
+    if (r.ctx.envMode !== "test" && provider.mode === "sandbox") {
+      return {
+        error: c.json(
+          err(
+            "tax_filing_sandbox_provider",
+            "The e-file provider is in sandbox mode, so these forms would not reach the IRS. Switch to test mode to try a sandbox filing; filing real forms needs the live provider.",
+          ),
+          409,
+        ),
+      };
     }
     return { provider };
   };
@@ -659,7 +697,7 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     if ("error" in yr) return c.json(err("validation_failed", yr.error, { field: yr.field }), 400);
     const provider = providerFor(r.bindings);
     const gate = await r.ports.quota.check(r.ctx, "tax_compliance_export");
-    const { thresholdUsdMinor, rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone);
+    const { thresholdUsdMinor, rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone, provider?.mode ?? "live");
     const price = tax1099FormPriceUsdMinor(r.bindings);
     return c.json({
       data: {
@@ -674,6 +712,7 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
               label: provider.label,
               mode: provider.mode,
               testModeBlocked: r.ctx.envMode === "test" && provider.mode !== "sandbox",
+              sandboxBlocked: r.ctx.envMode !== "test" && provider.mode === "sandbox",
               yearOpen: yearAllowed(provider, yr.taxYear),
             }
           : { available: false },
@@ -693,6 +732,9 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     if ("error" in r) return r.error;
     const blocked = await planGate(c, r);
     if (blocked) return blocked;
+    // The payer's EIN and legal name go on every federal form filed: the same roles as filing.
+    const role = filerRole(c, "Only a workspace owner or admin can change the payer details.");
+    if (role.error) return role.error;
     const secretRes = requireSigningSecret(r.bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json(err(secretRes.code, secretRes.message), secretRes.status);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -823,7 +865,7 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
         excluded: body.excluded === true,
       })
       .catch(() => {});
-    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone);
+    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone, providerFor(r.bindings)?.mode ?? "live");
     return c.json({ data: rows.find((x) => x.affiliateId === aff.id) ?? null });
   });
 
@@ -843,7 +885,7 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
       return c.json(err("tax_year_open", `Tax year ${yr.taxYear} isn't over yet: file its 1099-NEC forms from January ${yr.taxYear + 1}.`), 409);
     }
     const onlyIds = Array.isArray(body.affiliateIds) ? new Set(body.affiliateIds.map((x) => String(x))) : null;
-    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone);
+    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone, provider.mode);
     const candidates = rows.filter((x) => x.canFile && (!onlyIds || onlyIds.has(x.affiliateId)));
     const notReady = rows
       .filter((x) => (!onlyIds || onlyIds.has(x.affiliateId)) && x.reportable && !x.canFile)
@@ -873,6 +915,7 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     const queued: Array<{ row: Pick<FilingRow, "id" | "status">; form: Tax1099RecipientForm }> = [];
     const skipped = [...notReady] as Array<{ affiliateId: string; reason: string }>;
     for (const row of candidates) {
+      // Every earlier attempt counts toward the idempotency key (in any provider mode), so a key is never reused.
       const prior = existing.filter((f) => f.affiliate_id === row.affiliateId && f.kind === "original");
       // A stale queued row with no provider record is closed first (compare-and-set) so it can be retried.
       for (const p of prior) {
@@ -968,9 +1011,23 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
       const sent = list.filter((f) => f.status !== "created");
       try {
         if (unsent.length) {
-          // Created before, never sent (the send call failed): the attestation given then covers it.
-          const st = await provider.transmit(submissionId, unsent.map((f) => f.record_id!));
+          // Created before, not marked sent (the send call failed, or its reply was lost). Ask the
+          // provider first: a form it already transmitted only gets its status updated, never sent twice.
+          const known = await provider.getStatus(submissionId, unsent.map((f) => f.record_id!));
+          const toSend: FilingRow[] = [];
           for (const f of unsent) {
+            const s = known.find((x) => x.recordId === f.record_id);
+            const next = normalizeProviderFilingStatus(s?.status, "created");
+            if (!s || next === "created") {
+              toSend.push(f);
+              continue;
+            }
+            await setStatus(r.db, f, next, s.message, { transmitted: true });
+            updated++;
+          }
+          // The attestation given when the form was created covers sending it now.
+          const st = toSend.length ? await provider.transmit(submissionId, toSend.map((f) => f.record_id!)) : [];
+          for (const f of toSend) {
             const s = st.find((x) => x.recordId === f.record_id);
             if (!s) continue;
             const next = normalizeProviderFilingStatus(s.status, "transmitted");
@@ -1014,11 +1071,18 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     const filer = filerCheck(c, r, body);
     if ("error" in filer) return filer.error;
     const affiliateId = cleanText(body.affiliateId, 80) ?? "";
-    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone);
+    const { rows } = await buildTax1099FilingReview(r.db, r.ctx, r.program.id, yr.taxYear, yr.timeZone, pc.provider.mode);
     const row = rows.find((x) => x.affiliateId === affiliateId);
     if (!row) return c.json(err("not_found", "No 1099-NEC was filed for this partner and year."), 404);
     if (!row.canCorrect) return c.json(err("correction_not_allowed", "A correction can be filed once the IRS accepted the last form for this partner, and only one at a time."), 409);
+    // All attempts count toward the idempotency key; only this provider mode's forms can be corrected.
     const mine = (await loadFilings(r, yr.taxYear)).filter((f) => f.affiliate_id === affiliateId);
+    // A correction stuck "queued" with no provider record is closed first (compare-and-set) so it can be retried.
+    for (const f of mine) {
+      if (f.kind === "correction" && f.status === "queued" && isRetryable(f)) {
+        await setStatus(r.db, f, "failed", "No answer from the e-file provider; filed again.");
+      }
+    }
     const previous = [...mine].reverse().find((f) => TAX_1099_CORRECTABLE_STATUSES.has(f.status) && f.record_id && f.provider === pc.provider.id && f.provider_mode === pc.provider.mode);
     if (!previous) return c.json(err("correction_not_allowed", "The accepted form was filed with another provider: correct it there."), 409);
     const secretRes = requireSigningSecret(r.bindings.SIGNING_SECRET, c.req.raw);
@@ -1109,10 +1173,12 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     if (!secretRes.ok) return { error: c.json(err(secretRes.code, secretRes.message), secretRes.status) };
     const auth = await authenticatePortalAffiliate(c, db, secretRes.secret, opts);
     if (!auth.ok) return { error: c.json(err(auth.code, auth.message), auth.status) };
-    return { db, bindings: bindings as Bindings, service, claims: auth.claims };
+    return { db, bindings: bindings as Bindings, service, claims: auth.claims, affiliate: auth.affiliate };
   };
 
   const PARTNER_VISIBLE = ["transmitted", "sent_to_agency", "accepted", "accepted_with_errors"];
+  /** Partners see only forms sent in the server's current provider mode (never sandbox forms once live). */
+  const partnerProviderMode = (bindings: Bindings) => providerFor(bindings)?.mode ?? "live";
 
   // `?filingId=` downloads that form's partner copy (Copy B) as a PDF; without it, the list.
   app.get("/portal/api/tax-1099", async (c) => {
@@ -1124,7 +1190,9 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
         .prepare("SELECT * FROM tax_1099_filings WHERE id = ? AND affiliate_id = ? AND org_id = ?")
         .bind(filingId, p.claims.sub, p.claims.orgId)
         .first<FilingRow>();
-      if (!f || !PARTNER_VISIBLE.includes(f.status)) return c.json(err("not_found", "No filed 1099-NEC with this id."), 404);
+      if (!f || !PARTNER_VISIBLE.includes(f.status) || f.provider_mode !== partnerProviderMode(p.bindings)) {
+        return c.json(err("not_found", "No filed 1099-NEC with this id."), 404);
+      }
       const consentRow = await p.db
         .prepare("SELECT e_delivery_consent_at, e_delivery_withdrawn_at FROM affiliate_tax_profiles WHERE affiliate_id = ? AND org_id = ?")
         .bind(p.claims.sub, p.claims.orgId)
@@ -1141,9 +1209,9 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
     const forms = (
       await p.db
         .prepare(
-          `SELECT * FROM tax_1099_filings WHERE affiliate_id = ? AND org_id = ? AND status IN (${PARTNER_VISIBLE.map(() => "?").join(", ")}) ORDER BY tax_year DESC, created_at DESC LIMIT 50`,
+          `SELECT * FROM tax_1099_filings WHERE affiliate_id = ? AND org_id = ? AND provider_mode = ? AND status IN (${PARTNER_VISIBLE.map(() => "?").join(", ")}) ORDER BY tax_year DESC, created_at DESC LIMIT 50`,
         )
-        .bind(p.claims.sub, p.claims.orgId, ...PARTNER_VISIBLE)
+        .bind(p.claims.sub, p.claims.orgId, partnerProviderMode(p.bindings), ...PARTNER_VISIBLE)
         .all<FilingRow>()
     ).results;
     const consent = hasConsent(tp);
@@ -1152,34 +1220,67 @@ export function registerTax1099FilingRoutes(app: Hono, helpers: Tax1099FilingRou
         eligible: tp?.tax_form_type === "W9",
         electronicConsent: consent,
         consentedAt: consent ? tp!.e_delivery_consent_at : null,
+        disclosureVersion: TAX_1099_E_DELIVERY_DISCLOSURE_VERSION,
         forms: forms.map((f) => ({ ...filingToApi(f), taxYear: f.tax_year, pdfAvailable: consent && filingToApi(f).pdfAvailable })),
       },
     });
   });
 
+  /**
+   * Consent to electronic delivery is the partner's own legal choice: only a session the partner signed
+   * in to themselves may give or withdraw it (not the brand's single sign-on, a "view as" preview, a
+   * connected app or a team member). A partner who left the program, or was paused, may still change it:
+   * their form for money already earned still comes. Each change is kept (with the disclosure shown).
+   */
   app.put("/portal/api/tax-1099/consent", async (c) => {
-    const p = await portal(c);
+    const p = await portal(c, { allowPausedRead: true });
     if ("error" in p) return p.error;
-    const body = (await c.req.json().catch(() => ({}))) as { electronic?: unknown };
+    const ownerProblem = portalSessionOwnerProblem(p.claims, p.affiliate);
+    if (ownerProblem) return c.json(err(ownerProblem.code, ownerProblem.message), 403);
+    const body = (await c.req.json().catch(() => ({}))) as { electronic?: unknown; disclosureVersion?: unknown };
     if (typeof body.electronic !== "boolean") return c.json(err("validation_failed", "Send `electronic: true` to get your 1099-NEC electronically, or false to get it by mail.", { field: "electronic" }), 400);
+    if (body.electronic && body.disclosureVersion !== undefined && body.disclosureVersion !== TAX_1099_E_DELIVERY_DISCLOSURE_VERSION) {
+      return c.json(err("disclosure_outdated", "The electronic delivery terms changed. Reload the page, read them and agree again.", { disclosureVersion: TAX_1099_E_DELIVERY_DISCLOSURE_VERSION }), 409);
+    }
     const tp = await p.db
       .prepare("SELECT tax_form_type FROM affiliate_tax_profiles WHERE affiliate_id = ? AND org_id = ?")
       .bind(p.claims.sub, p.claims.orgId)
       .first<{ tax_form_type: string }>();
     if (tp?.tax_form_type !== "W9") return c.json(err("w9_required", "Sign your W-9 first: only US partners get a 1099-NEC."), 409);
     const now = Date.now();
-    await p.db
-      .prepare(
-        body.electronic
-          ? "UPDATE affiliate_tax_profiles SET e_delivery_consent_at = ?, e_delivery_withdrawn_at = NULL WHERE affiliate_id = ? AND org_id = ?"
-          : "UPDATE affiliate_tax_profiles SET e_delivery_withdrawn_at = ? WHERE affiliate_id = ? AND org_id = ?",
-      )
-      .bind(now, p.claims.sub, p.claims.orgId)
-      .run();
+    const action = body.electronic ? "consented" : "withdrawn";
+    // The other timestamp is kept (a re-consent doesn't erase the withdrawal); the later one wins.
+    await p.db.batch([
+      p.db
+        .prepare(
+          body.electronic
+            ? "UPDATE affiliate_tax_profiles SET e_delivery_consent_at = MAX(?, COALESCE(e_delivery_withdrawn_at, 0) + 1) WHERE affiliate_id = ? AND org_id = ?"
+            : "UPDATE affiliate_tax_profiles SET e_delivery_withdrawn_at = MAX(?, COALESCE(e_delivery_consent_at, 0)) WHERE affiliate_id = ? AND org_id = ?",
+        )
+        .bind(now, p.claims.sub, p.claims.orgId),
+      p.db
+        .prepare(
+          `INSERT INTO tax_1099_e_delivery_consents (id, org_id, program_id, affiliate_id, action, disclosure_version, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(`t99c_${crypto.randomUUID().replace(/-/g, "")}`, p.claims.orgId, p.affiliate.program_id, p.claims.sub, action, TAX_1099_E_DELIVERY_DISCLOSURE_VERSION, now),
+    ]);
     await p.service
-      .writeAuditLog(p.db, p.claims.orgId, "affiliate", p.claims.sub, body.electronic ? "creator.tax_1099_e_delivery_consented" : "creator.tax_1099_e_delivery_withdrawn", "affiliate", p.claims.sub, {})
+      .writeAuditLog(p.db, p.claims.orgId, "affiliate", p.claims.sub, body.electronic ? "creator.tax_1099_e_delivery_consented" : "creator.tax_1099_e_delivery_withdrawn", "affiliate", p.claims.sub, {
+        disclosureVersion: TAX_1099_E_DELIVERY_DISCLOSURE_VERSION,
+      })
       .catch(() => {});
-    return c.json({ data: { electronicConsent: body.electronic, consentedAt: body.electronic ? now : null } });
+    const saved = await p.db
+      .prepare("SELECT e_delivery_consent_at FROM affiliate_tax_profiles WHERE affiliate_id = ? AND org_id = ?")
+      .bind(p.claims.sub, p.claims.orgId)
+      .first<{ e_delivery_consent_at: number | null }>();
+    return c.json({
+      data: {
+        electronicConsent: body.electronic,
+        consentedAt: body.electronic ? (saved?.e_delivery_consent_at ?? now) : null,
+        disclosureVersion: TAX_1099_E_DELIVERY_DISCLOSURE_VERSION,
+      },
+    });
   });
 
 }

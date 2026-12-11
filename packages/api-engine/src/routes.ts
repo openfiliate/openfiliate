@@ -347,7 +347,7 @@ export function isPartnerWhoLeftProgram(aff: { status?: string; left_program_at?
 
 /** The only writes a brand's preview of a partner's portal may make. */
 const PREVIEW_WRITE_ALLOW = /^\/portal\/api\/(logout|locale|messages\/read)$/;
-const TEAM_MEMBER_READ_DENY = /^\/portal\/api\/(2fa|account|tax-profile|postback|team|payout-requests|payouts\/[^/]+\/receipt)(\/|$)/;
+const TEAM_MEMBER_READ_DENY = /^\/portal\/api\/(2fa|account|tax-profile|tax-1099|postback|team|payout-requests|payouts\/[^/]+\/receipt)(\/|$)/;
 export function teamMemberMayAccess(method: string, path: string): boolean {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return !TEAM_MEMBER_READ_DENY.test(path);
