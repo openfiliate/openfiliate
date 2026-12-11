@@ -20,6 +20,9 @@ vi.mock("../packages/auth/src/index.ts", async (importOriginal) => {
   return {
     ...orig,
     resolveBetterAuthSession: async (...args: unknown[]) => google.session ?? orig.resolveBetterAuthSession(...args),
+    // The mocked session stands for a real Google sign-in (Google linked and vouching for the address).
+    betterAuthGoogleVouchesFor: async (...args: unknown[]) =>
+      google.session ? true : (orig.betterAuthGoogleVouchesFor as (...a: unknown[]) => Promise<boolean>)(...args),
   };
 });
 

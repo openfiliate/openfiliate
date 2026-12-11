@@ -9872,7 +9872,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     }
     const authDb = options.getAuthDb ? options.getAuthDb(c.req.raw) : db;
-    const { resolveBetterAuthSession } = await import("@openfiliate/auth");
+    const { resolveBetterAuthSession, betterAuthGoogleVouchesFor } = await import("@openfiliate/auth");
     const baSession = await resolveBetterAuthSession({
       db: authDb,
       secret: secretRes.secret,
@@ -9884,6 +9884,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     });
     if (!baSession?.email || !baSession.emailVerified) {
       return c.json({ error: { code: "unauthorized_google_session", message: "Verified Google session required" } }, 401);
+    }
+    // A verified address is not Google: the account must have Google linked, vouching for this address
+    // (an email sign-up's password may be an earlier registrant's).
+    if (!(await betterAuthGoogleVouchesFor(authDb, baSession.userId, baSession.email))) {
+      return c.json({ error: { code: "unauthorized_google_session", message: "Sign in with Google to continue. This account isn't connected to Google yet." } }, 401);
     }
 
     const body = (await c.req.json().catch(() => ({}))) as {
