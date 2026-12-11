@@ -85,6 +85,8 @@ export interface AffiliateRow {
   preferred_coupon_code?: string | null;
   rejection_reason?: string | null;
   password_updated_at?: number | null;
+  /** Portal sessions issued before this moment are revoked (see `portalSessionRevoked`). */
+  sessions_valid_after?: number | null;
   email_verified_at?: number | null;
   payout_updated_at?: number | null;
   paused_at?: number | null;

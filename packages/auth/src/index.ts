@@ -38,19 +38,22 @@ export interface CreateAuthOptions {
   sendVerificationEmail?: (input: { email: string; name: string | null; url: string; token: string }) => Promise<void>;
   /**
    * Only for the host's POST confirmation route ({@link confirmBetterAuthEmail} sets it): the password
-   * the person who opened the emailed link chose. A password set before the address was proven may
-   * belong to someone else, so confirming an account that has one replaces it with this one.
+   * the person who opened the emailed link typed. `passwordMode: "signup"` means "the password I signed
+   * up with" (it must match; nothing set up before is touched); `"new"` (default) means a new password
+   * that replaces one set before the address was proven (that one may belong to someone else).
    */
-  emailConfirmation?: { password: string | null };
+  emailConfirmation?: { password: string | null; passwordMode?: "signup" | "new" };
   /**
-   * Host hook: the mailbox owner just proved the address on an account whose earlier sign-in methods
-   * may have been someone else's (email confirmation, or Google proving the address while an unproven
-   * password existed). Better Auth sessions and the `users.session_version` mirror are already revoked;
-   * the host revokes its own long-lived access issued to that account before the proof (OAuth grants,
-   * API keys it minted, ...). `revokeIntegrations` is false when the prover is evidently the same person
-   * who set the account up (they confirmed with the sign-up password), so their integrations are kept.
+   * Host hook, run on EVERY proof of the address (email confirmation, Google proving it, an emailed
+   * password reset, a sign-in link: all go through {@link proveBetterAuthEmail}) BEFORE the account is
+   * marked proven. `setterProven` is true when whoever set the account's sign-in methods is evidently
+   * the prover (no password, a password already proven, or the confirmer typed the sign-up password):
+   * nothing needs to end. When false, an earlier registrant may have used the account: the host ends
+   * everything tied to the person (its own sessions, OAuth grants, ...) and suspends workspace access
+   * they could have added (API keys, teammates, webhooks, integrations) for the owner to review.
+   * Throwing aborts the proof: nothing is changed or marked proven, so a later proof runs it again.
    */
-  onAccessBeforeProofRevoked?: (input: { userId: string; email: string; revokeIntegrations: boolean }) => Promise<void>;
+  onEmailProven?: (input: { userId: string; email: string; setterProven: boolean }) => Promise<void>;
   /**
    * Enumeration-safe email sign-up (OWASP). When set together with `sendVerificationEmail`, sign-up
    * never signs anyone in and answers an address that already has an account exactly like a new one
@@ -174,33 +177,59 @@ export async function betterAuthGoogleVouchesFor(db: D1Database, userId: string,
   return googleIdTokenVouchesFor(row?.id_token, email, googleClientId);
 }
 
+/** What a proof does to the account's password when the prover may not be whoever set it. */
+export type ProofPasswordChange = "keep" | "drop" | { hash: string };
+
 /**
- * The address was just proven by someone who may not be whoever set the account up. Every session
- * (except `exceptSessionId`, the prover's own) is revoked, the earlier password is replaced by
- * `newPasswordHash` (chosen by the prover) or dropped, and the host revokes its own long-lived access.
+ * The ONE place an address becomes proven (email confirmation, Google, an emailed password reset, a
+ * sign-in link). Order matters: the host hook runs first (so a failure changes nothing and the next
+ * proof runs it again), then, when `setterProven` is false, the unproven password is replaced or
+ * dropped, every Better Auth session but `exceptSessionId` (the prover's own) ends, an unfinished 2FA
+ * setup is dropped and the host's `users.session_version` mirror is bumped; last the account is marked
+ * proven. When `setterProven` is true nothing ends (a `{ hash }` password is still applied: the
+ * prover's own choice).
  */
-async function revokeUnprovenAccess(
+export async function proveBetterAuthEmail(
   db: D1Database,
   user: { id: string; email: string },
-  newPasswordHash: string | null,
   opts: {
+    setterProven: boolean;
+    password?: ProofPasswordChange;
     exceptSessionId?: string;
-    revokeIntegrations: boolean;
-    onRevoked?: CreateAuthOptions["onAccessBeforeProofRevoked"];
+    onEmailProven?: CreateAuthOptions["onEmailProven"];
   },
 ): Promise<void> {
+  if (!user.id) return;
+  if (opts.onEmailProven) {
+    await opts.onEmailProven({ userId: user.id, email: user.email.trim().toLowerCase(), setterProven: opts.setterProven });
+  }
+  const password = opts.password ?? "keep";
   const nowMs = Date.now();
+  const passwordStmt =
+    password === "drop"
+      ? db.prepare("DELETE FROM ba_account WHERE user_id = ? AND provider_id = 'credential'").bind(user.id)
+      : password !== "keep"
+        ? db.prepare("UPDATE ba_account SET password = ?, updated_at = ? WHERE user_id = ? AND provider_id = 'credential'").bind(password.hash, nowMs, user.id)
+        : null;
+  if (opts.setterProven) {
+    if (passwordStmt) await passwordStmt.run().catch(() => {});
+    // An unfinished 2FA setup started before the proof is dropped either way (harmless to redo).
+    await db
+      .prepare("DELETE FROM brand_two_factor WHERE email = ? AND enabled_at IS NULL")
+      .bind(user.email.trim().toLowerCase())
+      .run()
+      .catch(() => {});
+    await markBetterAuthCredentialsProven(db, user.id);
+    return;
+  }
   await db
     .batch([
-      newPasswordHash
-        ? db.prepare("UPDATE ba_account SET password = ?, updated_at = ? WHERE user_id = ? AND provider_id = 'credential'").bind(newPasswordHash, nowMs, user.id)
-        : db.prepare("DELETE FROM ba_account WHERE user_id = ? AND provider_id = 'credential'").bind(user.id),
+      ...(passwordStmt ? [passwordStmt] : []),
       opts.exceptSessionId
         ? db.prepare("DELETE FROM ba_session WHERE user_id = ? AND id != ?").bind(user.id, opts.exceptSessionId)
         : db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(user.id),
     ])
     .catch(() => {});
-  await markBetterAuthCredentialsProven(db, user.id);
   // A second factor that is already ON is kept. Hosts never required a verified address before this
   // point, so a real owner's long-standing account can look "unverified"; proving the mailbox must not
   // strip their 2FA. An earlier registrant can't have one: turning 2FA on requires a verified address.
@@ -225,9 +254,30 @@ async function revokeUnprovenAccess(
     .bind(user.id, user.email)
     .run()
     .catch(() => {});
-  if (opts.onRevoked) {
-    await opts.onRevoked({ userId: user.id, email: user.email, revokeIntegrations: opts.revokeIntegrations }).catch(() => {});
+  await markBetterAuthCredentialsProven(db, user.id);
+}
+
+/** The Better Auth session id behind the session cookie in `setCookies` (null when none). */
+export async function betterAuthSessionIdFromCookies(db: D1Database, setCookies: string[]): Promise<string | null> {
+  for (const ck of setCookies) {
+    const m = /^(?:__Secure-)?better-auth\.session_token=([^;]+)/.exec(ck.trim());
+    if (!m) continue;
+    let value = m[1]!;
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // keep raw
+    }
+    const token = value.split(".")[0] ?? "";
+    if (!token) continue;
+    const row = await db
+      .prepare("SELECT id FROM ba_session WHERE token = ? LIMIT 1")
+      .bind(token)
+      .first<{ id: string }>()
+      .catch(() => null);
+    if (row?.id) return row.id;
   }
+  return null;
 }
 
 /**
@@ -239,18 +289,18 @@ async function revokeUnprovenAccess(
 async function proveAddressThroughGoogle(
   db: D1Database,
   user: { id: string; email: string; emailVerified: boolean },
-  opts: { exceptSessionId?: string; onRevoked?: CreateAuthOptions["onAccessBeforeProofRevoked"] },
+  opts: { exceptSessionId?: string; onEmailProven?: CreateAuthOptions["onEmailProven"] },
 ): Promise<void> {
   const state = await credentialState(db, user.id);
   if (!state) return;
-  if (!state.proven && (state.creds > 0 || !user.emailVerified)) {
-    await revokeUnprovenAccess(db, user, null, {
+  if (!state.proven) {
+    const setterProven = state.creds === 0;
+    await proveBetterAuthEmail(db, user, {
+      setterProven,
+      password: setterProven ? "keep" : "drop",
       exceptSessionId: opts.exceptSessionId,
-      revokeIntegrations: state.creds > 0,
-      onRevoked: opts.onRevoked,
+      onEmailProven: opts.onEmailProven,
     });
-  } else if (!state.proven) {
-    await markBetterAuthCredentialsProven(db, user.id);
   }
   if (!user.emailVerified) {
     await db
@@ -328,7 +378,7 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
             await proveAddressThroughGoogle(
               opts.db,
               { id: userId, email: userRow.email, emailVerified: Boolean(userRow.email_verified) },
-              { onRevoked: opts.onAccessBeforeProofRevoked },
+              { onEmailProven: opts.onEmailProven },
             );
           },
         },
@@ -356,11 +406,13 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
             const state = await credentialState(opts.db, s.userId);
             if (!state || state.proven) return;
             if (!(await betterAuthGoogleVouchesFor(opts.db, s.userId, userRow.email, googleClientId))) return;
+            // The sign-in itself already succeeded: a failed host hook leaves the account unproven
+            // (the next Google sign-in runs the proof again) instead of failing the sign-in.
             await proveAddressThroughGoogle(
               opts.db,
               { id: s.userId, email: userRow.email, emailVerified: Boolean(userRow.email_verified) },
-              { exceptSessionId: s.id, onRevoked: opts.onAccessBeforeProofRevoked },
-            );
+              { exceptSessionId: s.id, onEmailProven: opts.onEmailProven },
+            ).catch(() => {});
           },
         },
       },
@@ -409,9 +461,19 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
           }
         : {}),
       // An emailed reset proves the mailbox: every other session ends and the new password is trusted.
+      // Whatever an earlier registrant set up goes through the same proof as any other.
       revokeSessionsOnPasswordReset: true,
-      onPasswordReset: async ({ user }: { user: { id: string } }) => {
-        await markBetterAuthCredentialsProven(opts.db, user.id);
+      onPasswordReset: async ({ user }: { user: { id: string; email: string } }) => {
+        const state = await credentialState(opts.db, user.id);
+        if (state?.proven) return;
+        // A credential created by this very reset means there was no earlier password to distrust.
+        const cred = await opts.db
+          .prepare("SELECT created_at FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
+          .bind(user.id)
+          .first<{ created_at: number }>()
+          .catch(() => null);
+        const freshCredential = Boolean(cred && Number(cred.created_at) >= Date.now() - 60_000);
+        await proveBetterAuthEmail(opts.db, user, { setterProven: freshCredential, onEmailProven: opts.onEmailProven });
       },
       password: {
         hash: (password) => hashPassword(password),
@@ -459,16 +521,23 @@ function buildBaseAuthOptions(opts: CreateAuthOptions, resendConfirmation?: (ema
                   message: "Choose a password between 8 and 128 characters.",
                 });
               }
-              // Sessions always end. Integrations (API keys, connected apps) the account set up before
-              // the proof are kept only when they can't be someone else's: the password was already
-              // proven, or the confirmer typed the sign-up password (so they are who set it).
+              // Whoever typed the sign-up password set the account up: nothing ends and nothing is
+              // suspended. A new password (the sign-up one may be someone else's) replaces it, ends every
+              // earlier session and has the host suspend what was added before for the owner's review.
               const state = await credentialState(opts.db, user.id);
               const sameRegistrant = Boolean(
-                credential?.password && (await verifyPassword(password, credential.password).catch(() => false)),
+                credential?.password && password && (await verifyPassword(password, credential.password).catch(() => false)),
               );
-              await revokeUnprovenAccess(opts.db, user, credential ? await hashPassword(password) : null, {
-                revokeIntegrations: Boolean(credential) && !state?.proven && !sameRegistrant,
-                onRevoked: opts.onAccessBeforeProofRevoked,
+              if (opts.emailConfirmation.passwordMode === "signup" && credential && !sameRegistrant) {
+                throw new APIError("BAD_REQUEST", {
+                  code: "WRONG_SIGNUP_PASSWORD",
+                  message: "That isn't the password this account was created with. Try again, or choose a new password instead.",
+                });
+              }
+              await proveBetterAuthEmail(opts.db, user, {
+                setterProven: !credential || Boolean(state?.proven) || sameRegistrant,
+                password: credential && !sameRegistrant ? { hash: await hashPassword(password) } : "keep",
+                onEmailProven: opts.onEmailProven,
               });
             },
           },
@@ -517,20 +586,26 @@ export type OpenFiliateBetterAuth = ReturnType<typeof createOpenFiliateAuth>;
 
 export type ConfirmBetterAuthEmailResult =
   | { ok: true; signedIn: boolean; setCookies: string[] }
-  | { ok: false; code: "invalid_link" | "password_required" | "invalid_password"; message: string };
+  | {
+      ok: false;
+      code: "invalid_link" | "password_required" | "invalid_password" | "wrong_signup_password" | "confirmation_failed";
+      message: string;
+    };
 
 /**
  * Confirms an email address from the host's own POST route (the emailed link opens a page; only that
  * page's POST lands here, so scanners prefetching the link confirm nothing). For an account that has a
- * password, `password` is required and replaces it: the password chosen at sign-up may be an earlier
- * registrant's. Every session created before confirmation is revoked, and the confirmer is signed in
- * (`setCookies`). An address that was already confirmed answers `signedIn: false` and changes nothing.
+ * password, `password` is required: with `passwordMode: "signup"` it must be the sign-up password (the
+ * confirmer set the account up, so nothing ends); otherwise it replaces the sign-up password (which may
+ * be an earlier registrant's), every earlier session ends and the host's `onEmailProven` suspends what
+ * was added before. The confirmer is signed in (`setCookies`). An address that was already confirmed
+ * answers `signedIn: false` and changes nothing.
  */
 export async function confirmBetterAuthEmail(
-  opts: CreateAuthOptions & { token: string; password: string | null; headers: Headers },
+  opts: CreateAuthOptions & { token: string; password: string | null; passwordMode?: "signup" | "new"; headers: Headers },
 ): Promise<ConfirmBetterAuthEmailResult> {
-  const { token, password, headers, ...authOpts } = opts;
-  const auth = createOpenFiliateAuth({ ...authOpts, emailConfirmation: { password } });
+  const { token, password, passwordMode, headers, ...authOpts } = opts;
+  const auth = createOpenFiliateAuth({ ...authOpts, emailConfirmation: { password, passwordMode } });
   try {
     const res = (await auth.api.verifyEmail({ query: { token }, headers, returnHeaders: true })) as unknown as { headers: Headers };
     const h = res.headers as Headers & { getSetCookie?: () => string[] };
@@ -543,6 +618,17 @@ export async function confirmBetterAuthEmail(
     }
     if (code === "PASSWORD_INVALID_LENGTH") {
       return { ok: false, code: "invalid_password", message: "Choose a password between 8 and 128 characters." };
+    }
+    if (code === "WRONG_SIGNUP_PASSWORD") {
+      return {
+        ok: false,
+        code: "wrong_signup_password",
+        message: "That isn't the password this account was created with. Try again, or choose a new password instead.",
+      };
+    }
+    // Better Auth's own refusals (bad / expired token) are API errors; anything else is ours failing.
+    if (!isAPIError(err)) {
+      return { ok: false, code: "confirmation_failed", message: "We couldn't confirm your email right now. Please try again." };
     }
     return { ok: false, code: "invalid_link", message: "This confirmation link is invalid or has expired." };
   }

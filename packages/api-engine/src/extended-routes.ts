@@ -7,6 +7,7 @@ import {
   createOpenFiliateAuth,
   getWorkspaceRequiresTwoFactor,
   interceptBetterAuthSignInForTwoFactor,
+  proveBetterAuthEmail,
   signBrandMfaPending,
 } from "@openfiliate/auth";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
@@ -89,6 +90,7 @@ import {
   parseProtectedSlugTerms,
   partnerSlugPolicyError,
   summarizePayoutDestination,
+  portalSessionRevoked,
 } from "@openfiliate/core";
 import type { AffiliateRow, CouponRow, ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
@@ -1813,6 +1815,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       }
       // Invalidate all active sessions on password reset
       await db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(baUser.id).run();
+      // The emailed reset proved the mailbox (same proof path as every other; sessions already ended).
+      await proveBetterAuthEmail(db, { id: baUser.id, email: claims.email }, { setterProven: true });
     }
     clearMerchantAuthCookies(c);
     await service.writeAuditLog(db, claims.orgId || ctx.orgId, "merchant_user", adminRow?.id ?? baUser?.id ?? claims.email, "admin.password_reset_completed", "admin_user", claims.email);
@@ -3602,12 +3606,25 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const { ctx, db, service } = await initRequest(c.req.raw);
     const endpointId = c.req.param("id");
     const ep = await db
-      .prepare("SELECT id, program_id, status FROM webhook_endpoints WHERE id = ? AND org_id = ? AND COALESCE(env_mode, 'live') = ?")
+      .prepare("SELECT id, program_id, status, suspended_at FROM webhook_endpoints WHERE id = ? AND org_id = ? AND COALESCE(env_mode, 'live') = ?")
       .bind(endpointId, ctx.orgId, ctx.envMode)
-      .first<{ id: string; program_id: string | null; status: string }>();
+      .first<{ id: string; program_id: string | null; status: string; suspended_at?: number | null }>();
     if (!ep) return c.json({ error: { code: "not_found", message: "Webhook endpoint not found" } }, 404);
     if (ctx.restrictedProgramId && ep.program_id !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
+    }
+    // Paused for the owner's access review (added before the address was confirmed): only the review
+    // turns it back on, with a new signing secret.
+    if (ep.suspended_at) {
+      return c.json(
+        {
+          error: {
+            code: "access_review_required",
+            message: "This webhook was added before the account's email was confirmed. The workspace owner can keep it from the review banner in the dashboard.",
+          },
+        },
+        409,
+      );
     }
     await db
       .prepare("UPDATE webhook_endpoints SET status = 'active', consecutive_failures = 0 WHERE id = ? AND org_id = ?")
@@ -12374,7 +12391,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (prog.status !== "active") {
       return c.json({ error: { code: "program_inactive", message: "Partner program is not currently active" } }, 403);
     }
-    if (aff.password_updated_at && (!claims.iat || claims.iat < aff.password_updated_at - 1000)) {
+    if (portalSessionRevoked(claims.iat, aff)) {
       return c.json({ error: { code: "session_revoked", message: "Embed token expired after password update" } }, 401);
     }
     const envMode = claims.envMode ?? (aff.env_mode === "test" ? "test" : "live");

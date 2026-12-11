@@ -95,6 +95,7 @@ import {
   isMaskedPayoutDestination,
   describeProgramTemplate,
   PROGRAM_TEMPLATES,
+  portalSessionRevoked,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -549,10 +550,9 @@ export async function authenticatePortalAffiliate(
   if (!aff) {
     return { ok: false, status: 404, code: "not_found", message: "Partner not found" };
   }
-  if (
-    aff.password_updated_at &&
-    (!claims.iat || claims.iat < aff.password_updated_at - 1000)
-  ) {
+  // A password change or `sessions_valid_after` (e.g. the address owner proved the mailbox on an account
+  // someone else may have used first) ends earlier sessions.
+  if (portalSessionRevoked(claims.iat, aff)) {
     return {
       ok: false,
       status: 401,
@@ -9823,7 +9823,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (!aff || aff.status === "banned_fraud" || aff.status === "rejected") {
       return c.json({ error: { code: "account_suspended", message: "Partner account is inactive or suspended" } }, 403);
     }
-    if (aff.password_updated_at && (!claims.iat || claims.iat < aff.password_updated_at - 1000)) {
+    if (portalSessionRevoked(claims.iat, aff)) {
       return c.json({ error: { code: "session_revoked", message: "SSO token expired after password change" } }, 401);
     }
     const now = Date.now();

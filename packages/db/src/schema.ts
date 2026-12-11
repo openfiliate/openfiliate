@@ -103,6 +103,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     preferred_coupon_code TEXT,
     rejection_reason TEXT,
     password_updated_at INTEGER,
+    sessions_valid_after INTEGER,
     payout_updated_at INTEGER,
     paused_at INTEGER,
     left_program_at INTEGER,
@@ -414,6 +415,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     subscribed_events_json TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused_failing', 'disabled')),
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    suspended_at INTEGER,
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_lookup ON webhook_endpoints(org_id, program_id, env_mode, status)`,
@@ -806,6 +808,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_by_role TEXT NOT NULL DEFAULT 'owner',
     created_by_user_id TEXT,
     revoked_at INTEGER,
+    suspended_at INTEGER,
     last_used_at INTEGER,
     created_at INTEGER NOT NULL
   )`,
@@ -1520,6 +1523,12 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE affiliates ADD COLUMN totp_last_step INTEGER",
     // Set only by the partner's own "leave program" action (a brand pausing a partner never sets it).
     "ALTER TABLE affiliates ADD COLUMN left_program_at INTEGER",
+    // Account pre-takeover review (migration 0027): portal sessions issued before `sessions_valid_after`
+    // are revoked; a secret key / webhook suspended for the workspace owner's access review keeps
+    // `revoked_at` / status 'disabled' set while `suspended_at` marks it as resumable.
+    "ALTER TABLE affiliates ADD COLUMN sessions_valid_after INTEGER",
+    "ALTER TABLE local_api_keys ADD COLUMN suspended_at INTEGER",
+    "ALTER TABLE webhook_endpoints ADD COLUMN suspended_at INTEGER",
     // A withdrawal kept for review after a Slack approval couldn't confirm its ledger lock. Set only
     // by that flow ('needs_review'), cleared when the brand resolves or declines it; never derived
     // from the partner-writable note. review_reason is internal text, never shown to the partner.
@@ -1826,6 +1835,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           preferred_coupon_code TEXT,
           rejection_reason TEXT,
           password_updated_at INTEGER,
+          sessions_valid_after INTEGER,
           payout_updated_at INTEGER,
           paused_at INTEGER,
           left_program_at INTEGER,
@@ -1852,7 +1862,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
              referral_handle, external_legacy_id, email, normalized_email, display_name, password_hash,
              status, application_answers_json, payout_method_type, payout_details_encrypted,
              last_portal_ip_subnet, accepted_terms_version, preferred_locale, preferred_coupon_code,
-             rejection_reason, password_updated_at, payout_updated_at, paused_at, left_program_at, is_approved_agency,
+             rejection_reason, password_updated_at, sessions_valid_after, payout_updated_at, paused_at, left_program_at, is_approved_agency,
              email_verified_at, rejected_at, risk_flags_json, last_seen_at, email_prefs_json,
              totp_secret_enc, totp_pending_secret_enc, totp_enabled_at, totp_recovery_json, totp_last_step,
              gdpr_redacted_at, created_at, approved_at
@@ -1861,7 +1871,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
              referral_handle, external_legacy_id, email, normalized_email, display_name, password_hash,
              status, application_answers_json, payout_method_type, payout_details_encrypted,
              last_portal_ip_subnet, accepted_terms_version, COALESCE(preferred_locale, 'en'), preferred_coupon_code,
-             rejection_reason, password_updated_at, payout_updated_at, paused_at, left_program_at, COALESCE(is_approved_agency, 0),
+             rejection_reason, password_updated_at, sessions_valid_after, payout_updated_at, paused_at, left_program_at, COALESCE(is_approved_agency, 0),
              email_verified_at, rejected_at, risk_flags_json, last_seen_at, email_prefs_json,
              totp_secret_enc, totp_pending_secret_enc, totp_enabled_at, totp_recovery_json, totp_last_step,
              gdpr_redacted_at, created_at, approved_at

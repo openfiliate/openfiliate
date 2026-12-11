@@ -25,6 +25,25 @@ export interface PortalSessionClaimsLike {
 export interface PortalSessionAffiliateLike {
   totp_enabled_at?: number | null;
   password_updated_at?: number | null;
+  /**
+   * Portal sessions issued before this moment are revoked (e.g. the address owner proved the mailbox
+   * on an account someone else may have used first).
+   */
+  sessions_valid_after?: number | null;
+}
+
+/**
+ * Whether a portal token issued at `iat` was revoked: by a password change (1 s grace for tokens
+ * minted in the same request) or by `sessions_valid_after`.
+ */
+export function portalSessionRevoked(
+  iat: number | null | undefined,
+  aff: Pick<PortalSessionAffiliateLike, "password_updated_at" | "sessions_valid_after"> | null | undefined,
+): boolean {
+  if (!aff) return false;
+  if (aff.password_updated_at && (!iat || iat < aff.password_updated_at - 1000)) return true;
+  if (aff.sessions_valid_after && (!iat || iat < aff.sessions_valid_after)) return true;
+  return false;
 }
 
 /** Null when the session stands for the partner themselves; otherwise why it doesn't. */
@@ -47,7 +66,7 @@ export function portalSessionOwnerProblem(
   if (claims.teamMemberId) {
     return { code: "team_member_forbidden", message: "Only the account owner can do this. Team members can't use it." };
   }
-  if (aff?.password_updated_at && (!claims.iat || claims.iat < aff.password_updated_at - 1000)) {
+  if (portalSessionRevoked(claims.iat, aff)) {
     return { code: "session_revoked", message: "Session expired after a password change. Please sign in again." };
   }
   if (aff?.totp_enabled_at && !claims.mfa) {
