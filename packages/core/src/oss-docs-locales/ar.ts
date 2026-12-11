@@ -97,7 +97,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
                 "✅ مضمّن (خلايا مستأجرين معزولة)",
               ],
               [
-                "14 حزمة SDK رسمية متعددة اللغات (TS وPython وGo وPHP وRuby وJava وC# وRust وSwift وKotlin وFlutter)",
+                "13 حزمة SDK رسمية + سكربت التتبع (TS وReact Native وPython وGo وPHP وRuby وJava وC# وRust وSwift وKotlin وFlutter)",
                 "✅ مرخّصة بـ `MIT` (تخصيص مطابق عبر `baseUrl`)",
                 "✅ مرخّصة بـ `MIT`",
               ],
@@ -140,14 +140,14 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "رخصة الخادم `ELv2` واستثناء `MIT` لحزم SDK الخاصة بالعملاء",
+          heading: "رخصة الخادم `ELv2` ورخصة `MIT` لحزم SDK",
           paragraphs: [
-            "يخضع محرك خادم OpenFiliate (`packages/*` و`apps/self-host`) لرخصة **Elastic License 2.0 (`ELv2`)**:",
+            "يخضع محرك خادم OpenFiliate (`packages/*` و`apps/self-host` وكل ما يقع خارج `sdks/`) للنسخة القياسية غير المعدّلة من رخصة **Elastic License 2.0 (`ELv2`)**:",
           ],
           bullets: [
-            "**مسموح به (استخدام مجاني 100% دون رسوم امتياز)**: نشر وتعديل وتشغيل OpenFiliate داخلياً لإدارة برامج التسويق بالعمولة وصنّاع المحتوى والإحالات **لمنتجات وتطبيقات ومتاجر شركتك الخاصة**.",
-            "**غير مسموح به**: تقديم OpenFiliate (أو أي نسخة مشتقة منه) لأطراف ثالثة كخدمة SaaS مستضافة، أو منصة تسويق بالعمولة مُدارة متعددة المستأجرين، أو شبكة عمولات تجارية.",
-            "**استثناء `MIT` لجميع حزم SDK الـ 14 (`sdks/*`)**: كل حزمة SDK للتكامل على طرف العميل أو الخادم ضمن المسار `sdks/` (`@openfiliate/tracking-script` و`@openfiliate/sdk-web` و`@openfiliate/sdk-server` و`@openfiliate/sdk-mobile` وPython وGo وPHP وRuby وJava و.NET وRust وSwift وKotlin وFlutter) مرخّصة بموجب **`MIT`** حتى تتمكن من تضمينها وشحنها داخل تطبيقاتك التجارية المملوكة دون أي قيود.",
+            "**مسموح به (دون رسوم امتياز)**: استخدام OpenFiliate ونسخه وتعديله وتوزيعه واستضافته ذاتياً بحرية.",
+            "**غير مسموح به**: تقديم OpenFiliate للآخرين كخدمة مستضافة أو مُدارة تتيح لهم الوصول إلى جزء جوهري من ميزاته؛ أو التحايل على وظيفة مفتاح الترخيص فيه؛ أو إزالة إشعارات الترخيص أو حقوق النشر منه.",
+            "**رخصة `MIT` لـ `sdks/*`**: كل ما يقع ضمن `sdks/`، أي حزم SDK الـ 13 وسكربت التتبع (`@openfiliate/tracking-script` و`@openfiliate/sdk-web` و`@openfiliate/sdk-server` و`@openfiliate/sdk-mobile` وPython وGo وPHP وRuby وJava و.NET وRust وSwift وKotlin وFlutter)، مرخّص بموجب **`MIT`** (`sdks/LICENSE`)، لذا يمكنك تضمينها وشحنها داخل أي تطبيق، بما في ذلك التطبيقات التجارية المملوكة.",
           ],
         },
       },

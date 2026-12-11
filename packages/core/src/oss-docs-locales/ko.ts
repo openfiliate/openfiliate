@@ -80,7 +80,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["퍼스트파티 웹 트래킹 (`of.js` < 4 KB) 및 Safari ITP 미들웨어", "✅ 기본 포함 (클릭 수 무제한)", "✅ 기본 포함 (클릭 초과 요금 $0)"],
               ["웹 및 모바일 크리에이터 프로모션 코드 (`StoreKit 2`, `Play Billing`, `RevenueCat`)", "✅ 기본 포함 (15%/30% 스토어 수수료 차감 순액 계산)", "✅ 기본 포함"],
               ["직렬화된 복식부기 원장 (`ProgramLedgerDO`) 및 원자적 쿠폰 한도 제어", "✅ 기본 포함", "✅ 기본 포함 (격리된 테넌트 셀)"],
-              ["14개 공식 다국어 SDK (TS, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT 라이선스 (동일한 `baseUrl` 재정의 지원)", "✅ MIT 라이선스"],
+              ["공식 SDK 13종 + 트래킹 스크립트 (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT 라이선스 (동일한 `baseUrl` 재정의 지원)", "✅ MIT 라이선스"],
               ["원격 MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 및 `llms.txt`", "✅ 자체 도메인에서 기본 포함", "✅ 기본 포함 + 호스팅형 OAuth 2.1 DCR"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 세무 금고 및 1099-NEC 내보내기", "✅ 기본 포함", "✅ 기본 포함 + 브랜드 간 재사용"],
               ["파트너 정산 지급", "BYOK 직접 API (Stripe/Wise/PayPal/USDC) + 대량 지급 CSV", "BYOK 직접 지급 (수수료 $0) + 통합 단일 인보이스 정산"],
@@ -92,14 +92,14 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "ELv2 서버 라이선스 및 MIT 클라이언트 SDK 예외 조항",
+          heading: "ELv2 서버 라이선스 및 MIT SDK 라이선스",
           paragraphs: [
-            "OpenFiliate 서버 엔진(`packages/*` 및 `apps/self-host`)은 **Elastic License 2.0 (ELv2)** 라이선스를 따릅니다:",
+            "OpenFiliate 서버 엔진(`packages/*`, `apps/self-host` 및 `sdks/` 외부의 모든 코드)은 수정되지 않은 표준 **Elastic License 2.0 (ELv2)** 라이선스를 따릅니다:",
           ],
           bullets: [
-            "**허용됨 (100% 무료 로열티 프리 사용)**: **자사 제품, 앱, 스토어프론트**의 어필리에이트, 크리에이터 및 추천 프로그램을 운영하기 위해 내부적으로 OpenFiliate를 배포, 수정 및 실행하는 행위.",
-            "**허용되지 않음**: OpenFiliate(또는 파생 포크)를 제3자에게 호스팅형 SaaS, 관리형 멀티 테넌트 어필리에이트 플랫폼 또는 상업용 어필리에이트 네트워크 형태로 제공하는 행위.",
-            "**모든 14개 SDK에 대한 MIT 예외 (`sdks/*`)**: `sdks/` 하위의 모든 클라이언트 및 서버 연동 SDK(`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, Flutter)는 **MIT 라이선스**로 배포되므로 독점 상용 애플리케이션 내부에 제약 없이 번들링하여 배포할 수 있습니다.",
+            "**허용됨 (로열티 프리)**: OpenFiliate를 자유롭게 사용, 복제, 수정, 배포 및 셀프 호스팅하는 행위.",
+            "**허용되지 않음**: OpenFiliate 기능의 상당 부분을 이용할 수 있는 호스팅형 또는 관리형 서비스로 제3자에게 제공하는 행위, 라이선스 키 기능을 우회하는 행위, 라이선스 또는 저작권 고지를 제거하는 행위.",
+            "**`sdks/*`의 MIT 라이선스**: `sdks/` 하위의 모든 것, 즉 13개 SDK와 트래킹 스크립트(`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, Flutter)는 **MIT 라이선스**(`sdks/LICENSE`)로 배포되므로 독점 상용 앱을 포함한 모든 앱에 번들링하여 배포할 수 있습니다.",
           ],
         },
       },

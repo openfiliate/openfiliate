@@ -2526,7 +2526,9 @@
     "contractsEmpty": "Ninguno. Pide a los socios que firmen un acuerdo antes de cobrar.",
     "contractsCount": "{{count}} acuerdos: {{names}}",
     "contractTitlePlaceholder": "p. ej., Acuerdo de socios",
-    "contractBodyPlaceholder": "Pega o escribe tu acuerdo. Se admite Markdown."
+    "contractBodyPlaceholder": "Pega o escribe tu acuerdo. Se admite Markdown.",
+    "sumProgramId": "ID del programa",
+    "programIdHint": "ID estable para enlaces, la API y agentes de IA. Nunca cambia, aunque cambies el nombre del programa."
   },
   "simplify": {
     "reportsDesc": "Clics, ventas y comisiones del programa y las fechas seleccionados.",

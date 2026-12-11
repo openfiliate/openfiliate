@@ -1,5 +1,5 @@
 ---
-title: "Self-Hosted Architecture: Workers, D1, SQLite Durable Objects & Workflows"
+title: "Self-Hosted Architecture"
 edition: "open-source-self-hosted"
 category: "Open-Source & Architecture"
 lang: "en"
@@ -8,35 +8,54 @@ markdown_url: "https://docs.openfiliate.com/oss/architecture.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Self-Hosted Architecture: Workers, D1, SQLite Durable Objects & Workflows
+# Self-Hosted Architecture
 
-> How OpenFiliate eliminates race conditions and container sprawl using Cloudflare Workers, D1 relational storage, single-threaded SQLite Durable Objects, and durable Workflows.
+> **What this covers:** how the monorepo is split into packages, why money goes through a Durable Object, and what belongs in the open-source code versus a hosted edition.
 
-## Clean Hexagonal Package Layering (`openfiliate/`)
+## Packages
 
-The `openfiliate` repository is structured as a strict dependency-inverted TypeScript monorepo so pure financial and attribution math never depends on HTTP or database globals:
+The repository is a pnpm TypeScript monorepo. Pure money and attribution logic never depends on HTTP or database bindings.
 
-| Workspace Package | Responsibility |
+| Package | Responsibility |
 | --- | --- |
-| `@openfiliate/core` | Zero-IO domain kernel: Banker's rounding, FX micros, 10-rule attribution matrix, fraud heuristics, OKLCH contrast tokens, AES-256-GCM / HMAC crypto, 10-locale i18n, and OpenAPI 3.1. |
-| `@openfiliate/db` | Idempotent D1 SQLite schema migrations (`applyDataPlaneSchema`) and typed row models. |
-| `@openfiliate/durable-objects` | `ProgramLedgerDO` (serialized double-entry ledger + transactional outbox), `CouponCoordinatorDO` (atomic `max_redemptions` gate), and `LiveStreamDO` (WebSocket real-time events). |
-| `@openfiliate/integrations` | Cryptographic webhook verifiers and normalizers for Stripe, Shopify, Apple V2 JWS (`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, and WooCommerce. |
-| `@openfiliate/auth` | PBKDF2-SHA256 / Better Auth session management, scoped `of_pk_` / `of_sk_` API keys, and 6-role workspace RBAC (`owner`, `admin`, `partner_manager`, `finance`, `developer`, `viewer`). |
-| `@openfiliate/api-engine` | Hono HTTP router, BYOK payout batch executor (`executeMerchantByokBatch`), and 19-tool Streamable HTTP Remote MCP v2.2 server (`/v1/mcp`). |
-| `@openfiliate/ui` & `@openfiliate/web-app` | Shared React 19 + TanStack Router Merchant Console (`/app`), Partner Portal (`/portal`), and Docs Hub (`/docs`) + SSR fallbacks. |
-| `apps/self-host` | Single-tenant Cloudflare Worker entrypoint binding D1, R2, KV, Queues, 3 Durable Objects, and 4 Cloudflare Workflows. |
+| `@openfiliate/core` (`packages/core`) | Pure domain logic, no I/O: integer money math with half-even rounding and FX rates in integer micros, attribution rules, fraud scoring, AES-256-GCM / HMAC helpers, SSRF guard, 10-locale i18n, OpenAPI 3.1 spec and the docs catalogs. |
+| `@openfiliate/db` (`packages/db`) | D1 schema (`applyDataPlaneSchema`, idempotent), numbered SQL migrations and row types. |
+| `@openfiliate/durable-objects` (`packages/durable-objects`) | `ProgramLedgerDO` (serialized double-entry ledger with an outbox to D1), `CouponCoordinatorDO` (atomic redemption limits) and `LiveStreamDO` (live activity feed). |
+| `@openfiliate/integrations` (`packages/integrations`) | Webhook signature verifiers and normalizers for Stripe, Shopify, Apple App Store (signed JWS), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, WooCommerce and Chargebee, plus payout provider clients. |
+| `@openfiliate/auth` (`packages/auth`) | Sessions (Better Auth, PBKDF2-SHA256 password hashing), scoped API keys (`of_pk_` / `of_sk_`) and six workspace roles: `owner`, `admin`, `partner_manager`, `finance`, `developer`, `viewer`. |
+| `@openfiliate/api-engine` (`packages/api-engine`) | Hono HTTP routes, the payout executor for your own provider keys (`executeMerchantByokBatch`) and the Streamable HTTP MCP server (`/v1/mcp`, 24 tools). |
+| `@openfiliate/ui`, `@openfiliate/web-app` | React 19 + TanStack Router: merchant console (`/app`), partner portal (`/portal`) and docs (`/docs`). |
+| `apps/self-host` | The single-tenant Cloudflare Worker. Binds D1, R2, KV, a Queue, Workers AI, 3 Durable Objects and 4 Workflows. |
+| `sdks/*`, `cli/*` | Client SDKs, the tracking script, the `openfiliate` developer CLI and the `create-openfiliate` bootstrap CLI. |
 
-## What Is Open Source and What Is Hosted-Only
+## What is open source and what is hosted-only
 
-The open-source packages contain everything a single deployment needs to run an affiliate program end to end: attribution, commissions, the double-entry ledger, fraud rules, payouts with your own provider keys, the partner portal, webhooks, the MCP server and the console.
+The open-source packages contain everything one deployment needs to run an affiliate program end to end: attribution, commissions, the ledger, fraud rules, payouts with your own provider keys, the partner portal, webhooks, the MCP server and the console.
 
-Hosting-specific concerns are reached only through the ports in `packages/core/src/ports.ts` (tenant resolution, domains, email, telemetry, payout execution, fraud evaluation, plan quotas). A hosted edition supplies its own adapters for them; the open-source code never contains hosted-only configuration such as trusted origins of another deployment, cell routing, plan entitlements, internal service-to-service signing, abuse-prevention thresholds, or an OAuth authorization server. When you add a feature, put deployment-agnostic logic in these packages and anything tied to a particular hosting setup behind a port.
+Hosting-specific concerns are reached only through the ports in `packages/core/src/ports.ts` (tenant resolution, domain provisioning, email delivery, telemetry, payout dispatch and similar). A hosted edition supplies its own adapters. The open-source code never contains hosted-only configuration such as another deployment's trusted origins, cell routing, plan entitlements, internal service-to-service signing, abuse-prevention thresholds or an OAuth authorization server.
 
-Work the platform does on its own (maturation sweeps, provider webhooks) uses `systemTenantContext(orgId, envMode)` rather than an invented tenant.
+When you add a feature, put deployment-agnostic logic in these packages and anything tied to a particular hosting setup behind a port. Work the platform does on its own (maturation sweeps, provider webhooks) uses `systemTenantContext(orgId, envMode)` rather than an invented tenant.
 
-## Why SQLite Durable Objects Guarantee Zero Negative-Balance Races
+## Why money goes through a Durable Object
 
-Traditional self-hosted affiliate apps running on Postgres/MySQL suffer from classic `SELECT SUM(...) -> INSERT payout` race conditions when concurrent webhooks, refunds, and withdrawal requests collide.
+Affiliate systems on a shared SQL database often race: two requests read the same balance (`SELECT SUM(...)`) and both pay out.
 
-In OpenFiliate, every financial mutation for a program routes through a single-threaded **`ProgramLedgerDO`** instance keyed by `programId`. Inside the Durable Object's embedded SQLite storage, OpenFiliate enforces `SUM(debits) === SUM(credits)` and non-negative sub-ledger floor guards (`pending`, `payable`, `locked`) atomically, writing an outbox record that flushes idempotently to D1 (`DB`) for fast multi-partner SQL reporting.
+Here every financial change for a program goes through one `ProgramLedgerDO` instance keyed by program ID. A Durable Object is single-threaded, so inside its embedded SQLite storage the ledger can enforce, atomically:
+
+- every posting balances (`SUM(debits) === SUM(credits)`);
+- the `pending`, `payable` and `locked` balances never go below zero.
+
+Each posting also writes an outbox record that is copied idempotently to D1 (`DB`), where reports across partners run as ordinary SQL.
+
+## Request flow
+
+1. A click, promo code or sale reaches the Worker (tracking script, SDK, or a provider webhook at `/v1/ingest/<provider>/<token>`).
+2. Webhooks are verified on the raw body, then normalized into one event type (`NormalizedBillingEvent`).
+3. Attribution picks the partner; commission is calculated in integer minor units.
+4. The ledger Durable Object posts the commission as `pending`.
+5. The hourly job and Workflows move matured commissions to `payable`, run payouts and deliver outbound webhooks.
+
+## Next
+
+- [Deploy to Cloudflare](./04-cloudflare-deploy.md)
+- [Ledger, payouts and tax](./07-ledger-byok-payouts.md)

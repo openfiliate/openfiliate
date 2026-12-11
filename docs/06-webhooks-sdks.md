@@ -1,5 +1,5 @@
 ---
-title: "Pointing All 14 SDKs, Stripe & Mobile IAP Webhooks at Your Instance"
+title: "Connect SDKs and Webhooks to Your Instance"
 edition: "open-source-self-hosted"
 category: "Deployment & Hardening"
 lang: "en"
@@ -8,78 +8,104 @@ markdown_url: "https://docs.openfiliate.com/oss/webhooks-sdks.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Pointing All 14 SDKs, Stripe & Mobile IAP Webhooks at Your Instance
+# Connect SDKs and Webhooks to Your Instance
 
-> Point the tracking script, server code and provider webhooks at your own instance by changing one address.
+> **What you'll do:** point the tracking script, SDKs and billing-provider webhooks at your instance, and receive signed webhooks from it.
+> **You need:** a deployed instance, its address (below, `https://affiliates.example.com`) and API keys from the console.
 
-> **INFO — Package publishing is in progress:** The SDK packages aren't published yet. Until they are, point the script tag at your instance (shown first below) and call your instance's REST API directly; the request bodies are the same as on OpenFiliate Cloud.
+> **SDK packages are not published to package registries yet.** Until they are, use the script tag served by your instance (first example) and call your instance's REST API directly, or vendor an SDK from [`sdks/`](../sdks/README.md). Request bodies are the same as on OpenFiliate Cloud.
 
-## Unified `baseUrl` Configuration Across Web, Backend & Mobile SDKs
+Your application code is the same for self-hosted and Cloud. Only the address changes.
 
-Your application code stays identical between OpenFiliate Self-Hosted and OpenFiliate Cloud — only the endpoint origin (`https://affiliates.yourdomain.com`) changes:
+## Tracking script
 
-### Web Snippet (of.js) (`index.html`)
+Your instance serves the script at `/of.js`:
 
 ```html
 <script
   async
-  src="https://affiliates.yourdomain.com/of.js"
+  src="https://affiliates.example.com/of.js"
   data-key="of_pk_live_your_publishable_key"
-  data-endpoint="https://affiliates.yourdomain.com"
-  data-welcome-banner="true"
+  data-endpoint="https://affiliates.example.com"
   data-stripe-auto="true"
 ></script>
 ```
 
-### Node / TypeScript (`openfiliate.ts`)
+Consent and Global Privacy Control options are in [`sdks/README.md`](../sdks/README.md#tracking-script-privacy-options).
+
+## SDKs
+
+Server SDKs take a secret key and a base URL:
 
 ```typescript
 import { OpenFiliateServer } from "@openfiliate/sdk-server";
 
-export const ofServer = new OpenFiliateServer({
-  baseUrl: "https://affiliates.yourdomain.com", // Your self-hosted Worker URL
+export const openfiliate = new OpenFiliateServer({
+  baseUrl: "https://affiliates.example.com",
   secretKey: process.env.OPENFILIATE_SECRET_KEY!,
 });
 ```
 
-### Python / Go / PHP / Ruby (`polyglot_self_host.py`)
-
 ```python
+import os
 from openfiliate import OpenFiliateClient
 
 client = OpenFiliateClient(
     os.environ["OPENFILIATE_SECRET_KEY"],
-    base_url="https://affiliates.yourdomain.com",  # Points directly to your self-hosted Worker!
+    base_url="https://affiliates.example.com",
 )
 ```
 
-### iOS Swift / Android Kotlin (`AppBootstrap.swift`)
+Browser and mobile SDKs take a publishable key and an endpoint:
 
 ```swift
 import OpenFiliateKit
 
-let ofKit = OpenFiliateKit(
+let openfiliate = OpenFiliateMobileClient(
     publishableKey: "of_pk_live_your_publishable_key",
-    endpoint: URL(string: "https://affiliates.yourdomain.com")!
+    endpoint: URL(string: "https://affiliates.example.com")!
 )
 ```
 
-## Self-Hosted Inbound Billing & Store Webhook Endpoints
+The other SDKs follow the same pattern (`createOpenFiliateClient({ publishableKey, endpoint })` in `sdk-web`, `OpenFiliateAndroid(publishableKey, endpoint)` in Kotlin, `NewClient(key, WithBaseURL(...))` in Go). See [`sdks/README.md`](../sdks/README.md) for the full list.
 
-Register your self-hosted webhook URLs inside each billing or app-store dashboard and save the matching signing secret on your Program settings in `/app`:
+## Inbound webhooks from billing providers
 
-| Provider | Self-Hosted Webhook URL | Signature Verification |
+Add the provider on the console's integrations page. It shows the webhook URL, which has the form `https://affiliates.example.com/v1/ingest/<provider>/<token>`. Register that URL in the provider's dashboard and save the provider's signing secret on the connector.
+
+| Provider | `<provider>` | Signature checked |
 | --- | --- | --- |
-| Stripe Billing | `https://affiliates.yourdomain.com/v1/ingest/stripe/:token` | `Stripe-Signature` (`t=...,v1=...` raw-byte HMAC-SHA256) |
-| Shopify | `https://affiliates.yourdomain.com/v1/ingest/shopify/:token` | `X-Shopify-Hmac-Sha256` (base64 HMAC-SHA256; excludes `gift_card: true` items) |
-| Paddle Billing v2 | `https://affiliates.yourdomain.com/v1/ingest/paddle/:token` | `Paddle-Signature` (`ts=...;h1=...` HMAC-SHA256) |
-| Polar.sh / Lemon Squeezy | `https://affiliates.yourdomain.com/v1/ingest/polar/:token` / `.../lemonsqueezy/:token` | Standard Webhooks / `X-Signature` HMAC-SHA256 |
-| Apple App Store V2 | `https://affiliates.yourdomain.com/v1/ingest/apple_app_store/:token` | Apple Root G3 X.509 `x5c` chain + ES256 JWS (`signedPayload`) |
-| Google Play RTDN | `https://affiliates.yourdomain.com/v1/ingest/google_play/:token` | Google Cloud Pub/Sub RS256 OIDC JWT (`oidc:<service-account>`) |
-| RevenueCat / Adapty | `https://affiliates.yourdomain.com/v1/ingest/revenuecat/:token` / `.../adapty/:token` | Constant-time `Authorization: Bearer <secret>` + `SANDBOX` isolation |
+| Stripe | `stripe` | `Stripe-Signature` (HMAC-SHA256 over the raw body) |
+| Shopify | `shopify` | `X-Shopify-Hmac-Sha256` (base64 HMAC-SHA256); gift-card line items are excluded |
+| Paddle Billing | `paddle` | `Paddle-Signature` (`ts=...;h1=...`) |
+| Polar | `polar` | Standard Webhooks (`webhook-signature`) |
+| Lemon Squeezy | `lemonsqueezy` | `X-Signature` (HMAC-SHA256 hex) |
+| WooCommerce | `woocommerce` | `X-WC-Webhook-Signature` (base64 HMAC-SHA256) |
+| Chargebee | `chargebee` | HTTP basic auth (Chargebee does not sign bodies; the console generates the password) |
+| Apple App Store Server Notifications V2 | `apple_app_store` | Signed JWS checked against Apple's certificate chain |
+| Google Play RTDN | `google_play` | Pub/Sub OIDC token (secret `oidc:<service-account-email>`) |
+| RevenueCat | `revenuecat` | `Authorization: Bearer <secret>` (constant-time compare) |
+| Adapty | `adapty` | `Authorization` secret or `X-Adapty-Signature` HMAC |
 
-## Receiving OpenFiliate webhooks from your instance
+Sandbox events (for example RevenueCat `SANDBOX`) are recorded in test mode, not live.
 
-Your instance signs outbound webhooks exactly like OpenFiliate Cloud: `OpenFiliate-Signature: t=<unix seconds>,v1=<hex>` is the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret, and endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`. Verify the raw body before parsing it, reject timestamps older than 300 seconds, and ignore repeated event `id`s.
+## Outbound webhooks from your instance
 
-Register an endpoint with `npx @openfiliate/cli@latest webhooks create --url <your endpoint>` (or `POST https://affiliates.yourdomain.com/v1/webhooks`), keep the signing secret in your server's environment, then send a signed test event with `npx @openfiliate/cli@latest webhooks trigger` (or `POST https://affiliates.yourdomain.com/v1/webhooks/:id/test`). The delivery log is at `GET https://affiliates.yourdomain.com/v1/webhooks/deliveries`.
+Your instance signs webhooks the same way as OpenFiliate Cloud:
+
+- `OpenFiliate-Signature: t=<unix seconds>,v1=<hex>` is the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret.
+- Endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`.
+
+On your receiving server: verify the raw body before parsing it, reject timestamps older than 300 seconds, and ignore event `id`s you have already processed.
+
+Steps (with the CLI signed in to your instance, see [MCP and AI tools](./08-mcp-ai.md)):
+
+1. Register an endpoint: `npx @openfiliate/cli@latest webhooks create --url <your endpoint>` (or `POST /v1/webhooks`).
+2. Store the signing secret in your server's environment.
+3. Send a test event: `npx @openfiliate/cli@latest webhooks test <id>` (or `POST /v1/webhooks/:id/test`). To try your handler locally without the server, `webhooks trigger <event> --forward-to <url>` signs a sample event on your machine.
+4. Check deliveries: `npx @openfiliate/cli@latest webhooks deliveries` (or `GET /v1/webhooks/deliveries`).
+
+## Next
+
+- [Ledger, payouts and tax](./07-ledger-byok-payouts.md)
+- [MCP and AI tools](./08-mcp-ai.md)

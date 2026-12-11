@@ -1,33 +1,44 @@
-# OpenFiliate Open-Source (Self-Hosted) Documentation
+# OpenFiliate Self-Hosted Docs
 
-> Complete Docs-as-Code reference for self-hosting OpenFiliate (`ELv2` server + `MIT` SDKs) on Cloudflare Workers, D1, SQLite Durable Objects, Queues, and Workflows.
+How to run, operate and extend the self-hosted edition of OpenFiliate on Cloudflare. New here? Start with the [Quickstart](./01-quickstart.md).
 
-- **Live Hosted Docs**: [https://docs.openfiliate.com/oss](https://docs.openfiliate.com/oss)
-- **LLM Index (`llms.txt`)**: [https://docs.openfiliate.com/oss/llms.txt](https://docs.openfiliate.com/oss/llms.txt)
-- **14 MIT-Licensed SDKs**: [../sdks/README.md](../sdks/README.md)
-- **Security Policy**: [../SECURITY.md](../SECURITY.md)
-- **Contributing Guide**: [../CONTRIBUTING.md](../CONTRIBUTING.md)
+The same guides are published at <https://docs.openfiliate.com/oss> (machine-readable index: <https://docs.openfiliate.com/oss/llms.txt>). The hosted pages and the `/docs/oss/*` pages on your own instance are generated from `packages/core/src/oss-docs-catalog.ts`, not from these Markdown files, so the two can differ slightly.
 
-## Open-Source & Architecture
+## Get started
 
-- **[01. 5-Minute Self-Host Quickstart (CLI & Cloudflare Workers)](./01-quickstart.md)** — Bootstrap, verify, and deploy your own single-tenant OpenFiliate instance on Cloudflare Workers, D1, SQLite Durable Objects, and Workflows in under five minutes.
-- **[02. Open-Source vs. Cloud Feature Matrix & Licensing (ELv2 + MIT)](./02-edition-comparison.md)** — Radical transparency on what ships in OpenFiliate Self-Hosted versus OpenFiliate Cloud, plus how ELv2 server licensing and MIT SDK licensing work.
-- **[03. Self-Hosted Architecture: Workers, D1, SQLite Durable Objects & Workflows](./03-architecture.md)** — How OpenFiliate eliminates race conditions and container sprawl using Cloudflare Workers, D1 relational storage, single-threaded SQLite Durable Objects, and durable Workflows.
+| Guide | What you'll learn |
+| --- | --- |
+| [01. Quickstart](./01-quickstart.md) | Run locally, deploy, create the first owner. |
+| [02. Self-hosted vs Cloud](./02-edition-comparison.md) | Feature differences and what the licenses allow. |
+| [03. Architecture](./03-architecture.md) | Packages, the ledger Durable Object, the open-source boundary. |
 
-## Deployment & Hardening
+## Deploy and secure
 
-- **[04. Production Deployment on Cloudflare (`cf` CLI & `wrangler.jsonc`)](./04-cloudflare-deploy.md)** — Step-by-step production deployment using either `cloudflare.config.ts` (`cf deploy`) or `wrangler.jsonc` (`wrangler deploy`), including D1, R2, Queues, Workflows, and custom domains.
-- **[05. Environment Variables, Secrets & Day-1 Security Hardening](./05-env-security.md)** — Complete reference for SelfHostEnv variables and mandatory production security checks before exposing your self-hosted instance to public internet traffic.
-- **[06. Pointing All 14 SDKs, Stripe & Mobile IAP Webhooks at Your Instance](./06-webhooks-sdks.md)** — Every OpenFiliate SDK and webhook parser is 100% host-agnostic — override a single baseUrl or data-endpoint attribute to route traffic to your self-hosted Worker. Also covers verifying and testing outbound webhooks from your instance.
+| Guide | What you'll learn |
+| --- | --- |
+| [04. Deploy to Cloudflare](./04-cloudflare-deploy.md) | `cf` CLI or Wrangler, bindings, custom domain. |
+| [05. Environment and security](./05-env-security.md) | Every secret and variable, plus the production checklist. |
+| [06. SDKs and webhooks](./06-webhooks-sdks.md) | Point the tracking script, SDKs and provider webhooks at your instance. |
 
-## Day-2 Ops, Payouts & AI
+## Operate
 
-- **[07. Operating Double-Entry Ledgers, BYOK Direct Payouts & Tax Vaults](./07-ledger-byok-payouts.md)** — Manage hold-window maturation crons, execute direct BYOK payouts via Stripe Connect, Wise, PayPal, or USDC, export Mass-Pay CSVs, and verify W-9/W-8BEN/DAC7 forms.
-- **[08. Self-Hosted Remote MCP Server (`/v1/mcp`), OpenAPI 3.1 & Air-Gapped AI Docs](./08-mcp-ai.md)** — Every self-hosted OpenFiliate Worker ships with the full MCP v2.2 server (`2025-11-25`), OpenAPI 3.1 spec, and localized `llms.txt` / `.md` endpoints on your own origin. Includes the self-host developer quickstart: `openfiliate` CLI (`login --url`, `init`, `doctor`, `webhooks trigger`, `mcp install`), agent skills and `AGENTS.md`.
-- **[09. Day-2 Operations: D1 Time-Travel Backups, Ledger Audits & Safe Upgrades](./09-backups-upgrades.md)** — Point-in-time recovery with Cloudflare D1 Time Travel, cryptographic JSON bundle snapshots, ledger invariant audits, and zero-downtime Worker upgrades.
+| Guide | What you'll learn |
+| --- | --- |
+| [07. Ledger, payouts and tax](./07-ledger-byok-payouts.md) | Commission maturation, payouts with your own keys or CSV, 1099 and DAC7. |
+| [08. MCP and AI tools](./08-mcp-ai.md) | MCP server, OpenAPI, `llms.txt`, the `openfiliate` CLI on your instance. |
+| [09. Backups and upgrades](./09-backups-upgrades.md) | D1 Time Travel, JSON snapshots, safe upgrades, ledger audit. |
 
-## Development, Security & Migration
+## Develop and migrate
 
-- **[10. Local Development, 500-Lifecycle Ledger Fuzzing & Custom Connectors](./10-local-dev-testing.md)** — Run the full OpenFiliate monorepo offline with Node.js SQLite & Vitest, write custom billing webhook parsers, and customize OKLCH themes and 10-language dictionaries.
-- **[11. Contributing Guide, Ledger Invariants & Security Disclosure (`SECURITY.md`)](./11-contributing-security.md)** — Engineering standards for pull requests, non-negotiable financial and cryptographic invariants, and responsible vulnerability disclosure.
-- **[12. Lossless Portability Between Self-Hosted OSS & OpenFiliate Cloud](./12-cloud-migration.md)** — Move from Self-Hosted OSS to OpenFiliate Cloud (or export out) in minutes using SHA-256 verified bundles with zero broken referral links or lost creator balances.
+| Guide | What you'll learn |
+| --- | --- |
+| [10. Local development and testing](./10-local-dev-testing.md) | Commands, the test suite, adding a billing provider, translations. |
+| [11. Contributing rules](./11-contributing-security.md) | Invariants every change must keep; reporting vulnerabilities. |
+| [12. Moving between self-hosted and Cloud](./12-cloud-migration.md) | Export and import bundles without breaking partner links. |
+
+## Elsewhere in the repo
+
+- [SDKs and tracking script](../sdks/README.md)
+- [Developer CLI](../cli/openfiliate/README.md)
+- [AGENTS.md](../AGENTS.md) for AI coding agents
+- [CONTRIBUTING.md](../CONTRIBUTING.md) and [SECURITY.md](../SECURITY.md)

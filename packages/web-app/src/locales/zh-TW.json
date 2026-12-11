@@ -2526,7 +2526,9 @@
     "contractsEmpty": "尚無。要求合作夥伴在收款前簽署合約。",
     "contractsCount": "{{count}} 份合約：{{names}}",
     "contractTitlePlaceholder": "例如：合作夥伴合約",
-    "contractBodyPlaceholder": "貼上或撰寫你的合約，支援 Markdown。"
+    "contractBodyPlaceholder": "貼上或撰寫你的合約，支援 Markdown。",
+    "sumProgramId": "計畫 ID",
+    "programIdHint": "用於連結、API 與 AI 代理的固定 ID。即使重新命名計畫，它也不會改變。"
   },
   "simplify": {
     "reportsDesc": "所選計畫和日期的點擊、銷售與佣金。",

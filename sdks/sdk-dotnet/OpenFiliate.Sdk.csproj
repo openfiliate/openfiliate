@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <PackageId>OpenFiliate.Sdk</PackageId>
     <Version>1.1.1</Version>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>Official .NET 8+ Server SDK for OpenFiliate attribution, creator codes &amp; HMAC webhooks</Description>
   </PropertyGroup>
 </Project>

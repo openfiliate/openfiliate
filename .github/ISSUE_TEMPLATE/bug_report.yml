@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in the self-hosted engine, an SDK or the CLI doesn't work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Security problems** (authentication, SSRF, webhook forgery, ledger imbalance, data exposure) must not be reported here: email security@openfiliate.com instead.
+
+        Never paste secret keys (`of_sk_...`), webhook secrets (`whsec_...`), `SIGNING_SECRET` or partner personal data.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Self-hosted Worker / API
+        - Console or partner portal
+        - Ledger, commissions or payouts
+        - Billing or app-store webhooks
+        - MCP server
+        - SDK (say which below)
+        - Developer CLI (@openfiliate/cli)
+        - create-openfiliate
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands, requests (with secrets removed) or a minimal test case.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error response
+      description: Include the error `code` and `request_id` if the API returned them.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Commit SHA of the engine you deployed, or the SDK / CLI version.
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: How are you running it?
+      options:
+        - Deployed with cf CLI
+        - Deployed with Wrangler / Deploy button
+        - Local dev (pnpm dev:self-host)
+        - Tests only
+        - Not applicable
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Node.js version, OS, browser or device if relevant.

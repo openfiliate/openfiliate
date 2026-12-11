@@ -1,5 +1,5 @@
 ---
-title: "Environment Variables, Secrets & Day-1 Security Hardening"
+title: "Environment Variables and Production Security"
 edition: "open-source-self-hosted"
 category: "Deployment & Hardening"
 lang: "en"
@@ -8,35 +8,53 @@ markdown_url: "https://docs.openfiliate.com/oss/env-security.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Environment Variables, Secrets & Day-1 Security Hardening
+# Environment Variables and Production Security
 
-> Complete reference for SelfHostEnv variables and mandatory production security checks before exposing your self-hosted instance to public internet traffic.
+> **What you'll do:** set the secrets and variables your instance reads, then go through the checklist before inviting partners.
+> **You need:** a deployed instance ([Deploy to Cloudflare](./04-cloudflare-deploy.md)).
 
-> **SECURITY — Never Deploy with Placeholder SIGNING_SECRET:** SIGNING_SECRET signs merchant/partner JWTs, client conversion tokens, and derives AES-256-GCM keys for encrypted W-9/W-8BEN TINs and BYOK payout credentials. OpenFiliate's production runtime rejects weak or default placeholder secrets on public origins.
+> **Never deploy with a placeholder `SIGNING_SECRET`.** It signs sessions and client conversion tokens, and (unless you set `DATA_ENCRYPTION_KEY`) the key for stored secrets is derived from it. Off `localhost`, the Worker refuses a secret that is missing, shorter than 16 characters, or a known development value.
 
-## Complete `SelfHostEnv` Secret & Variable Reference
+## Where to put secrets
 
-Keep secrets out of config files: with `cf`, list them in a git-ignored `.env.production` and pass it with `cf deploy --secrets-file .env.production`; with Wrangler, use `wrangler secret put`. Never commit secrets into `cloudflare.config.ts` or `wrangler.jsonc` `vars`:
+- **`cf` CLI:** list them in a git-ignored `apps/self-host/.env.production` and deploy with `--secrets-file .env.production`.
+- **Wrangler:** `npx wrangler secret put <NAME>`.
+- Never put secrets in `cloudflare.config.ts` or in `vars` in `wrangler.jsonc`.
 
-| Variable / Secret | Required? | Description |
-| --- | --- | --- |
-| `SIGNING_SECRET` | Required (Secret) | 32+ byte random secret (`openssl rand -hex 32`) used for HMAC session tokens and AES-256-GCM vault encryption. |
-| `DATA_ENCRYPTION_KEY` / `DATA_ENCRYPTION_KEY_PREVIOUS` | Recommended (Secret) | 32+ random bytes, base64 (`openssl rand -base64 32`). Encrypts stored secrets (payout keys, webhook secrets, tax IDs, partner payout details) with a separate key per workspace, kept apart from `SIGNING_SECRET`. If unset, a key is derived from `SIGNING_SECRET` and a warning is logged. Keep a copy: values encrypted with it cannot be read without it. To rotate, move the old value to `DATA_ENCRYPTION_KEY_PREVIOUS` and set a new one; the hourly job re-encrypts stored values, then remove the old one. |
-| `SETUP_TOKEN` | Optional (Secret) | One-time token required to create the first `owner` on a public hostname. If unset, the token is derived from `SIGNING_SECRET` (see the quickstart). Has no effect once an owner exists. |
-| `OF_PUBLIC_ORIGIN` | Optional (Text) | Your public address, e.g. `https://partners.yourdomain.com`. Daily reminder emails (applications waiting, sales held for review) use it for their buttons. Set it in the environment when you run `cf deploy`. |
-| `BRAND_NAME` | Optional (Text) | Default workspace & portal display title (defaults to `"OpenFiliate Self-Hosted"`). |
-| `RESEND_API_KEY` | Optional (Secret) | Resend (or Resend-compatible HTTP API) bearer key for live partner approval, commission, and payout emails. |
-| `EMAIL_FROM` | Optional (Text) | Verified sender address, e.g. `"Acme Partners <partners@yourdomain.com>"`. |
-| `EMAIL_API_BASE` | Optional (Text) | Custom Resend-compatible endpoint (defaults to `https://api.resend.com`). |
-| `STRIPE_API_BASE` / `WISE_API_BASE` / `PAYPAL_API_BASE` | Optional (Text) | Override upstream payout API origins only when testing against local/sandbox mock servers. |
+## Variables
 
-## Mandatory 6-Point Production Hardening Checklist
+These come from `SelfHostEnv` in `apps/self-host/src/index.ts`.
 
-Verify all six controls before inviting external affiliates:
+| Name | Kind | Required? | What it does |
+| --- | --- | --- | --- |
+| `SIGNING_SECRET` | Secret | Required | Signs sessions and tokens. Use 32+ random bytes, e.g. `of_sec_$(openssl rand -hex 32)`. |
+| `DATA_ENCRYPTION_KEY` | Secret | Recommended | 32+ random bytes, base64 (`openssl rand -base64 32`). Encrypts stored secrets (payout keys, webhook secrets, tax IDs, partner payout details) with a separate key per workspace. If unset, a key is derived from `SIGNING_SECRET` and a warning is logged. Keep a copy: data encrypted with it cannot be read without it. |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | Secret | While rotating | To rotate, move the old key here and set a new `DATA_ENCRYPTION_KEY`. The hourly job re-encrypts stored values; then remove this one. |
+| `SETUP_TOKEN` | Secret | Optional | Token needed to create the first `owner` on a public hostname. If unset it is derived from `SIGNING_SECRET` (see the [quickstart](./01-quickstart.md#4-create-the-first-owner)). No effect once an owner exists. |
+| `OF_PUBLIC_ORIGIN` | Text | Optional | Your public address, e.g. `https://partners.example.com`. Scheduled emails use it for their buttons. With `cf`, set it in your shell when you run `cf deploy`. |
+| `BRAND_NAME` | Text | Optional | Default workspace and portal name. Both deploy configs set `"OpenFiliate Self-Hosted"`. |
+| `RESEND_API_KEY` | Secret | Optional | Key for Resend (or a Resend-compatible HTTP API) to send partner emails. |
+| `EMAIL_FROM` | Text | Optional | Verified sender, e.g. `Acme Partners <partners@example.com>`. |
+| `EMAIL_API_BASE` | Text | Optional | Resend-compatible endpoint. Defaults to `https://api.resend.com`. |
+| `OF_CSP_CONNECT_SRC` | Text | Optional | Extra `https://` / `wss://` origins the console may connect to (space or comma separated). |
+| `OF_HSTS_PRELOAD` | Text | Optional | `1` or `true` adds `preload` to `Strict-Transport-Security`. Off by default because preloading is hard to undo. |
+| `STRIPE_API_BASE`, `WISE_API_BASE`, `PAYPAL_API_BASE` | Text | Testing only | Point payout calls at a local or sandbox mock server. |
+| `OF_LOCAL_DEV` | Text | Never in production | Set to `1` only by `cf dev`. It lets the built-in development secret work; on a public deployment anyone who knows that value could forge sessions. |
 
-1. Rotate `SIGNING_SECRET` to at least 256 bits of cryptographic entropy (`of_sec_` + 64 hex chars) and keep an offline backup in your team password manager (rotating it later invalidates active sessions and requires re-saving encrypted BYOK keys).
-2. Serve exclusively over HTTPS behind Cloudflare TLS 1.2+ so `Secure; HttpOnly; SameSite=Lax` session cookies and HSTS are enforced.
-3. Enable Cloudflare WAF rate limiting on `/api/auth/*`, `/portal/api/auth/*`, and `/v1/sdk/coupons/redeem` (e.g. 60 requests/min per IP) to complement built-in application-level throttling.
-4. Issue least-privilege `of_sk_live_...` API keys scoped to specific RBAC permissions (`conversions:write` for checkout backends; `programs:read` + `conversions:read` for read-only BI/MCP clients) — never use wildcard `*` keys in application servers.
-5. Configure `oidc:<service-account-email>` on Google Play RTDN endpoints and verify `whsec_...` secrets on every Stripe, Shopify, Paddle, and Polar webhook route.
-6. Keep `apps/self-host/src/index.ts` ingress header stripping intact — it strips untrusted `X-OpenFiliate-Edge-Verified` and `X-OpenFiliate-Restricted-Program` headers on external requests.
+## Production checklist
+
+Check all of these before inviting partners:
+
+1. **Strong signing secret.** `SIGNING_SECRET` has at least 256 bits of entropy (`of_sec_` + 64 hex characters) and a copy is in your team's password manager. Changing it later signs everyone out and, if `DATA_ENCRYPTION_KEY` is not set, makes stored provider keys unreadable until they are saved again.
+2. **Separate encryption key.** `DATA_ENCRYPTION_KEY` is set and backed up.
+3. **HTTPS only.** Serve the Worker over Cloudflare TLS so secure cookies and HSTS apply. Never set `OF_LOCAL_DEV`.
+4. **Rate limits.** Add Cloudflare WAF rate-limiting rules on `/api/auth/*`, `/portal/api/auth/*` and `/v1/sdk/coupons/redeem` (for example 60 requests per minute per IP) on top of the built-in throttling.
+5. **Least-privilege API keys.** Give each `of_sk_live_...` key only the permissions it needs, for example `conversions:write` for a checkout backend, or `programs:read` + `conversions:read` for a reporting or MCP client. Don't use wildcard keys in application servers.
+6. **Verified inbound webhooks.** Every billing connector has its provider's signing secret saved. For Google Play RTDN, set the secret to `oidc:<service-account-email>` so Pub/Sub's OIDC token is checked.
+7. **Header stripping intact.** If you change `apps/self-host/src/index.ts`, keep the ingress filter that drops every `X-OpenFiliate-*` request header not on its allowlist. Internal headers such as `X-OpenFiliate-Restricted-Program` must never come from outside.
+
+## Next
+
+- [SDKs and webhooks](./06-webhooks-sdks.md)
+- [Backups and upgrades](./09-backups-upgrades.md)
+- [SECURITY.md](../SECURITY.md) for reporting vulnerabilities and data retention.

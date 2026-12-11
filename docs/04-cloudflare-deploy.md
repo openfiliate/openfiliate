@@ -1,5 +1,5 @@
 ---
-title: "Production Deployment on Cloudflare (`cf` CLI & `wrangler.jsonc`)"
+title: "Deploy to Cloudflare"
 edition: "open-source-self-hosted"
 category: "Deployment & Hardening"
 lang: "en"
@@ -8,50 +8,84 @@ markdown_url: "https://docs.openfiliate.com/oss/cloudflare-deploy.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Production Deployment on Cloudflare (`cf` CLI & `wrangler.jsonc`)
+# Deploy to Cloudflare
 
-> Step-by-step production deployment using either `cloudflare.config.ts` (`cf deploy`) or `wrangler.jsonc` (`wrangler deploy`), including D1, R2, Queues, Workflows, and custom domains.
+> **What you'll do:** deploy the self-hosted Worker with the `cf` CLI or Wrangler and put it on your own domain.
+> **You need:** a clone of this repository with `pnpm install` done, and a Cloudflare account you are signed in to (`npx cf` or `npx wrangler login`).
 
-## Required & Optional Cloudflare Bindings
+The repository has two deploy configs. Use one of them:
 
-OpenFiliate `SelfHostEnv` (`apps/self-host/src/index.ts`) supports progressive enhancement: core attribution, portal, console, and ledger work with just `DB`, `COUPON_DO`, `LEDGER_DO`, `LIVE_DO`, and `SIGNING_SECRET`, while Queues, Workflows, KV, and R2 unlock background automation and creative asset hosting:
+| Config | Tool | Notes |
+| --- | --- | --- |
+| `apps/self-host/cloudflare.config.ts` | `cf` CLI | Worker name `openfiliate-selfhost` in `--mode production`. Provisions the resources it declares. |
+| `wrangler.jsonc` (repo root) | Wrangler | Used by the Deploy button. You create the resources and paste their IDs. |
+
+## Bindings
+
+Core tracking, the portal, the console and the ledger need only `DB`, the three Durable Objects and `SIGNING_SECRET`. The rest add background jobs and storage. These names come from `SelfHostEnv` in `apps/self-host/src/index.ts`.
 
 | Binding | Type | Required? | Purpose |
 | --- | --- | --- | --- |
-| `DB` | D1 Database | Required | Primary relational store for programs, affiliates, clicks, conversions, tax profiles, and ledger projections. |
-| `LEDGER_DO` / `COUPON_DO` / `LIVE_DO` | SQLite Durable Objects | Required | Serialized double-entry accounting, atomic coupon quota caps, and live SSE/WebSocket broadcasts. |
-| `ASSETS` | Workers Static Assets | Recommended | Serves the compiled React 19 SPA (`/app`, `/portal`, `/docs`); falls back cleanly to SSR HTML if unbound. |
-| `MATURATION_WF` / `PAYOUT_WF` / `PARTNER_WF` / `WEBHOOK_WF` | Cloudflare Workflows | Recommended | Durable multi-step execution for hold-window maturation, payout exports, partner onboarding, and webhook retries. |
-| `EVENTS_QUEUE` | Cloudflare Queue | Optional | Asynchronous click/webhook ingestion buffer with dead-letter queue (`*-dlq`) protection. |
-| `ASSETS_R2` & `CACHE_KV` | R2 Bucket & KV | Optional | Media kit creative storage and low-latency short-link / config edge caching. |
+| `DB` | D1 database | Required | Programs, partners, clicks, sales, tax profiles and ledger projections. |
+| `LEDGER_DO`, `COUPON_DO`, `LIVE_DO` | Durable Objects (SQLite) | Required | Ledger, atomic coupon limits, live activity feed. |
+| `ASSETS` | Workers Static Assets | Recommended | Serves the built console, portal and docs; server-rendered fallback pages are used without it. |
+| `MATURATION_WF`, `PAYOUT_WF`, `PARTNER_WF`, `WEBHOOK_WF` | Workflows | Recommended | Commission maturation, payout export, partner lifecycle, outbound webhook delivery. Their trigger routes return `503 workflow_unbound` without them. |
+| `EVENTS_QUEUE` | Queue (+ `-dlq` dead-letter queue) | Optional | Buffers background events such as platform imports. |
+| `ASSETS_R2` | R2 bucket | Optional | Creative files and archived raw provider webhooks. |
+| `CACHE_KV` | KV namespace | Optional | Edge cache for short links and config. |
+| `AI` | Workers AI | Optional | Advisory scoring of partner applications when a program sets criteria. |
 
-## Deploying & Attaching a First-Party Custom Domain
+Secrets and text variables are listed in [Environment and security](./05-env-security.md).
 
-To maximize Safari ITP / Firefox ETP cookie longevity and prevent ad-blocker interference, bind your self-hosted Worker to a subdomain on your own primary zone (for example, `affiliates.yourdomain.com` or `partners.yourdomain.com`):
-
-### Option A: Official cf CLI (`deploy-cf.sh`)
+## Option A: cf CLI
 
 ```bash
-# Build workspace packages & SPA assets
-pnpm install && pnpm build
-
-# Deploy apps/self-host using cloudflare.config.ts (auto-provisions D1, R2, KV, Queue & Workflows!)
+pnpm build
 cd apps/self-host
-# Keep the secret in a git-ignored file (never typed on the command line)
-echo "SIGNING_SECRET=of_sec_$(openssl rand -hex 32)" > .env.production
+echo "SIGNING_SECRET=of_sec_$(openssl rand -hex 32)" > .env.production   # git-ignored; keep a copy
 npx cf deploy --mode production --secrets-file .env.production
 ```
 
-### Option B: Wrangler v4 (`deploy-wrangler.sh`)
+Always pass `--mode production`. Other modes deploy `openfiliate-selfhost-dev`, which uses a built-in development secret and must never be public.
 
-```bash
-# 1. Provision D1, R2, KV & Queues
-npx wrangler d1 create openfiliate-db
-npx wrangler r2 bucket create openfiliate-assets
-npx wrangler queues create openfiliate-selfhost-events
-npx wrangler queues create openfiliate-selfhost-events-dlq
+## Option B: Wrangler
 
-# 2. Update database_id & kv id in wrangler.jsonc, set secret, and deploy
-npx wrangler secret put SIGNING_SECRET
-pnpm build && npx wrangler deploy
-```
+Run these from the repository root.
+
+1. Create the resources:
+
+   ```bash
+   npx wrangler d1 create openfiliate-db
+   npx wrangler kv namespace create CACHE_KV
+   npx wrangler r2 bucket create openfiliate-assets
+   npx wrangler queues create openfiliate-selfhost-events
+   npx wrangler queues create openfiliate-selfhost-events-dlq
+   ```
+
+2. Paste the printed D1 `database_id` and KV `id` into `wrangler.jsonc`.
+3. Set the signing secret (Wrangler prompts for the value):
+
+   ```bash
+   npx wrangler secret put SIGNING_SECRET
+   ```
+
+4. Build, apply the D1 migrations and deploy:
+
+   ```bash
+   pnpm run deploy:button
+   ```
+
+   This runs `pnpm build && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+
+## Use your own domain
+
+Put the Worker on a subdomain of your main site (for example `affiliates.example.com`). First-party cookies last longer under Safari ITP and Firefox ETP, and ad blockers are less likely to interfere.
+
+1. In the Cloudflare dashboard, open the Worker, then **Settings → Domains & Routes**, and add a custom domain on a zone you own. (With Wrangler you can instead add a `routes` entry with `"custom_domain": true` to `wrangler.jsonc`.)
+2. Set `OF_PUBLIC_ORIGIN` to that address and redeploy, so emails link to it.
+3. Point SDKs and webhooks at the new address ([SDKs and webhooks](./06-webhooks-sdks.md)).
+
+## Next
+
+- [Create the first owner](./01-quickstart.md#4-create-the-first-owner)
+- [Environment and security](./05-env-security.md)

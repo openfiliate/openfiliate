@@ -80,7 +80,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["第一方網頁追蹤（`of.js` < 4 KB）與 Safari ITP 中介層", "✅ 完整內建（點擊數無上限）", "✅ 完整內建（超額點擊費 $0）"],
               ["網頁與行動端創作者折扣碼（`StoreKit 2`、`Play Billing`、`RevenueCat`）", "✅ 完整內建（支援扣除 15%/30% 商店平台抽成淨額計算）", "✅ 完整內建"],
               ["循序化複式簿記帳本（`ProgramLedgerDO`）與原子級折扣碼額度控管", "✅ 完整內建", "✅ 完整內建（獨立租戶隔離單元）"],
-              ["14 款官方多語言 SDK（TS、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT 授權（統一支援 `baseUrl` 覆寫）", "✅ MIT 授權"],
+              ["13 款官方 SDK + 追蹤指令碼（TS、React Native、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT 授權（統一支援 `baseUrl` 覆寫）", "✅ MIT 授權"],
               ["遠端 MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 與 `llms.txt`", "✅ 於您自有網域下完整內建", "✅ 完整內建 + 託管式 OAuth 2.1 動態用戶端註冊（DCR）"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 加密稅務金庫與 1099-NEC 匯出", "✅ 完整內建", "✅ 完整內建 + 跨品牌稅務檔案複用"],
               ["合作夥伴獎金撥款", "BYOK 自備金鑰直連 API（Stripe/Wise/PayPal/USDC）+ 批次匯款 CSV", "BYOK 直連（$0 手續費）+ 單一發票合併撥款（Consolidated Payouts）"],
@@ -92,14 +92,14 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "ELv2 伺服器授權條款與 MIT 客戶端 SDK 例外條款",
+          heading: "ELv2 伺服器授權與 MIT SDK 授權",
           paragraphs: [
-            "OpenFiliate 伺服器核心引擎（`packages/*` 與 `apps/self-host`）採用 **Elastic License 2.0 (ELv2)** 授權釋出：",
+            "OpenFiliate 伺服器核心引擎（`packages/*`、`apps/self-host` 以及 `sdks/` 以外的所有程式碼）採用未經修改的標準 **Elastic License 2.0 (ELv2)** 授權釋出：",
           ],
           bullets: [
-            "**允許的使用情境（100% 免費且免權利金）**：於企業內部部署、修改並執行 OpenFiliate，用以支援**您自家公司的產品、行動 App 與網路商店**之聯盟行銷、創作者分潤與好友推薦計畫。",
-            "**禁止的使用情境**：將 OpenFiliate（或其衍生分支）包裝為託管式 SaaS 服務、多租戶代管聯盟平台或商業聯盟行銷聯播網提供給第三方使用。",
-            "**全部 14 款 SDK 皆享有 MIT 授權例外（`sdks/*`）**：位於 `sdks/` 目錄下的所有前端與後端整合 SDK（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile`，以及 Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin 與 Flutter）均採用 **MIT** 授權，您可以毫無限制地將其封裝並發佈於專有商業應用程式中。",
+            "**允許的使用情境（免權利金）**：自由使用、複製、修改、散布及自行架設 OpenFiliate。",
+            "**禁止的使用情境**：將 OpenFiliate 作為託管或代管服務提供給他人，使其能使用相當一部分功能；規避其授權金鑰功能；移除其授權或著作權聲明。",
+            "**`sdks/*` 採用 MIT 授權**：`sdks/` 下的全部內容，即 13 款 SDK 與追蹤指令碼（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile`，以及 Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin 與 Flutter），均採用 **MIT** 授權（`sdks/LICENSE`），您可以將其封裝並發佈於任何應用程式中，包括專有商業應用程式。",
           ],
         },
       },

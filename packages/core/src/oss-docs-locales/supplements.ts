@@ -38,16 +38,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "Generiertes Projekt (sobald die Pakete veröffentlicht sind)",
+          "heading": "Bootstrap-CLI im Repository",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` erstellt ein kleines Projekt, das von `@openfiliate/self-host` abhängt, mit einer `wrangler.jsonc` (inklusive `AI`-Binding), einer `.dev.vars`-Datei mit einem generierten Entwicklungs-`SIGNING_SECRET` und denselben nächsten Schritten wie oben: D1-Datenbank, KV-Namespace, Bucket und Queues anlegen, die IDs in `wrangler.jsonc` eintragen, `SIGNING_SECRET` und `SETUP_TOKEN` mit `npx wrangler secret put` setzen und dann `pnpm run deploy`."
+            "Das Repository enthält eine Bootstrap-CLI, die nicht auf npm veröffentlicht ist. Führe sie in deinem Klon mit `node cli/create-openfiliate/src/cli.mjs <command>` aus: `doctor` prüft deine Node.js-Version und ob eine Cloudflare-CLI (`cf` oder `wrangler`) verfügbar ist, und `export` / `import-cloud` übertragen deine Daten (siehe [Backups und Upgrades]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Der Befehl `init` erzeugt ein eigenständiges Projekt, das vom noch nicht veröffentlichten Paket `@openfiliate/self-host` abhängt; deploye daher wie oben beschrieben aus dem Repository."
           ]
         }
       },
       "callouts": [
         {
-          "title": "Die Veröffentlichung der Pakete läuft noch",
-          "body": "Das öffentliche GitHub-Repository und die Pakete `create-openfiliate` / `@openfiliate/self-host` sind noch nicht veröffentlicht. Bis dahin nutzt du das Quellcode-Archiv, das du erhalten hast, und die Repository-Schritte unten; die Paket-Schritte gelten, sobald die Pakete erschienen sind."
+          "title": "Installation aus dem GitHub-Repository",
+          "body": "Self-Hosting läuft aus einem Klon des öffentlichen GitHub-Repositorys [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Die Pakete `create-openfiliate` und `@openfiliate/self-host` sind nicht auf npm veröffentlicht, folge also den Repository-Schritten unten. Die Entwickler-CLI zum Anbinden von Apps gibt es auf npm als `@openfiliate/cli`."
         }
       ]
     },
@@ -265,7 +265,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "Zuerst sichern: das Export-Bundle und ein D1-Export (siehe oben).",
-            "Repository-Installation: `git fetch --tags && git checkout vX.Y.Z` (oder entpacke den neuen Quellcode über deine Kopie und behalte dabei die IDs aus deiner `wrangler.jsonc` und deine `vars`), dann `pnpm install` und `pnpm run deploy:button` (oder `pnpm run deploy` mit `cf`).",
+            "Repository-Installation: Aktualisiere deinen Klon mit `git pull` (oder `git fetch --tags && git checkout vX.Y.Z` für ein Release) und behalte dabei die IDs aus deiner `wrangler.jsonc` und deine `vars`, dann `pnpm install` und `pnpm run deploy:button` (oder `pnpm run deploy` mit `cf`).",
             "Generiertes Projekt (sobald die Pakete veröffentlicht sind): `pnpm up @openfiliate/self-host`, dann `pnpm run deploy`.",
             "Lösche oder benenne die bestehenden `migrations`-Einträge für die Durable-Object-Klassen in `wrangler.jsonc` niemals um; füge nur dann ein neues Migrations-Tag hinzu, wenn eine Release Note dich dazu auffordert.",
             "Prüfe nach dem Deployment das Ledger: `GET /v1/programs/{id}/ledger/audit` (oder das MCP-Tool `audit_program_ledger`) sollte für jedes Programm `balanced: true` melden."
@@ -408,16 +408,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "Projet généré (une fois les paquets publiés)",
+          "heading": "CLI d’amorçage incluse dans le dépôt",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` créera un petit projet qui dépend de `@openfiliate/self-host`, avec un `wrangler.jsonc` (incluant le binding `AI`), un fichier `.dev.vars` contenant un `SIGNING_SECRET` de développement généré, et les mêmes étapes suivantes que ci-dessus : créer la base de données D1, le namespace KV, le bucket et les files d’attente, coller les ID dans `wrangler.jsonc`, définir `SIGNING_SECRET` et `SETUP_TOKEN` avec `npx wrangler secret put`, puis `pnpm run deploy`."
+            "Le dépôt inclut une CLI d’amorçage qui n’est pas publiée sur npm. Lancez-la depuis votre clone avec `node cli/create-openfiliate/src/cli.mjs <command>` : `doctor` vérifie votre version de Node.js et la présence d’une CLI Cloudflare (`cf` ou `wrangler`), et `export` / `import-cloud` transfèrent vos données (voir [Sauvegardes et mises à niveau]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Sa commande `init` génère un projet autonome qui dépend du paquet `@openfiliate/self-host`, pas encore publié ; déployez donc depuis le dépôt comme décrit ci-dessus."
           ]
         }
       },
       "callouts": [
         {
-          "title": "La publication des paquets est en cours",
-          "body": "Le dépôt GitHub public et les paquets `create-openfiliate` / `@openfiliate/self-host` ne sont pas encore publiés. D’ici là, utilisez l’archive des sources qui vous a été fournie et les étapes du dépôt ci-dessous ; les étapes liées aux paquets s’appliqueront une fois ceux-ci disponibles."
+          "title": "Installation depuis le dépôt GitHub",
+          "body": "L’auto-hébergement s’exécute depuis un clone du dépôt GitHub public [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Les paquets `create-openfiliate` et `@openfiliate/self-host` ne sont pas publiés sur npm : suivez donc les étapes du dépôt ci-dessous. La CLI développeur qui permet de connecter vos applications est disponible sur npm sous le nom `@openfiliate/cli`."
         }
       ]
     },
@@ -635,7 +635,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "Sauvegardez d’abord : le bundle d’export et un export D1 (voir ci-dessus).",
-            "Installation depuis le dépôt : `git fetch --tags && git checkout vX.Y.Z` (ou décompressez les nouvelles sources par-dessus votre copie en conservant les ID de votre `wrangler.jsonc` et vos `vars`), puis `pnpm install` et `pnpm run deploy:button` (ou `pnpm run deploy` avec `cf`).",
+            "Installation depuis le dépôt : mettez à jour votre clone avec `git pull` (ou `git fetch --tags && git checkout vX.Y.Z` pour une version publiée), en conservant les ID de votre `wrangler.jsonc` et vos `vars`, puis lancez `pnpm install` et `pnpm run deploy:button` (ou `pnpm run deploy` avec `cf`).",
             "Projet généré (une fois les paquets publiés) : `pnpm up @openfiliate/self-host`, puis `pnpm run deploy`.",
             "Ne supprimez ni ne renommez jamais les entrées `migrations` existantes des classes Durable Object dans `wrangler.jsonc` ; n’ajoutez un nouveau tag de migration que si une note de version vous le demande.",
             "Après le déploiement, vérifiez le grand livre : `GET /v1/programs/{id}/ledger/audit` (ou l’outil MCP `audit_program_ledger`) doit indiquer `balanced: true` pour chaque programme."
@@ -778,16 +778,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "Proyecto generado (cuando se publiquen los paquetes)",
+          "heading": "CLI de arranque incluida en el repositorio",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` creará un proyecto pequeño que depende de `@openfiliate/self-host`, con un `wrangler.jsonc` (incluido el binding `AI`), un archivo `.dev.vars` con un `SIGNING_SECRET` de desarrollo generado y los mismos pasos siguientes que arriba: crear la base de datos D1, el namespace KV, el bucket y las colas, pegar los ID en `wrangler.jsonc`, definir `SIGNING_SECRET` y `SETUP_TOKEN` con `npx wrangler secret put` y, por último, `pnpm run deploy`."
+            "El repositorio incluye una CLI de arranque que no está publicada en npm. Ejecútala desde tu clon con `node cli/create-openfiliate/src/cli.mjs <command>`: `doctor` comprueba tu versión de Node.js y si tienes disponible una CLI de Cloudflare (`cf` o `wrangler`), y `export` / `import-cloud` trasladan tus datos (consulta [Copias de seguridad y actualizaciones]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Su comando `init` genera un proyecto independiente que depende del paquete `@openfiliate/self-host`, que aún no está publicado, así que despliega desde el repositorio como se describe arriba."
           ]
         }
       },
       "callouts": [
         {
-          "title": "La publicación de los paquetes está en curso",
-          "body": "El repositorio público de GitHub y los paquetes `create-openfiliate` / `@openfiliate/self-host` aún no se han publicado. Hasta entonces, usa el archivo de código fuente que recibiste y los pasos del repositorio de abajo; los pasos de los paquetes se aplicarán cuando estén disponibles."
+          "title": "Instalación desde el repositorio de GitHub",
+          "body": "El autoalojamiento se ejecuta desde un clon del repositorio público de GitHub [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Los paquetes `create-openfiliate` y `@openfiliate/self-host` no están publicados en npm, así que sigue los pasos del repositorio que aparecen abajo. La CLI para desarrolladores con la que conectas tus aplicaciones está en npm como `@openfiliate/cli`."
         }
       ]
     },
@@ -1005,7 +1005,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "Primero haz una copia de seguridad: el paquete de exportación y una exportación de D1 (ver arriba).",
-            "Instalación desde el repositorio: `git fetch --tags && git checkout vX.Y.Z` (o descomprime el nuevo código fuente sobre tu copia, conservando los ID de tu `wrangler.jsonc` y tus `vars`), luego `pnpm install` y `pnpm run deploy:button` (o `pnpm run deploy` con `cf`).",
+            "Instalación desde el repositorio: actualiza tu clon con `git pull` (o `git fetch --tags && git checkout vX.Y.Z` para una versión publicada), conservando los ID de tu `wrangler.jsonc` y tus `vars`; después ejecuta `pnpm install` y `pnpm run deploy:button` (o `pnpm run deploy` con `cf`).",
             "Proyecto generado (cuando se publiquen los paquetes): `pnpm up @openfiliate/self-host` y luego `pnpm run deploy`.",
             "Nunca borres ni renombres las entradas `migrations` existentes de las clases de Durable Object en `wrangler.jsonc`; añade una nueva etiqueta de migración solo cuando una nota de versión te lo indique.",
             "Tras desplegar, comprueba el libro mayor: `GET /v1/programs/{id}/ledger/audit` (o la herramienta MCP `audit_program_ledger`) debería indicar `balanced: true` para cada programa."
@@ -1148,16 +1148,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "Projeto gerado (quando os pacotes forem publicados)",
+          "heading": "CLI de bootstrap incluída no repositório",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` vai criar um pequeno projeto que depende de `@openfiliate/self-host`, com um `wrangler.jsonc` (incluindo o binding `AI`), um arquivo `.dev.vars` com um `SIGNING_SECRET` de desenvolvimento gerado e os mesmos próximos passos descritos acima: criar o banco de dados D1, o namespace KV, o bucket e as filas, colar os IDs no `wrangler.jsonc`, definir `SIGNING_SECRET` e `SETUP_TOKEN` com `npx wrangler secret put` e depois executar `pnpm run deploy`."
+            "O repositório inclui uma CLI de bootstrap que não está publicada no npm. Execute-a a partir do seu clone com `node cli/create-openfiliate/src/cli.mjs <command>`: `doctor` verifica sua versão do Node.js e se há uma CLI da Cloudflare (`cf` ou `wrangler`) disponível, e `export` / `import-cloud` transferem seus dados (veja [Backups e atualizações]({{DOCS_ORIGIN}}/oss/backups-upgrades)). O comando `init` cria um projeto independente que depende do pacote `@openfiliate/self-host`, que ainda não foi publicado; por isso, faça o deploy a partir do repositório, como descrito acima."
           ]
         }
       },
       "callouts": [
         {
-          "title": "A publicação dos pacotes está em andamento",
-          "body": "O repositório público no GitHub e os pacotes `create-openfiliate` / `@openfiliate/self-host` ainda não foram publicados. Até lá, use o arquivo de código-fonte que você recebeu e os passos do repositório abaixo; os passos com pacotes valem quando eles forem lançados."
+          "title": "Instalação a partir do repositório no GitHub",
+          "body": "A hospedagem própria roda a partir de um clone do repositório público no GitHub, [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Os pacotes `create-openfiliate` e `@openfiliate/self-host` não estão publicados no npm, então siga os passos do repositório abaixo. A CLI para desenvolvedores que conecta seus apps está no npm como `@openfiliate/cli`."
         }
       ]
     },
@@ -1375,7 +1375,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "Faça backup primeiro: o pacote de exportação e uma exportação do D1 (veja acima).",
-            "Instalação via repositório: `git fetch --tags && git checkout vX.Y.Z` (ou descompacte o novo código-fonte sobre a sua cópia, mantendo os IDs e as `vars` do seu `wrangler.jsonc`), depois `pnpm install` e `pnpm run deploy:button` (ou `pnpm run deploy` com `cf`).",
+            "Instalação pelo repositório: atualize seu clone com `git pull` (ou `git fetch --tags && git checkout vX.Y.Z` para uma versão publicada), mantendo os IDs do seu `wrangler.jsonc` e suas `vars`; depois rode `pnpm install` e `pnpm run deploy:button` (ou `pnpm run deploy` com `cf`).",
             "Projeto gerado (quando os pacotes forem publicados): `pnpm up @openfiliate/self-host`, depois `pnpm run deploy`.",
             "Nunca exclua nem renomeie as entradas existentes de `migrations` das classes de Durable Object no `wrangler.jsonc`; adicione uma nova tag de migração somente quando uma nota de versão pedir.",
             "Depois do deploy, verifique o ledger: `GET /v1/programs/{id}/ledger/audit` (ou a ferramenta MCP `audit_program_ledger`) deve informar `balanced: true` para cada programa."
@@ -1518,16 +1518,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "スキャフォールドしたプロジェクト（パッケージ公開後）",
+          "heading": "リポジトリ内のブートストラップ CLI",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` を実行すると、`@openfiliate/self-host` に依存する小さなプロジェクトが作成されます。`wrangler.jsonc`（`AI` バインディングを含む）、開発用に生成された `SIGNING_SECRET` を入れた `.dev.vars` ファイル、そして上記と同じ次の手順が含まれます。D1 データベース、KV 名前空間、バケット、キューを作成し、ID を `wrangler.jsonc` に貼り付け、`npx wrangler secret put` で `SIGNING_SECRET` と `SETUP_TOKEN` を設定してから、`pnpm run deploy` を実行します。"
+            "リポジトリには、npm に公開されていないブートストラップ CLI が含まれています。クローンしたリポジトリで `node cli/create-openfiliate/src/cli.mjs <command>` として実行します。`doctor` は Node.js のバージョンと Cloudflare CLI（`cf` または `wrangler`）が使えるかを確認し、`export` / `import-cloud` はデータを移行します（[バックアップとアップグレード]({{DOCS_ORIGIN}}/oss/backups-upgrades)を参照）。`init` コマンドはまだ公開されていない `@openfiliate/self-host` パッケージに依存するスタンドアロンのプロジェクトを生成するため、上記のとおりリポジトリからデプロイしてください。"
           ]
         }
       },
       "callouts": [
         {
-          "title": "パッケージは公開準備中です",
-          "body": "公開 GitHub リポジトリと `create-openfiliate` / `@openfiliate/self-host` パッケージはまだ公開されていません。公開されるまでは、提供されたソースアーカイブと以下のリポジトリの手順を使ってください。パッケージの手順は公開後に適用されます。"
+          "title": "GitHub リポジトリからインストール",
+          "body": "セルフホストは、公開 GitHub リポジトリ [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) のクローンから実行します。`create-openfiliate` と `@openfiliate/self-host` パッケージは npm に公開されていないため、以下のリポジトリの手順に従ってください。アプリを接続するための開発者向け CLI は、npm で `@openfiliate/cli` として公開されています。"
         }
       ]
     },
@@ -1745,7 +1745,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "まずバックアップします：エクスポートバンドルと D1 エクスポート（上記参照）。",
-            "リポジトリでインストールした場合：`git fetch --tags && git checkout vX.Y.Z`（または新しいソースを既存のコピーに上書きで展開し、`wrangler.jsonc` の ID と `vars` は残します）を実行し、続いて `pnpm install` と `pnpm run deploy:button`（`cf` の場合は `pnpm run deploy`）を実行します。",
+            "リポジトリでのインストール：`git pull`（特定のリリースにする場合は `git fetch --tags && git checkout vX.Y.Z`）でクローンを更新します。`wrangler.jsonc` の ID と `vars` はそのまま残し、その後 `pnpm install` と `pnpm run deploy:button`（`cf` を使う場合は `pnpm run deploy`）を実行します。",
             "スキャフォールドしたプロジェクト（パッケージ公開後）：`pnpm up @openfiliate/self-host` を実行し、続いて `pnpm run deploy` を実行します。",
             "`wrangler.jsonc` にある Durable Object クラスの既存の `migrations` エントリは、絶対に削除・改名しないでください。新しいマイグレーションタグは、リリースノートで指示された場合にのみ追加します。",
             "デプロイ後に台帳を確認します：`GET /v1/programs/{id}/ledger/audit`（または MCP ツール `audit_program_ledger`）が、各プログラムで `balanced: true` を返すはずです。"
@@ -1888,16 +1888,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "스캐폴드 프로젝트(패키지 게시 후)",
+          "heading": "저장소에 포함된 부트스트랩 CLI",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates`는 `@openfiliate/self-host`에 의존하는 작은 프로젝트를 만듭니다. 여기에는 `wrangler.jsonc`(`AI` 바인딩 포함), 개발용으로 생성된 `SIGNING_SECRET`이 담긴 `.dev.vars` 파일, 그리고 위와 같은 다음 단계가 포함됩니다. D1 데이터베이스, KV 네임스페이스, 버킷, 큐를 만들고, ID를 `wrangler.jsonc`에 붙여 넣고, `npx wrangler secret put`으로 `SIGNING_SECRET`과 `SETUP_TOKEN`을 설정한 다음 `pnpm run deploy`를 실행합니다."
+            "저장소에는 npm에 게시되지 않은 부트스트랩 CLI가 들어 있습니다. 클론한 저장소에서 `node cli/create-openfiliate/src/cli.mjs <command>`로 실행하세요. `doctor`는 Node.js 버전과 Cloudflare CLI(`cf` 또는 `wrangler`) 사용 가능 여부를 확인하고, `export` / `import-cloud`는 데이터를 옮깁니다([백업 및 업그레이드]({{DOCS_ORIGIN}}/oss/backups-upgrades) 참고). `init` 명령은 아직 게시되지 않은 `@openfiliate/self-host` 패키지에 의존하는 독립 프로젝트를 만들므로, 위에 설명한 대로 저장소에서 배포하세요."
           ]
         }
       },
       "callouts": [
         {
-          "title": "패키지 게시를 준비 중입니다",
-          "body": "공개 GitHub 저장소와 `create-openfiliate` / `@openfiliate/self-host` 패키지는 아직 게시되지 않았습니다. 게시되기 전까지는 제공받은 소스 아카이브와 아래의 저장소 단계를 사용하세요. 패키지 단계는 패키지가 게시된 후에 적용됩니다."
+          "title": "GitHub 저장소에서 설치",
+          "body": "셀프 호스팅은 공개 GitHub 저장소 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate)를 클론해서 실행합니다. `create-openfiliate`와 `@openfiliate/self-host` 패키지는 npm에 게시되어 있지 않으므로 아래 저장소 단계를 따르세요. 앱을 연결하는 개발자 CLI는 npm에 `@openfiliate/cli`로 게시되어 있습니다."
         }
       ]
     },
@@ -2115,7 +2115,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "먼저 백업하세요: 내보내기 번들과 D1 내보내기(위 참고).",
-            "저장소 설치: `git fetch --tags && git checkout vX.Y.Z`(또는 새 소스를 기존 사본 위에 풀되 `wrangler.jsonc`의 ID와 `vars`는 유지)를 실행한 다음, `pnpm install`과 `pnpm run deploy:button`(`cf`를 쓰는 경우 `pnpm run deploy`)을 실행합니다.",
+            "저장소 설치: `git pull`(특정 릴리스를 쓰려면 `git fetch --tags && git checkout vX.Y.Z`)로 클론을 업데이트하되 `wrangler.jsonc`의 ID와 `vars`는 그대로 두고, `pnpm install`과 `pnpm run deploy:button`(`cf`를 쓰는 경우 `pnpm run deploy`)을 실행하세요.",
             "스캐폴드 프로젝트(패키지 게시 후): `pnpm up @openfiliate/self-host`를 실행한 다음 `pnpm run deploy`를 실행합니다.",
             "`wrangler.jsonc`에 있는 Durable Object 클래스의 기존 `migrations` 항목은 절대 삭제하거나 이름을 바꾸지 마세요. 새 마이그레이션 태그는 릴리스 노트에서 지시할 때만 추가하세요.",
             "배포 후 원장을 확인하세요: `GET /v1/programs/{id}/ledger/audit`(또는 MCP 도구 `audit_program_ledger`)가 모든 프로그램에서 `balanced: true`를 보고해야 합니다."
@@ -2258,16 +2258,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "脚手架项目（软件包发布后可用）",
+          "heading": "仓库自带的引导 CLI",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` 会创建一个依赖 `@openfiliate/self-host` 的小项目，其中包含 `wrangler.jsonc`（含 `AI` 绑定）、一个保存自动生成的开发用 `SIGNING_SECRET` 的 `.dev.vars` 文件，以及与上文相同的后续步骤：创建 D1 数据库、KV 命名空间、存储桶和队列，把 ID 粘贴到 `wrangler.jsonc`，用 `npx wrangler secret put` 设置 `SIGNING_SECRET` 和 `SETUP_TOKEN`，然后运行 `pnpm run deploy`。"
+            "仓库中包含一个未发布到 npm 的引导 CLI。请在克隆的仓库中用 `node cli/create-openfiliate/src/cli.mjs <command>` 运行：`doctor` 检查 Node.js 版本以及是否可用 Cloudflare CLI（`cf` 或 `wrangler`），`export` / `import-cloud` 用于迁移数据（参见[备份与升级]({{DOCS_ORIGIN}}/oss/backups-upgrades)）。它的 `init` 命令会生成一个依赖 `@openfiliate/self-host` 软件包的独立项目，而该软件包尚未发布，因此请按上文所述从仓库部署。"
           ]
         }
       },
       "callouts": [
         {
-          "title": "软件包即将发布",
-          "body": "公开的 GitHub 仓库以及 `create-openfiliate` / `@openfiliate/self-host` 软件包尚未发布。在此之前，请使用你收到的源码压缩包，并按照下方的仓库步骤操作；软件包发布后即可改用软件包步骤。"
+          "title": "从 GitHub 仓库安装",
+          "body": "自托管通过克隆公开的 GitHub 仓库 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) 来运行。`create-openfiliate` 和 `@openfiliate/self-host` 软件包没有发布到 npm，因此请按照下方的仓库步骤操作。用于接入应用的开发者 CLI 已在 npm 上以 `@openfiliate/cli` 发布。"
         }
       ]
     },
@@ -2485,7 +2485,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "先备份：导出包和 D1 导出（见上文）。",
-            "仓库安装：`git fetch --tags && git checkout vX.Y.Z`（或把新源码解压覆盖到你的副本上，保留 `wrangler.jsonc` 中的 ID 和 `vars`），然后运行 `pnpm install` 和 `pnpm run deploy:button`（使用 `cf` 时运行 `pnpm run deploy`）。",
+            "仓库安装：用 `git pull`（或用 `git fetch --tags && git checkout vX.Y.Z` 切换到某个发布版本）更新你的克隆，保留 `wrangler.jsonc` 中的 ID 和 `vars`，然后运行 `pnpm install` 和 `pnpm run deploy:button`（使用 `cf` 时运行 `pnpm run deploy`）。",
             "脚手架项目（软件包发布后）：`pnpm up @openfiliate/self-host`，然后运行 `pnpm run deploy`。",
             "切勿删除或重命名 `wrangler.jsonc` 中 Durable Object 类已有的 `migrations` 条目；只有在发布说明要求时才添加新的迁移标签。",
             "部署后检查账本：`GET /v1/programs/{id}/ledger/audit`（或 MCP 工具 `audit_program_ledger`）应对每个计划返回 `balanced: true`。"
@@ -2628,16 +2628,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "腳手架專案（套件發布後可用）",
+          "heading": "儲存庫內建的引導 CLI",
           "paragraphs": [
-            "`npx create-openfiliate init my-affiliates` 會建立一個相依於 `@openfiliate/self-host` 的小型專案，內含 `wrangler.jsonc`（包含 `AI` 綁定）、一個存放自動產生之開發用 `SIGNING_SECRET` 的 `.dev.vars` 檔案，以及與上方相同的後續步驟：建立 D1 資料庫、KV 命名空間、儲存貯體與佇列，將 ID 貼到 `wrangler.jsonc`，用 `npx wrangler secret put` 設定 `SIGNING_SECRET` 與 `SETUP_TOKEN`，然後執行 `pnpm run deploy`。"
+            "儲存庫內含一個未發布到 npm 的引導 CLI。請在複製下來的儲存庫中以 `node cli/create-openfiliate/src/cli.mjs <command>` 執行：`doctor` 會檢查 Node.js 版本以及是否有可用的 Cloudflare CLI（`cf` 或 `wrangler`），`export` / `import-cloud` 則用來搬移資料（請參閱[備份與升級]({{DOCS_ORIGIN}}/oss/backups-upgrades)）。它的 `init` 指令會產生一個相依於 `@openfiliate/self-host` 套件的獨立專案，而該套件尚未發布，因此請依上文所述從儲存庫部署。"
           ]
         }
       },
       "callouts": [
         {
-          "title": "套件即將發布",
-          "body": "公開的 GitHub 儲存庫以及 `create-openfiliate` / `@openfiliate/self-host` 套件尚未發布。在那之前，請使用你收到的原始碼封存檔，並依照下方的儲存庫步驟操作；套件發布後即可改用套件步驟。"
+          "title": "從 GitHub 儲存庫安裝",
+          "body": "自行託管透過複製公開的 GitHub 儲存庫 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) 來執行。`create-openfiliate` 與 `@openfiliate/self-host` 套件並未發布到 npm，因此請依照下方的儲存庫步驟操作。用來串接應用程式的開發者 CLI 已在 npm 上以 `@openfiliate/cli` 發布。"
         }
       ]
     },
@@ -2855,7 +2855,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "先備份：匯出套件與 D1 匯出（見上方）。",
-            "儲存庫安裝：`git fetch --tags && git checkout vX.Y.Z`（或將新的原始碼解壓縮覆蓋到你的副本上，保留 `wrangler.jsonc` 中的 ID 與 `vars`），然後執行 `pnpm install` 與 `pnpm run deploy:button`（使用 `cf` 時則執行 `pnpm run deploy`）。",
+            "儲存庫安裝：以 `git pull`（或以 `git fetch --tags && git checkout vX.Y.Z` 切換到某個發布版本）更新你的複本，保留 `wrangler.jsonc` 中的 ID 與 `vars`，然後執行 `pnpm install` 與 `pnpm run deploy:button`（使用 `cf` 時執行 `pnpm run deploy`）。",
             "腳手架專案（套件發布後）：`pnpm up @openfiliate/self-host`，然後執行 `pnpm run deploy`。",
             "切勿刪除或重新命名 `wrangler.jsonc` 中 Durable Object 類別既有的 `migrations` 項目；只有在版本發行說明指示時，才新增新的遷移標籤。",
             "部署後檢查帳本：`GET /v1/programs/{id}/ledger/audit`（或 MCP 工具 `audit_program_ledger`）應對每個計畫回報 `balanced: true`。"
@@ -2998,16 +2998,16 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ]
         },
         "package-path": {
-          "heading": "مشروع مُنشأ من قالب (بعد نشر الحزم)",
+          "heading": "واجهة سطر أوامر التهيئة المضمّنة في المستودع",
           "paragraphs": [
-            "سيُنشئ الأمر `npx create-openfiliate init my-affiliates` مشروعًا صغيرًا يعتمد على `@openfiliate/self-host`، يحتوي على `wrangler.jsonc` (بما في ذلك ارتباط `AI`)، وملف `.dev.vars` يضم قيمة `SIGNING_SECRET` مولّدة للتطوير، والخطوات التالية نفسها الواردة أعلاه: أنشئ قاعدة بيانات D1 ومساحة أسماء KV والحاوية والطوابير، والصق المعرّفات في `wrangler.jsonc`، وعيّن `SIGNING_SECRET` و`SETUP_TOKEN` باستخدام `npx wrangler secret put`، ثم شغّل `pnpm run deploy`."
+            "يتضمن المستودع واجهة سطر أوامر للتهيئة غير منشورة على npm. شغّلها من نسختك المستنسخة باستخدام `node cli/create-openfiliate/src/cli.mjs <command>`: يتحقق `doctor` من إصدار Node.js لديك ومن توفر واجهة سطر أوامر Cloudflare (`cf` أو `wrangler`)، وينقل `export` / `import-cloud` بياناتك (راجع [النسخ الاحتياطي والترقيات]({{DOCS_ORIGIN}}/oss/backups-upgrades)). أما الأمر `init` فينشئ مشروعًا مستقلًا يعتمد على الحزمة `@openfiliate/self-host` التي لم تُنشر بعد، لذا انشر من المستودع كما هو موضح أعلاه."
           ]
         }
       },
       "callouts": [
         {
-          "title": "نشر الحزم قيد التنفيذ",
-          "body": "لم يُنشر بعد مستودع GitHub العام ولا الحزمتان `create-openfiliate` / `@openfiliate/self-host`. إلى أن يحدث ذلك، استخدم أرشيف الشيفرة المصدرية الذي حصلت عليه واتبع خطوات المستودع أدناه؛ أما خطوات الحزم فتنطبق بعد صدورها."
+          "title": "التثبيت من مستودع GitHub",
+          "body": "تعمل الاستضافة الذاتية من نسخة مستنسخة من مستودع GitHub العام [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). الحزمتان `create-openfiliate` و`@openfiliate/self-host` غير منشورتين على npm، لذا اتبع خطوات المستودع أدناه. أما واجهة سطر الأوامر للمطورين التي تربط بها تطبيقاتك فمتاحة على npm باسم `@openfiliate/cli`."
         }
       ]
     },
@@ -3225,7 +3225,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           ],
           "steps": [
             "انسخ احتياطيًا أولًا: حزمة التصدير وتصدير D1 (راجع ما سبق).",
-            "التثبيت من المستودع: `git fetch --tags && git checkout vX.Y.Z` (أو فكّ الشيفرة المصدرية الجديدة فوق نسختك مع الاحتفاظ بمعرّفات `wrangler.jsonc` وقيم `vars`)، ثم `pnpm install` و`pnpm run deploy:button` (أو `pnpm run deploy` مع `cf`).",
+            "التثبيت من المستودع: حدّث نسختك المستنسخة باستخدام `git pull` (أو `git fetch --tags && git checkout vX.Y.Z` لإصدار محدد)، مع الإبقاء على المعرّفات في `wrangler.jsonc` وعلى `vars`، ثم شغّل `pnpm install` و`pnpm run deploy:button` (أو `pnpm run deploy` مع `cf`).",
             "مشروع مُنشأ من قالب (بعد نشر الحزم): `pnpm up @openfiliate/self-host`، ثم `pnpm run deploy`.",
             "لا تحذف أبدًا مدخلات `migrations` الحالية الخاصة بفئات Durable Object في `wrangler.jsonc` ولا تُعِد تسميتها؛ وأضف وسم ترحيل جديدًا فقط عندما تطلب منك ملاحظات الإصدار ذلك.",
             "بعد النشر، افحص الدفتر المحاسبي: يجب أن يُرجع `GET /v1/programs/{id}/ledger/audit` (أو أداة MCP `audit_program_ledger`) القيمة `balanced: true` لكل برنامج."

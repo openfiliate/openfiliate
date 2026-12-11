@@ -8,6 +8,8 @@ export interface PortalRenderOptions {
 }
 
 export { sanitizeCustomCssSafe, portalSsoSwitchesAccount } from "@openfiliate/core";
+/** Rewrites legacy `?program=<slug>` portal URLs to the canonical `?program=<programId>`. */
+export { canonicalProgramSearch } from "@openfiliate/core";
 /** Every currency the server accepts (`packages/core/src/money.ts`), for currency pickers. */
 export { CURRENCY_EXPONENTS } from "@openfiliate/core";
 export {

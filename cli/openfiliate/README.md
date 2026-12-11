@@ -54,6 +54,6 @@ OAuth access tokens are refreshed automatically (rotating refresh tokens); `logo
 
 ## Development
 
-Plain ESM, no build step. `pnpm --filter openfiliate typecheck` syntax-checks every module; tests live in
+Plain ESM, no build step. `pnpm --filter @openfiliate/cli typecheck` syntax-checks every module; tests live in
 `tests/cli-openfiliate.test.ts` (OSS) and `openfiliate-cloud/tests/cli-cloud.test.ts` (real Cloud OAuth server).
 `npm pack` runs `prepack`, which bundles `../../skills` and `../templates` into the package.

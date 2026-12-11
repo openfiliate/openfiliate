@@ -800,7 +800,7 @@ export function ConsolePage() {
                 className="of-btn of-btn-sm"
                 onClick={() => {
                   void copyText(
-                    buildSignupLink(selectedProgram.slug),
+                    buildSignupLink(selectedProgram.id),
                     t("console.copiedSignupUrl", {
                       name: selectedProgram.name,
                     }),

@@ -80,7 +80,7 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["第一方网页追踪（`of.js` < 4 KB）与 Safari ITP 中间件", "✅ 完整内置（点击量无上限）", "✅ 完整内置（超额点击费 $0）"],
               ["网页与移动端达人优惠码（`StoreKit 2`、`Play Billing`、`RevenueCat`）", "✅ 完整内置（支持扣除 15%/30% 商店抽成净额核算）", "✅ 完整内置"],
               ["串行化复式记账账本（`ProgramLedgerDO`）与原子级优惠码配额控制", "✅ 完整内置", "✅ 完整内置（租户级隔离单元）"],
-              ["14 款官方多语言 SDK（TS、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT 协议开源（统一支持 `baseUrl` 覆盖）", "✅ MIT 协议开源"],
+              ["13 款官方 SDK + 追踪脚本（TS、React Native、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT 协议开源（统一支持 `baseUrl` 覆盖）", "✅ MIT 协议开源"],
               ["远程 MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 与 `llms.txt`", "✅ 在您自有域名下完整内置", "✅ 完整内置 + 托管式 OAuth 2.1 动态客户端注册（DCR）"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 加密税务金库与 1099-NEC 导出", "✅ 完整内置", "✅ 完整内置 + 跨品牌税务资料复用"],
               ["合作伙伴佣金打款", "BYOK 自有密钥直连 API（Stripe/Wise/PayPal/USDC）+ 批量打款 CSV", "BYOK 直连（$0 手续费）+ 单张发票合并统付（Consolidated Payouts）"],
@@ -92,14 +92,14 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "ELv2 服务端协议与 MIT 客户端 SDK 豁免条款",
+          heading: "ELv2 服务端许可证与 MIT SDK 许可证",
           paragraphs: [
-            "OpenFiliate 服务端核心引擎（`packages/*` 与 `apps/self-host`）采用 **Elastic License 2.0 (ELv2)** 协议发布：",
+            "OpenFiliate 服务端核心引擎（`packages/*`、`apps/self-host` 以及 `sdks/` 以外的所有代码）采用未经修改的标准 **Elastic License 2.0 (ELv2)** 许可证发布：",
           ],
           bullets: [
-            "**允许的场景（100% 免费且免版税）**：在企业内部部署、修改并运行 OpenFiliate，用于为您**自己公司的产品、移动应用与电商店铺**提供联盟分销、达人带货及用户推荐计划。",
-            "**禁止的场景**：将 OpenFiliate（或其衍生分支）作为托管式 SaaS 服务、多租户代管联盟平台或商业联盟网络向第三方客户提供。",
-            "**全部 14 款 SDK 的 MIT 协议豁免（`sdks/*`）**：`sdks/` 目录下的所有客户端与服务端集成 SDK（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile` 以及 Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin、Flutter）均采用 **MIT** 开源协议，您可以无任何限制地将其打包并分发至闭源商业应用中。",
+            "**允许的场景（免版税）**：自由使用、复制、修改、分发和自托管 OpenFiliate。",
+            "**禁止的场景**：将 OpenFiliate 作为托管或代管服务提供给他人，使其能够使用相当一部分功能；规避其许可证密钥功能；删除其许可或版权声明。",
+            "**`sdks/*` 采用 MIT 许可证**：`sdks/` 下的全部内容，即 13 款 SDK 与追踪脚本（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile` 以及 Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin、Flutter），均采用 **MIT** 许可证（`sdks/LICENSE`），您可以将其打包并分发到任何应用中，包括闭源商业应用。",
           ],
         },
       },

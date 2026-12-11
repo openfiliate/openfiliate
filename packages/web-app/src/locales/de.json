@@ -2526,7 +2526,9 @@
     "contractsEmpty": "Keine. Lass Partner eine Vereinbarung unterschreiben, bevor sie bezahlt werden.",
     "contractsCount": "{{count}} Vereinbarungen: {{names}}",
     "contractTitlePlaceholder": "z. B. Partnervereinbarung",
-    "contractBodyPlaceholder": "Füge deine Vereinbarung ein oder schreib sie hier. Markdown wird unterstützt."
+    "contractBodyPlaceholder": "Füge deine Vereinbarung ein oder schreib sie hier. Markdown wird unterstützt.",
+    "sumProgramId": "Programm-ID",
+    "programIdHint": "Feste ID für Links, die API und KI-Agenten. Sie ändert sich nie, auch nicht beim Umbenennen des Programms."
   },
   "simplify": {
     "reportsDesc": "Klicks, Verkäufe und Provisionen für das gewählte Programm und den gewählten Zeitraum.",

@@ -2526,7 +2526,9 @@
     "contractsEmpty": "无。可要求合作伙伴在收款前签署协议。",
     "contractsCount": "{{count}} 份协议：{{names}}",
     "contractTitlePlaceholder": "例如：合作伙伴协议",
-    "contractBodyPlaceholder": "粘贴或撰写你的协议。支持 Markdown。"
+    "contractBodyPlaceholder": "粘贴或撰写你的协议。支持 Markdown。",
+    "sumProgramId": "计划 ID",
+    "programIdHint": "用于链接、API 和 AI 智能体的固定 ID。即使重命名计划，它也不会改变。"
   },
   "simplify": {
     "reportsDesc": "所选计划和日期范围内的点击、销售和佣金。",

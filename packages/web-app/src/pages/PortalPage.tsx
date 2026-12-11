@@ -27,6 +27,7 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  canonicalProgramSearch,
   ProgramLanding,
   type LandingPageData,
   PortalMessagesPanel,
@@ -976,6 +977,21 @@ export function PortalPage({
         } | null;
       }>(`/portal/api/public-program${queryProgramId ? `?programId=${encodeURIComponent(queryProgramId)}` : ""}`, {}, publicPortalCtx),
   });
+
+  // Old links name the program by its slug (`?program=acme`, `?slug=acme`). Once the server has
+  // resolved it (inside this workspace only), show the canonical `?program=<programId>` so copies of
+  // this page share the ID, which never changes. No navigation and no new history entry.
+  useEffect(() => {
+    const resolvedId = publicProgQuery.data?.data?.id;
+    if (!resolvedId || !queryProgramId || typeof window === "undefined") return;
+    const next = canonicalProgramSearch(window.location.search, resolvedId);
+    if (next === null) return;
+    try {
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}${window.location.hash}`);
+    } catch {
+      // The old link keeps working; only the address bar stays as it was.
+    }
+  }, [publicProgQuery.data?.data?.id, queryProgramId]);
 
   useEffect(() => {
     const pubData = publicProgQuery.data?.data;

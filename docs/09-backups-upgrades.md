@@ -1,5 +1,5 @@
 ---
-title: "Day-2 Operations: D1 Time-Travel Backups, Ledger Audits & Safe Upgrades"
+title: "Backups and Upgrades"
 edition: "open-source-self-hosted"
 category: "Day-2 Ops, Payouts & AI"
 lang: "en"
@@ -8,39 +8,64 @@ markdown_url: "https://docs.openfiliate.com/oss/backups-upgrades.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Day-2 Operations: D1 Time-Travel Backups, Ledger Audits & Safe Upgrades
+# Backups and Upgrades
 
-> Point-in-time recovery with Cloudflare D1 Time Travel, cryptographic JSON bundle snapshots, ledger invariant audits, and zero-downtime Worker upgrades.
+> **What you'll do:** back up your instance in two ways, upgrade it safely, and confirm the ledger still balances.
+> **You need:** Wrangler signed in to your Cloudflare account, a clone of this repository, and an owner secret key.
 
-## Automated D1 Time Travel & Portable Checksum Snapshots
+The examples use the D1 database name `openfiliate-db` from the deploy configs. Replace it if you renamed it.
 
-Financial attribution data requires two complementary backup layers: infrastructure-level SQLite point-in-time recovery and portable application-level snapshots:
+## Back up
 
-### D1 SQL Dump & Time Travel (`backup-d1.sh`)
+Keep two kinds of backup: a database-level one for point-in-time recovery, and a portable application-level snapshot.
+
+### D1 export and Time Travel
 
 ```bash
-# Export full SQLite SQL dump of your self-hosted D1 database
+# Full SQL dump of the D1 database
 npx wrangler d1 export openfiliate-db --remote --output=./backups/openfiliate-$(date +%F).sql
 
-# Inspect or restore to any minute within the last 30 days via D1 Time Travel
+# Find the bookmark for a point in time (within D1 Time Travel's retention window)
 npx wrangler d1 time-travel info openfiliate-db --timestamp="2026-12-01T00:00:00Z"
+
+# Restore the database to that point
+npx wrangler d1 time-travel restore openfiliate-db --timestamp="2026-12-01T00:00:00Z"
 ```
 
-### Portable SHA-256 JSON Bundle (`snapshot-cli.sh`)
+Check Cloudflare's D1 docs for the Time Travel retention period on your plan. Durable Object storage (the ledger) is not part of the D1 export; the ledger's postings are projected into D1, and the snapshot below includes balances.
+
+### Portable JSON snapshot
+
+The bootstrap CLI in `cli/create-openfiliate` exports programs, partners, coupons, sales and balances with a SHA-256 checksum. Run it from your clone; the key is read from the environment so it stays out of shell history and the process list:
 
 ```bash
-# Export verified JSON bundle (programs, affiliates, coupons, conversions & balances)
-npx create-@openfiliate/cli@latest export \
-  --url https://affiliates.yourdomain.com \
-  --token of_sk_live_your_key \
+export OPENFILIATE_TOKEN=of_sk_live_your_owner_key   # or load it from your secret manager
+node cli/create-openfiliate/src/cli.mjs export \
+  --url https://affiliates.example.com \
   --out ./backups/snapshot-$(date +%F).json
 ```
 
-## Zero-Downtime Upgrade Checklist
+The file contains partner personal data and payout details; it is written with owner-only permissions (`0600`), so store it like any other secret backup. The same file is used to [move to OpenFiliate Cloud](./12-cloud-migration.md).
 
-OpenFiliate database migrations in `@openfiliate/db` are strictly additive and idempotent (`CREATE TABLE IF NOT EXISTS` + column existence checks), and Durable Object classes preserve their embedded SQLite state across Worker code deployments:
+## Upgrade
 
-1. Take a portable snapshot (`create-openfiliate export`) and SQL dump (`wrangler d1 export`) before upgrading major/minor versions.
-2. Pull the latest release tag (`git fetch --tags && git checkout vX.Y.Z`), then run `pnpm install && pnpm typecheck && pnpm test`.
-3. Never delete or rename existing `migrations[].new_sqlite_classes` entries in `wrangler.jsonc` — append a new migration `tag` only if a release note explicitly introduces a new Durable Object class.
-4. Deploy via `npx cf deploy --mode production` or `npx wrangler deploy`, then run the MCP `audit_program_ledger` tool (or `GET /v1/programs/:id/ledger/audit`) to confirm `balanced: true` across all programs.
+Schema changes in `@openfiliate/db` are additive and idempotent (`CREATE TABLE IF NOT EXISTS` plus guarded `ALTER TABLE ... ADD COLUMN`), and they run on startup. Durable Objects keep their SQLite state across deployments.
+
+1. Take both backups above.
+2. Update your clone and run the checks:
+
+   ```bash
+   git pull origin main
+   pnpm install
+   pnpm typecheck
+   pnpm test
+   ```
+
+3. Don't delete or rename existing entries under `migrations` (`new_sqlite_classes`) in `wrangler.jsonc`. Add a new migration tag only when a change introduces a new Durable Object class.
+4. Deploy the same way you did the first time: `npx cf deploy --mode production --secrets-file .env.production` from `apps/self-host`, or `pnpm run deploy:button` with Wrangler (which also applies the numbered SQL migrations in `packages/db/migrations`).
+5. Audit the ledger of each program with `GET /v1/programs/<programId>/ledger/audit`, or the MCP tool `audit_program_ledger`.
+
+## Next
+
+- [Moving to or from Cloud](./12-cloud-migration.md)
+- [SECURITY.md](../SECURITY.md#data-retention-built-into-the-engine): what the engine deletes automatically.

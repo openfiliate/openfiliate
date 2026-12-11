@@ -84,8 +84,8 @@ export const OSS_DOC_GUIDES_CATALOG: ReadonlyArray<OssDocGuideEntry> = [
     callouts: [
       {
         kind: "info",
-        title: "Package publishing is in progress",
-        body: "The public GitHub repository and the `create-openfiliate` / `@openfiliate/self-host` packages aren't published yet. Until they are, use the source archive you were given and the repository steps below; the package steps apply once the packages are out.",
+        title: "Install from the GitHub repository",
+        body: "Self-hosting runs from a clone of the public GitHub repository, [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). The `create-openfiliate` and `@openfiliate/self-host` packages aren't published to npm, so follow the repository steps below. The developer CLI for connecting apps is on npm as `@openfiliate/cli`.",
       },
     ],
     sections: [
@@ -100,9 +100,10 @@ export const OSS_DOC_GUIDES_CATALOG: ReadonlyArray<OssDocGuideEntry> = [
             lang: "bash",
             label: "Get the code and run it locally",
             filename: "terminal",
-            code: `cd openfiliate          # the repository (or unpacked source archive)
+            code: `git clone https://github.com/openfiliate/openfiliate.git
+cd openfiliate
 pnpm install
-pnpm dev:self-host      # http://localhost:8787 with a built-in development secret`,
+pnpm dev:self-host      # http://localhost:5173/app with a built-in development secret`,
           },
         ],
       },
@@ -133,9 +134,9 @@ pnpm dev:self-host      # http://localhost:8787 with a built-in development secr
       },
       {
         id: "package-path",
-        heading: "Scaffolded project (once the packages are published)",
+        heading: "Bootstrap CLI in the repository",
         paragraphs: [
-          "`npx create-openfiliate init my-affiliates` will create a small project that depends on `@openfiliate/self-host`, with a `wrangler.jsonc` (including the `AI` binding), a `.dev.vars` file holding a generated development `SIGNING_SECRET`, and the same next steps as above: create the D1 database, KV namespace, bucket and queues, paste the IDs into `wrangler.jsonc`, set `SIGNING_SECRET` and `SETUP_TOKEN` with `npx wrangler secret put`, then `pnpm run deploy`.",
+          "The repository includes a bootstrap CLI that isn't published to npm. Run it from your clone with `node cli/create-openfiliate/src/cli.mjs <command>`: `doctor` checks your Node.js version and whether a Cloudflare CLI (`cf` or `wrangler`) is available, and `export` / `import-cloud` move your data (see [Backups and upgrades]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Its `init` command scaffolds a standalone project that depends on the `@openfiliate/self-host` package, which isn't published yet, so deploy from the repository as described above.",
         ],
       },
     ],
@@ -175,7 +176,7 @@ pnpm dev:self-host      # http://localhost:8787 with a built-in development secr
             ["First-Party Web Tracking (`of.js` < 4 KB) & Safari ITP Middleware", "✅ Included (unlimited clicks)", "✅ Included ($0 click overages)"],
             ["Web & Mobile Creator Promo Codes (`StoreKit 2`, `Play Billing`, `RevenueCat`)", "✅ Included (15%/30% net store-fee math)", "✅ Included"],
             ["Serialized Double-Entry Ledger (`ProgramLedgerDO`) & Atomic Coupon Caps", "✅ Included", "✅ Included (isolated tenant cells)"],
-            ["14 Official Polyglot SDKs (TS, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT-licensed (identical `baseUrl` override)", "✅ MIT-licensed"],
+            ["13 Official SDKs + Tracking Script (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT-licensed (identical `baseUrl` override)", "✅ MIT-licensed"],
             ["Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 & `llms.txt`", "✅ Included on your own domain", "✅ Included + Hosted OAuth 2.1 DCR"],
             ["W-9 / W-8BEN / DAC7 AES-256-GCM Tax Vault & 1099-NEC Exports", "✅ Included", "✅ Included + Cross-Brand Reuse"],
             ["Partner Payouts", "BYOK Direct APIs (Stripe/Wise/PayPal/USDC) + Mass-Pay CSVs", "BYOK Direct ($0 fee) + Consolidated Single-Invoice Payouts"],
@@ -188,14 +189,14 @@ pnpm dev:self-host      # http://localhost:8787 with a built-in development secr
       },
       {
         id: "licensing-elv2-and-mit",
-        heading: "ELv2 Server License & MIT Client SDK Exception",
+        heading: "ELv2 Server License & MIT SDK License",
         paragraphs: [
-          "The OpenFiliate server engine (`packages/*` and `apps/self-host`) is licensed under the **Elastic License 2.0 (ELv2)**:",
+          "The OpenFiliate server engine (`packages/*`, `apps/self-host` and everything else outside `sdks/`) is licensed under the standard, unmodified **Elastic License 2.0 (ELv2)**:",
         ],
         bullets: [
-          "**Permitted (free, royalty-free)**: Deploying, modifying, and running OpenFiliate internally to power affiliate, creator, and referral programs for **your own company's products, apps, and storefronts**.",
-          "**Not Permitted**: Offering OpenFiliate (or a derivative fork) to third parties as a hosted SaaS, managed multi-tenant affiliate platform, or commercial affiliate network.",
-          "**MIT Exception for All 14 SDKs (`sdks/*`)**: Every client and server integration SDK under `sdks/` (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, and Flutter) is **MIT-licensed** so you can bundle and ship them inside proprietary commercial apps without restriction.",
+          "**Permitted (royalty-free)**: Using, copying, modifying, distributing and self-hosting OpenFiliate freely.",
+          "**Not Permitted**: Providing OpenFiliate to others as a hosted or managed service that gives them access to a substantial set of its features; circumventing its license-key functionality; removing its licensing or copyright notices.",
+          "**MIT License for `sdks/*`**: Everything under `sdks/`, the 13 SDKs and the tracking script (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, and Flutter), is **MIT-licensed** (`sdks/LICENSE`), so you can bundle and ship them inside any app, including proprietary commercial ones.",
         ],
       },
     ],
@@ -690,7 +691,7 @@ npx wrangler d1 time-travel restore openfiliate-db --timestamp="2026-12-01T00:00
         ],
         steps: [
           "Back up first: the export bundle and a D1 export (see above).",
-          "Repository install: `git fetch --tags && git checkout vX.Y.Z` (or unpack the new source over your copy, keeping your `wrangler.jsonc` IDs and `vars`), then `pnpm install` and `pnpm run deploy:button` (or `pnpm run deploy` with `cf`).",
+          "Repository install: update your clone with `git pull` (or `git fetch --tags && git checkout vX.Y.Z` for a release), keeping your `wrangler.jsonc` IDs and `vars`, then `pnpm install` and `pnpm run deploy:button` (or `pnpm run deploy` with `cf`).",
           "Scaffolded project (once the packages are published): `pnpm up @openfiliate/self-host`, then `pnpm run deploy`.",
           "Never delete or rename the existing `migrations` entries for the Durable Object classes in `wrangler.jsonc`; add a new migration tag only when a release note tells you to.",
           "After deploying, check the ledger: `GET /v1/programs/{id}/ledger/audit` (or the MCP tool `audit_program_ledger`) should report `balanced: true` for each program.",
@@ -830,10 +831,13 @@ curl -fsS -X POST "https://app.openfiliate.com/control/orgs/$ORG_ID/import-oss" 
           },
           {
             lang: "bash",
-            label: "create-openfiliate (once published)",
+            label: "Bootstrap CLI (from a repository clone)",
             filename: "migrate-cli.sh",
-            code: `npx create-openfiliate export --url https://affiliates.yourdomain.com --token "$SELF_HOSTED_SECRET_KEY" --out ./openfiliate-snapshot.json
-npx create-openfiliate import-cloud --url https://app.openfiliate.com --org "$ORG_ID" --token "$CLOUD_OWNER_KEY" --in ./openfiliate-snapshot.json`,
+            code: `# Run from a clone of the repository; keys are read from the environment
+OPENFILIATE_TOKEN="$SELF_HOSTED_SECRET_KEY" node cli/create-openfiliate/src/cli.mjs export \\
+  --url https://affiliates.yourdomain.com --out ./openfiliate-snapshot.json
+OPENFILIATE_CLOUD_TOKEN="$CLOUD_OWNER_KEY" node cli/create-openfiliate/src/cli.mjs import-cloud \\
+  --url https://app.openfiliate.com --org "$ORG_ID" --in ./openfiliate-snapshot.json`,
           },
         ],
       },
@@ -1205,8 +1209,9 @@ export const OSS_DEPLOY_WORKFLOW_PRESETS: ReadonlyArray<{
 }> = [
   {
     id: "cli-wrangler",
-    label: "Standalone Project — npx create-openfiliate + Wrangler v4",
-    commandHint: "npx create-@openfiliate/cli@latest init my-affiliates && cd my-affiliates",
+    label: "Repository Clone — Wrangler v4",
+    commandHint:
+      "git clone https://github.com/openfiliate/openfiliate.git && cd openfiliate && pnpm install && node cli/create-openfiliate/src/cli.mjs doctor",
   },
   {
     id: "cf-cli-monorepo",
@@ -1246,7 +1251,7 @@ export function buildOssSelfHostAgentPrompt(opts?: {
     `- Self-Host Reference Corpus: ${docsOrigin}/oss/llms.txt (full guides: ${docsOrigin}/oss/llms-full.txt)`,
     ``,
     `## Step-by-Step Implementation & Hardening Tasks`,
-    `1. **Verify Runtime & Scaffold**: Run \`npx create-@openfiliate/cli@latest doctor\` (requires Node.js >= 22.18). Initialize or build the self-hosted Worker with \`ProgramLedgerDO\`, \`CouponCoordinatorDO\`, and \`LiveStreamDO\` SQLite Durable Objects plus the \`DB\` D1 database.`,
+    `1. **Verify Runtime & Build**: From a clone of https://github.com/openfiliate/openfiliate (after \`pnpm install\`), run \`node cli/create-openfiliate/src/cli.mjs doctor\` (requires Node.js >= 22.18). Build the self-hosted Worker with \`ProgramLedgerDO\`, \`CouponCoordinatorDO\`, and \`LiveStreamDO\` SQLite Durable Objects plus the \`DB\` D1 database.`,
     `2. **Provision Cloudflare Bindings**: Create the D1 database, R2 creative bucket (\`ASSETS_R2\`), Queue (\`EVENTS_QUEUE\` + DLQ), and the 4 Cloudflare Workflows (\`MATURATION_WF\`, \`PAYOUT_WF\`, \`PARTNER_WF\`, \`WEBHOOK_WF\`).`,
     `3. **Secrets & Day-1 Hardening**: Generate a 32+ byte cryptographic \`SIGNING_SECRET\` (\`openssl rand -hex 32\`) and keep it in a git-ignored \`.env.production\` passed with \`cf deploy --secrets-file .env.production\` (or \`wrangler secret put SIGNING_SECRET\`); never place secrets in plaintext \`cloudflare.config.ts\` or \`wrangler.jsonc\` \`vars\`. Optionally set \`RESEND_API_KEY\` and \`EMAIL_FROM\` for transactional partner emails.`,
     `4. **First-Party Custom Domain & Web/Mobile SDKs**: Bind \`${selfHostOrigin}\` as a Custom Domain on your Cloudflare Zone, embed \`${selfHostOrigin}/of.js\` on your storefront, and pass \`baseUrl: "${selfHostOrigin}"\` to your backend/mobile OpenFiliate SDK.`,

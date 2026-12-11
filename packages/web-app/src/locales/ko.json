@@ -2526,7 +2526,9 @@
     "contractsEmpty": "없음. 지급 전에 파트너에게 계약서 서명을 요청할 수 있어요.",
     "contractsCount": "계약 {{count}}개: {{names}}",
     "contractTitlePlaceholder": "예: 파트너 계약",
-    "contractBodyPlaceholder": "계약서를 붙여 넣거나 작성하세요. Markdown을 지원해요."
+    "contractBodyPlaceholder": "계약서를 붙여 넣거나 작성하세요. Markdown을 지원해요.",
+    "sumProgramId": "프로그램 ID",
+    "programIdHint": "링크, API, AI 에이전트에 쓰는 고정 ID입니다. 프로그램 이름을 바꿔도 변하지 않습니다."
   },
   "simplify": {
     "reportsDesc": "선택한 프로그램과 기간의 클릭, 매출, 커미션이에요.",

@@ -57,6 +57,7 @@ import {
   recordWorkflowRunFinish,
   recordWorkflowRunStart,
   recordWorkflowRunStep,
+  resolvePortalProgramRef,
   runIdempotentWorkflowStart,
   type OpenFiliateQueueEvent,
 } from "@openfiliate/api-engine";
@@ -829,11 +830,15 @@ export function buildApp(env: SelfHostEnv) {
     await applyDataPlaneSchema(env.DB);
     const url = new URL(rawReq.url);
     const progParam = url.searchParams.get("programId") || url.searchParams.get("program") || "";
+    // `?program=` carries the program ID; an old link's slug resolves only inside the default workspace.
+    const progRef = progParam ? await resolvePortalProgramRef(env.DB, progParam, { orgId: "org_default", hasScopedOrg: false }).catch(() => null) : null;
     const pRow = progParam
-      ? await env.DB.prepare("SELECT id, name, branding_json FROM programs WHERE id = ? OR slug = ? LIMIT 1")
-          .bind(progParam, progParam)
-          .first<{ id: string; name: string; branding_json: string }>()
-          .catch(() => null)
+      ? progRef
+        ? await env.DB.prepare("SELECT id, name, branding_json FROM programs WHERE id = ? LIMIT 1")
+            .bind(progRef.id)
+            .first<{ id: string; name: string; branding_json: string }>()
+            .catch(() => null)
+        : null
       : await env.DB.prepare("SELECT id, name, branding_json FROM programs WHERE org_id = 'org_default' AND status = 'active' ORDER BY updated_at DESC LIMIT 1")
           .first<{ id: string; name: string; branding_json: string }>()
           .catch(() => null);

@@ -14,6 +14,13 @@ export {
 export { PLATFORM_IMPORT_CONNECTORS, PLATFORM_IMPORT_SOURCES, type PlatformImportSource } from "./platform-import-sources.js";
 export { insertDefaultReferralLink, isShortSlugUnavailable, pickAvailableShortSlug } from "./short-slugs.js";
 export {
+  programRefFromInput,
+  resolvePortalProgramRef,
+  resolveProgramRef,
+  type ProgramRefMatch,
+  type ResolvedProgramRef,
+} from "./program-ref.js";
+export {
   dataForSeoAdsFromResult,
   dataForSeoQueuedSearch,
   matchPartnerInAd,

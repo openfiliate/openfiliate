@@ -1,5 +1,5 @@
 ---
-title: "Lossless Portability Between Self-Hosted OSS & OpenFiliate Cloud"
+title: "Moving Between Self-Hosted and Cloud"
 edition: "open-source-self-hosted"
 category: "Development, Security & Migration"
 lang: "en"
@@ -8,30 +8,51 @@ markdown_url: "https://docs.openfiliate.com/oss/cloud-migration.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Lossless Portability Between Self-Hosted OSS & OpenFiliate Cloud
+# Moving Between Self-Hosted and Cloud
 
-> Move from Self-Hosted OSS to OpenFiliate Cloud (or export out) in minutes using SHA-256 verified bundles with zero broken referral links or lost creator balances.
+> **What you'll do:** export your self-hosted program into a checksummed bundle and import it into an OpenFiliate Cloud workspace, keeping every partner's referral handle and promo code.
+> **You need:** a clone of this repository, an owner secret key for your instance, a Cloud workspace ID (`org_...`) and an owner key for it.
 
-## 2-Command Verified Migration via `create-openfiliate`
+## What carries over
 
-If your team starts on Self-Hosted OSS and later wants Consolidated Single-Invoice Payouts, 1-Click OAuth apps, or the Creator Marketplace, migrate losslessly without changing a single creator's `referral_handle` or promo `code`:
+- Programs, partners, referral slugs, coupon codes and ledger opening balances are imported. Importing the same bundle again doesn't duplicate them.
+- Cloud verifies the bundle's SHA-256 `checksum` and refuses a bundle that was changed.
+- Partner password hashes are not imported, so an imported record can't take over an existing account; partners sign in again on Cloud.
 
-- **Security Boundary Preserved on Import**: OpenFiliate Cloud verifies the bundle's `checksum`, imports programs, affiliates, referral slugs, coupon codes, and ledger opening balances idempotently, and intentionally strips raw `password_hash` fields so imported affiliate records can never hijack global Creator Passports.
-- **Zero Link Downtime**: Point your custom tracking/short-link CNAME (`affiliates.yourdomain.com` -> `cname.openfiliate.com`) after verifying the imported workspace in Sandbox/Live mode.
+## Steps
 
-### Export Self-Hosted -> Import Cloud (`migrate-to-cloud.sh`)
+Run the commands from your clone. Keys are read from environment variables so they don't end up in shell history or the process list (`--token` also works but is visible there).
 
-```bash
-# 1. Export signed snapshot (SHA-256 checksum verified) from your self-hosted Worker
-npx create-@openfiliate/cli@latest export \
-  --url https://affiliates.yourdomain.com \
-  --token of_sk_live_your_selfhost_owner_key \
-  --out ./openfiliate-oss-snapshot.json
+1. Export from your instance:
 
-# 2. Import idempotently into your OpenFiliate Cloud workspace
-npx create-@openfiliate/cli@latest import-cloud \
-  --url https://app.openfiliate.com \
-  --org org_your_cloud_workspace \
-  --token of_sk_live_your_cloud_owner_key \
-  --in ./openfiliate-oss-snapshot.json
-```
+   ```bash
+   export OPENFILIATE_TOKEN=of_sk_live_your_selfhost_owner_key
+   node cli/create-openfiliate/src/cli.mjs export \
+     --url https://affiliates.example.com \
+     --out ./openfiliate-oss-snapshot.json
+   ```
+
+2. Import into Cloud. Only `OPENFILIATE_CLOUD_TOKEN` is sent to the Cloud address; your self-hosted key never is.
+
+   ```bash
+   export OPENFILIATE_CLOUD_TOKEN=of_sk_live_your_cloud_owner_key
+   node cli/create-openfiliate/src/cli.mjs import-cloud \
+     --url https://app.openfiliate.com \
+     --org org_your_cloud_workspace \
+     --in ./openfiliate-oss-snapshot.json
+   ```
+
+3. Check the imported workspace in test mode, then live mode.
+4. Move your tracking domain: point the CNAME of your tracking or short-link host (for example `affiliates.example.com`) at `cname.openfiliate.com`, and add the domain in the Cloud console. Existing partner links keep working once DNS updates.
+5. Update SDK base URLs and billing-provider webhook URLs to the addresses the Cloud console shows.
+
+The snapshot holds partner personal data and payout details. Delete it once the import is verified.
+
+## Leaving Cloud
+
+To move a Cloud workspace to a self-hosted instance, contact [support@openfiliate.com](mailto:support@openfiliate.com).
+
+## Next
+
+- [Self-hosted vs Cloud](./02-edition-comparison.md)
+- [Backups and upgrades](./09-backups-upgrades.md)

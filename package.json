@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "license": "ELv2",
+  "license": "Elastic-2.0",
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=22.18.0"

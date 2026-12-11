@@ -2526,7 +2526,9 @@
     "contractsEmpty": "لا شيء. اطلب من الشركاء توقيع اتفاقية قبل الدفع لهم.",
     "contractsCount": "{{count}} اتفاقيات: {{names}}",
     "contractTitlePlaceholder": "مثل اتفاقية الشراكة",
-    "contractBodyPlaceholder": "الصق اتفاقيتك أو اكتبها. يدعم Markdown."
+    "contractBodyPlaceholder": "الصق اتفاقيتك أو اكتبها. يدعم Markdown.",
+    "sumProgramId": "معرّف البرنامج",
+    "programIdHint": "معرّف ثابت للروابط وواجهة API ووكلاء الذكاء الاصطناعي. لا يتغير أبدًا حتى لو أعدت تسمية البرنامج."
   },
   "simplify": {
     "reportsDesc": "النقرات والمبيعات والعمولات للبرنامج والتواريخ المحددة.",

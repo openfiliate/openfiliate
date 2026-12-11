@@ -2,7 +2,7 @@
   "name": "create-openfiliate",
   "version": "1.0.1",
   "type": "module",
-  "license": "ELv2",
+  "license": "Elastic-2.0",
   "bin": {
     "create-openfiliate": "./src/cli.mjs"
   },

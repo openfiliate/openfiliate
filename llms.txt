@@ -1,0 +1,40 @@
+# OpenFiliate (self-hosted edition)
+
+> OpenFiliate is an affiliate, referral and creator promo-code platform. This repository is the self-hosted edition: one Cloudflare Worker (D1, SQLite Durable Objects, Queues, Workflows) with link and promo-code attribution, a double-entry commission ledger, a partner portal, payouts through the operator's own Stripe/Wise/PayPal/USDC accounts, a REST API, signed webhooks and an MCP server. Server code is under the Elastic License 2.0 (see LICENSE): you may use, modify and self-host it freely, but not offer it to others as a hosted or managed service; everything under sdks/ is MIT (see sdks/LICENSE).
+
+Key facts for agents:
+
+- Money is always integer minor units (4900 = $49.00). Ledger postings must balance.
+- Secret keys (`of_sk_...`) are server-only; browser and mobile code use publishable keys (`of_pk_...`).
+- A self-hosted instance serves its own docs index at `/docs/oss/llms.txt`, an OpenAPI spec at `/openapi.json` and an MCP server at `/v1/mcp` (API-key auth, no OAuth).
+- The developer CLI is the npm package `@openfiliate/cli` (command `openfiliate`); use `--url` to target a self-hosted instance.
+
+## Docs
+
+- [Quickstart](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/01-quickstart.md): run locally, deploy to Cloudflare, create the first owner
+- [Self-hosted vs Cloud](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/02-edition-comparison.md): feature differences and licensing
+- [Architecture](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/03-architecture.md): packages, ledger Durable Object, open-source boundary
+- [Deploy to Cloudflare](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/04-cloudflare-deploy.md): cf CLI or Wrangler, bindings, custom domains
+- [Environment and security](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/05-env-security.md): secrets, variables, production checklist
+- [SDKs and webhooks](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/06-webhooks-sdks.md): point the tracking script, SDKs and billing webhooks at an instance
+- [Ledger, payouts and tax](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/07-ledger-byok-payouts.md): maturation, payout rails, 1099 and DAC7
+- [MCP and AI tools](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/08-mcp-ai.md): MCP server, OpenAPI, CLI on a self-hosted instance
+- [Backups and upgrades](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/09-backups-upgrades.md): D1 Time Travel, JSON snapshots, safe upgrades
+- [Local development and testing](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/10-local-dev-testing.md): commands, tests, adding a billing provider, translations
+- [Contributing rules](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/11-contributing-security.md): invariants every change must keep
+- [Moving between self-hosted and Cloud](https://raw.githubusercontent.com/openfiliate/openfiliate/main/docs/12-cloud-migration.md): export and import bundles
+
+## For coding agents
+
+- [AGENTS.md](https://raw.githubusercontent.com/openfiliate/openfiliate/main/AGENTS.md): repository map, commands, invariants, how to add routes, migrations and translations
+- [SDKs](https://raw.githubusercontent.com/openfiliate/openfiliate/main/sdks/README.md): SDK list, key rules, webhook verification
+- [Developer CLI](https://raw.githubusercontent.com/openfiliate/openfiliate/main/cli/openfiliate/README.md): commands, environment variables, exit codes
+- [Quickstart skill](https://raw.githubusercontent.com/openfiliate/openfiliate/main/skills/openfiliate-quickstart/SKILL.md): agent skill for adding OpenFiliate to an app
+- [Hosted self-hosting docs index](https://docs.openfiliate.com/oss/llms.txt): the same guides as published on docs.openfiliate.com
+
+## Optional
+
+- [Contributing](https://raw.githubusercontent.com/openfiliate/openfiliate/main/CONTRIBUTING.md): setup and PR checklist
+- [Security policy](https://raw.githubusercontent.com/openfiliate/openfiliate/main/SECURITY.md): disclosure, incident response, data retention
+- [License](https://raw.githubusercontent.com/openfiliate/openfiliate/main/LICENSE): Elastic License 2.0 for the server, with the MIT License for sdks/
+- [Product docs index](https://docs.openfiliate.com/llms.txt): OpenFiliate Cloud and API documentation

@@ -2029,7 +2029,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
         id: "self-host-cloudflare-deploy",
         heading: "Self-host on Cloudflare, or move between self-hosted and Cloud",
         paragraphs: [
-          "To run OpenFiliate on your own Cloudflare account, follow the [self-host quickstart]({{DOCS_ORIGIN}}/oss): it covers the install, the D1 database, the secrets, the first owner account and upgrades.",
+          "To run OpenFiliate on your own Cloudflare account, follow the [self-host quickstart]({{DOCS_ORIGIN}}/oss): it covers the install, the D1 database, the secrets, the first owner account and upgrades. The source code is on GitHub at [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate).",
           "To move a self-hosted workspace to OpenFiliate Cloud, export it from your instance with a workspace-wide secret key that has `developers:write`. The export holds programs, partners, links, promo codes, sales and each program's ledger balances. Then import it into your Cloud workspace; partner handles and codes stay the same, so links already shared keep working. Point your tracking or short-link domain at Cloud only after you have checked the imported workspace. Details: [Moving between self-hosted and Cloud]({{DOCS_ORIGIN}}/oss/cloud-migration).",
         ],
         codeTabs: [
@@ -2362,6 +2362,8 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "",
     `- Complete docs in one file: [llms-full.txt](${docsOrigin}${locPrefix}/llms-full.txt)`,
     `- Self-hosted (Cloudflare) docs: [oss/llms.txt](${docsOrigin}${locPrefix}/oss/llms.txt)`,
+    "- Self-hosted edition source code (server: Elastic License 2.0; SDKs and CLI: MIT): [github.com/openfiliate/openfiliate](https://github.com/openfiliate/openfiliate)",
+    "- Self-hosted vs Cloud and the license in plain words: [openfiliate.com/open-source](https://openfiliate.com/open-source)",
     `- OpenAPI 3.1 specification: [openapi.json](${docsOrigin}/openapi.json)`,
     `- Agent skills index: [/.well-known/agent-skills/index.json](${docsOrigin}/.well-known/agent-skills/index.json)`,
     `- MCP server card: [/.well-known/mcp/server-card.json](${docsOrigin}/.well-known/mcp/server-card.json)`,

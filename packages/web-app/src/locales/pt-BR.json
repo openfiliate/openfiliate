@@ -2526,7 +2526,9 @@
     "contractsEmpty": "Nenhum. Peça aos parceiros que assinem um contrato antes de receberem.",
     "contractsCount": "{{count}} contratos: {{names}}",
     "contractTitlePlaceholder": "ex.: Contrato de parceria",
-    "contractBodyPlaceholder": "Cole ou escreva seu contrato. Markdown é aceito."
+    "contractBodyPlaceholder": "Cole ou escreva seu contrato. Markdown é aceito.",
+    "sumProgramId": "ID do programa",
+    "programIdHint": "ID estável para links, a API e agentes de IA. Nunca muda, mesmo se você renomear o programa."
   },
   "simplify": {
     "reportsDesc": "Cliques, vendas e comissões do programa e das datas selecionados.",

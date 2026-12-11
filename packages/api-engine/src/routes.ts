@@ -191,6 +191,7 @@ import {
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
+import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 
 export interface GatewayDomainRouteContext {
   domainProgramId?: string | null;
@@ -3510,10 +3511,13 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           .bind(sdkAuth.programId, ctx.orgId)
           .first<ProgramRow>()
       : body.programId
-        ? await db
-            .prepare("SELECT * FROM programs WHERE (id = ? OR slug = ?) AND org_id = ?")
-            .bind(body.programId, body.programId, ctx.orgId)
-            .first<ProgramRow>()
+        ? await (async () => {
+            // The program ID is canonical; a slug still resolves, inside this workspace only.
+            const ref = await resolveProgramRef(db, body.programId, { orgId: ctx.orgId });
+            return ref
+              ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(ref.id, ctx.orgId).first<ProgramRow>()
+              : null;
+          })()
         : await db
             .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1")
             .bind(ctx.orgId)
@@ -9091,6 +9095,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     return c.json({
       token,
       affiliate: { id: aff.id, displayName: aff.display_name, referralHandle: aff.referral_handle, status: aff.status },
+      // The canonical program ID of the membership signed in to (clients store this, not a slug).
+      programId: aff.program_id,
       // The portal asks for the authenticator code next (the session works only after that).
       ...(aff.totp_enabled_at ? { twoFactorRequired: true } : {}),
       ...(extra ?? {}),
@@ -9321,19 +9327,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isDefaultSharedOrg(ctx.orgId);
-    let resolvedProgramId = body.programId ?? null;
-    if (!resolvedProgramId && body.programSlug) {
-      const pRow = hasScopedOrg
-        ? await db
-            .prepare("SELECT id FROM programs WHERE org_id = ? AND (slug = ? OR id = ?) LIMIT 1")
-            .bind(ctx.orgId, body.programSlug, body.programSlug)
-            .first<{ id: string }>()
-        : await db
-            .prepare("SELECT id FROM programs WHERE slug = ? OR id = ? LIMIT 1")
-            .bind(body.programSlug, body.programSlug)
-            .first<{ id: string }>();
-      resolvedProgramId = pRow?.id ?? null;
-    }
+    // `programId` is canonical; `programSlug` is a deprecated alias resolved only inside this workspace.
+    const resolvedProgramId =
+      (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
+      (body.programId?.trim() || null);
     let aff = await db
       .prepare(
         "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
@@ -9635,19 +9632,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     await deferPortalWork(c, async () => {
       if (!withinAddressBudget) return;
-      let resolvedProgramId = body.programId?.trim() || null;
-      if (!resolvedProgramId && body.programSlug) {
-        const pRow = hasScopedOrg
-          ? await db
-              .prepare("SELECT id FROM programs WHERE org_id = ? AND (slug = ? OR id = ?) LIMIT 1")
-              .bind(ctx.orgId, body.programSlug, body.programSlug)
-              .first<{ id: string }>()
-          : await db
-              .prepare("SELECT id FROM programs WHERE slug = ? OR id = ? LIMIT 1")
-              .bind(body.programSlug, body.programSlug)
-              .first<{ id: string }>();
-        resolvedProgramId = pRow?.id ?? null;
-      }
+      const resolvedProgramId =
+        (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
+        (body.programId?.trim() || null);
       let aff = await db
         .prepare(
           "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = ? AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
@@ -9934,19 +9921,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isDefaultSharedOrg(ctx.orgId);
 
-    let resolvedProgramId = body.programId?.trim() || null;
-    if (!resolvedProgramId && body.programSlug) {
-      const pRow = hasScopedOrg
-        ? await db
-            .prepare("SELECT id FROM programs WHERE org_id = ? AND (slug = ? OR id = ?) LIMIT 1")
-            .bind(ctx.orgId, body.programSlug, body.programSlug)
-            .first<{ id: string }>()
-        : await db
-            .prepare("SELECT id FROM programs WHERE slug = ? OR id = ? LIMIT 1")
-            .bind(body.programSlug, body.programSlug)
-            .first<{ id: string }>();
-      resolvedProgramId = pRow?.id ?? null;
-    }
+    // `programId` is canonical; `programSlug` is a deprecated alias resolved only inside this workspace.
+    const resolvedProgramId =
+      (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
+      (body.programId?.trim() || null);
 
     let aff = await db
       .prepare(
@@ -10828,17 +10806,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isDefaultSharedOrg(ctx.orgId);
     if (programLookup) {
-      const pRow = hasScopedOrg
-        ? await db
-            .prepare("SELECT id FROM programs WHERE org_id = ? AND (id = ? OR slug = ?) LIMIT 1")
-            .bind(ctx.orgId, programLookup, programLookup)
-            .first<{ id: string }>()
-            .catch(() => null)
-        : await db
-            .prepare("SELECT id FROM programs WHERE (id = ? OR slug = ?) LIMIT 1")
-            .bind(programLookup, programLookup)
-            .first<{ id: string }>()
-            .catch(() => null);
+      const pRow = await resolvePortalProgramRef(db, programLookup, { orgId: ctx.orgId, hasScopedOrg }).catch(() => null);
       if (pRow?.id) {
         const gRow = await db
           .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ?")

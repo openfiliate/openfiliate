@@ -80,7 +80,7 @@ export const FR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["Suivi web first-party (`of.js` < 4 KB) et middleware Safari ITP", "✅ Inclus (clics illimités)", "✅ Inclus (0 $ de hors-forfait clics)"],
               ["Codes promo créateurs web et mobiles (`StoreKit 2`, `Play Billing`, `RevenueCat`)", "✅ Inclus (calcul net après frais stores 15 %/30 %)", "✅ Inclus"],
               ["Grand livre sérialisé en partie double (`ProgramLedgerDO`) et plafonds atomiques de coupons", "✅ Inclus", "✅ Inclus (cellules locataires isolées)"],
-              ["14 SDK officiels polyglottes (TS, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ Licence MIT (même surcharge `baseUrl`)", "✅ Licence MIT"],
+              ["13 SDK officiels + script de suivi (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ Licence MIT (même surcharge `baseUrl`)", "✅ Licence MIT"],
               ["MCP distant v2.2 (`/v1/mcp`), OpenAPI 3.1 et `llms.txt`", "✅ Inclus sur votre propre domaine", "✅ Inclus + OAuth 2.1 DCR hébergé"],
               ["Coffre-fort fiscal AES-256-GCM W-9 / W-8BEN / DAC7 et exports 1099-NEC", "✅ Inclus", "✅ Inclus + réutilisation inter-marques"],
               ["Paiements partenaires", "API directes BYOK (Stripe/Wise/PayPal/USDC) + CSV de paiement groupé", "BYOK direct (0 $ de frais) + Paiements consolidés sur facture unique"],
@@ -92,14 +92,14 @@ export const FR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "Licence serveur ELv2 et exception MIT pour les SDK clients",
+          heading: "Licence serveur ELv2 et licence MIT pour les SDK",
           paragraphs: [
-            "Le moteur serveur d’OpenFiliate (`packages/*` et `apps/self-host`) est distribué sous **Elastic License 2.0 (ELv2)** :",
+            "Le moteur serveur d’OpenFiliate (`packages/*`, `apps/self-host` et tout le reste hors de `sdks/`) est distribué sous la **Elastic License 2.0 (ELv2)** standard, sans modification :",
           ],
           bullets: [
-            "**Autorisé (utilisation 100 % gratuite et sans redevance)** : Déployer, modifier et exécuter OpenFiliate en interne afin d’alimenter les programmes d’affiliation, de créateurs et de parrainage pour **les produits, applications et boutiques de votre propre entreprise**.",
-            "**Non autorisé** : Proposer OpenFiliate (ou un fork dérivé) à des tiers sous forme de SaaS hébergé, de plateforme d’affiliation multi-locataire gérée ou de réseau commercial d’affiliation.",
-            "**Exception MIT pour les 14 SDK (`sdks/*`)** : Tous les SDK d’intégration client et serveur situés sous `sdks/` (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin et Flutter) sont sous **licence MIT**, vous permettant de les embarquer et de les distribuer dans des applications commerciales propriétaires sans aucune restriction.",
+            "**Autorisé (sans redevance)** : Utiliser, copier, modifier, distribuer et auto-héberger librement OpenFiliate.",
+            "**Non autorisé** : Fournir OpenFiliate à des tiers sous forme de service hébergé ou géré leur donnant accès à une part substantielle de ses fonctionnalités ; contourner sa fonctionnalité de clé de licence ; supprimer ses mentions de licence ou de droits d’auteur.",
+            "**Licence MIT pour `sdks/*`** : Tout ce qui se trouve sous `sdks/`, soit les 13 SDK et le script de suivi (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin et Flutter), est sous **licence MIT** (`sdks/LICENSE`) : vous pouvez donc les intégrer et les distribuer dans n’importe quelle application, y compris des applications commerciales propriétaires.",
           ],
         },
       },

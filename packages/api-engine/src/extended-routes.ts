@@ -12,6 +12,7 @@ import {
 } from "@openfiliate/auth";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
 import { insertDefaultReferralLink } from "./short-slugs.js";
+import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 import {
   parseLandingPage,
   partnerSenderName,
@@ -2604,8 +2605,17 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       branding?: Record<string, unknown>;
       termsMarkdown?: string;
       protectedSlugTerms?: string[] | null;
+      /** Accepted only unchanged: the slug is fixed at creation so old links that carry it keep working. */
+      slug?: string;
     };
     const progErrors = validateProgramSettings(body, { partial: true });
+    if (body.slug !== undefined && String(body.slug).trim() !== existing.slug) {
+      progErrors.push({
+        field: "slug",
+        message:
+          "A program's slug can't be changed after it is created, so links that already use it keep working. Change the program name instead; links and the API use the program ID.",
+      });
+    }
     // The custom domain ends up in partner emails and links: a bare public hostname only.
     if (body.customDomain !== undefined && body.customDomain !== null && String(body.customDomain).trim() !== "") {
       const host = normalizeCustomHostname(body.customDomain);
@@ -4881,17 +4891,11 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
-    const program =
-      (await db
-        .prepare("SELECT * FROM programs WHERE org_id = ? AND (slug = ? OR id = ?) AND status = 'active' LIMIT 1")
-        .bind(ctx.orgId, slug, slug)
-        .first<ProgramRow>()) ??
-      (hasScopedOrg
-        ? null
-        : await db
-            .prepare("SELECT * FROM programs WHERE (slug = ? OR id = ?) AND status = 'active' LIMIT 1")
-            .bind(slug, slug)
-            .first<ProgramRow>());
+    // The path takes the program ID (canonical) or, for old links, its slug inside this workspace.
+    const ref = await resolvePortalProgramRef(db, slug, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true });
+    const program = ref
+      ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(ref.id, ref.orgId).first<ProgramRow>()
+      : null;
     if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
     return c.json({ program: await formatPublicProgram(db, program) });
   });
@@ -4944,18 +4948,15 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
 
+    // `programId` is canonical; `programSlug` (deprecated) resolves only inside this workspace.
+    const resolvedRef = await resolvePortalProgramRef(db, programRefFromInput(body), {
+      orgId: ctx.orgId,
+      hasScopedOrg,
+      activeOnly: true,
+    });
     const program =
-      (body.programId || body.programSlug
-        ? (await db
-            .prepare("SELECT * FROM programs WHERE org_id = ? AND (id = ? OR slug = ?) AND status = 'active' LIMIT 1")
-            .bind(ctx.orgId, body.programId ?? "__none__", body.programSlug ?? "__none__")
-            .first<ProgramRow>()) ??
-          (hasScopedOrg
-            ? null
-            : await db
-                .prepare("SELECT * FROM programs WHERE (id = ? OR slug = ?) AND status = 'active' LIMIT 1")
-                .bind(body.programId ?? "__none__", body.programSlug ?? "__none__")
-                .first<ProgramRow>())
+      (resolvedRef
+        ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(resolvedRef.id, resolvedRef.orgId).first<ProgramRow>()
         : null) ??
       (await db
         .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
@@ -5366,6 +5367,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return c.json(
       {
         affiliateId: id,
+        // The canonical ID of the program joined (also when the request named it by its old slug).
+        programId: program.id,
         referralHandle: handle,
         status: autoApproveNow ? "active" : "pending",
         parentAffiliateId,
@@ -8390,62 +8393,37 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
+    type PublicProgramLookupRow = {
+      id: string;
+      name: string;
+      slug: string;
+      currency: string;
+      cookie_window_days: number;
+      min_payout_minor: number;
+      auto_approve_affiliates: number;
+      mlm_enabled: number;
+      terms_version: number;
+      terms_markdown: string | null;
+      branding_json: string;
+    };
+    const publicProgramCols =
+      "id, name, slug, currency, cookie_window_days, min_payout_minor, auto_approve_affiliates, mlm_enabled, terms_version, terms_markdown, branding_json";
+    // `programId` / `program` take the program ID (canonical); `slug` and a slug in `program` are
+    // the deprecated form, resolved only inside this workspace.
+    const programRef = programLookup
+      ? await resolvePortalProgramRef(db, programLookup, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true })
+      : null;
     const prog = programLookup
-      ? hasScopedOrg
+      ? programRef
         ? await db
-            .prepare(
-              "SELECT id, name, slug, currency, cookie_window_days, min_payout_minor, auto_approve_affiliates, mlm_enabled, terms_version, terms_markdown, branding_json FROM programs WHERE org_id = ? AND (id = ? OR slug = ?) AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(ctx.orgId, programLookup, programLookup)
-            .first<{
-              id: string;
-              name: string;
-              slug: string;
-              currency: string;
-              cookie_window_days: number;
-              min_payout_minor: number;
-              auto_approve_affiliates: number;
-              mlm_enabled: number;
-              terms_version: number;
-              terms_markdown: string | null;
-              branding_json: string;
-            }>()
-        : await db
-            .prepare(
-              "SELECT id, name, slug, currency, cookie_window_days, min_payout_minor, auto_approve_affiliates, mlm_enabled, terms_version, terms_markdown, branding_json FROM programs WHERE (id = ? OR slug = ?) AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(programLookup, programLookup)
-            .first<{
-              id: string;
-              name: string;
-              slug: string;
-              currency: string;
-              cookie_window_days: number;
-              min_payout_minor: number;
-              auto_approve_affiliates: number;
-              mlm_enabled: number;
-              terms_version: number;
-              terms_markdown: string | null;
-              branding_json: string;
-            }>()
+            .prepare(`SELECT ${publicProgramCols} FROM programs WHERE id = ? AND org_id = ?`)
+            .bind(programRef.id, programRef.orgId)
+            .first<PublicProgramLookupRow>()
+        : null
       : await db
-          .prepare(
-            "SELECT id, name, slug, currency, cookie_window_days, min_payout_minor, auto_approve_affiliates, mlm_enabled, terms_version, terms_markdown, branding_json FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1",
-          )
+          .prepare(`SELECT ${publicProgramCols} FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`)
           .bind(ctx.orgId)
-          .first<{
-            id: string;
-            name: string;
-            slug: string;
-            currency: string;
-            cookie_window_days: number;
-            min_payout_minor: number;
-            auto_approve_affiliates: number;
-            mlm_enabled: number;
-            terms_version: number;
-            terms_markdown: string | null;
-            branding_json: string;
-          }>();
+          .first<PublicProgramLookupRow>();
     if (!prog) return c.json({ data: null });
     const rule = await db
       .prepare(
@@ -8593,11 +8571,14 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
+    // `programId` is canonical; `programSlug` (deprecated) resolves only inside this workspace.
+    const resetProgramId =
+      (await resolveProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId }))?.id ?? (body.programId?.trim() || null);
     let aff = await db
       .prepare(
         "SELECT id, org_id, display_name, email, password_hash FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
       )
-      .bind(ctx.orgId, cleanEmail, body.programId ?? null, body.programId ?? null)
+      .bind(ctx.orgId, cleanEmail, resetProgramId, resetProgramId)
       .first<{ id: string; org_id: string; display_name: string; email: string; password_hash: string | null }>();
     if (!aff && !hasScopedOrg) {
       aff = await db

@@ -80,7 +80,7 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["ファーストパーティ Web 計測（`of.js` < 4 KB）& Safari ITP ミドルウェア", "✅ 標準搭載（クリック数無制限）", "✅ 標準搭載（クリック従量課金 $0）"],
               ["Web・モバイル共通クリエイタープロモコード（`StoreKit 2`、`Play Billing`、`RevenueCat`）", "✅ 標準搭載（15%/30% ストア手数料控除後の純売上計算）", "✅ 標準搭載"],
               ["直列化複式簿記台帳（`ProgramLedgerDO`）& アトミックなクーポン上限管理", "✅ 標準搭載", "✅ 標準搭載（テナント分離セル）"],
-              ["公式 14 言語 SDK（TS、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT ライセンス（共通の `baseUrl` 指定に対応）", "✅ MIT ライセンス"],
+              ["公式 SDK 13 種＋トラッキングスクリプト（TS、React Native、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT ライセンス（共通の `baseUrl` 指定に対応）", "✅ MIT ライセンス"],
               ["リモート MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 & `llms.txt`", "✅ 自社ドメイン上で標準提供", "✅ 標準提供 + ホスト型 OAuth 2.1 動的クライアント登録（DCR）"],
               ["W-9 / W-8BEN / DAC7 対応 AES-256-GCM 税務ボールト & 1099-NEC 出力", "✅ 標準搭載", "✅ 標準搭載 + ブランド横断での税務情報再利用"],
               ["パートナー報酬支払い", "BYOK 直接 API 送金（Stripe/Wise/PayPal/USDC）+ 一括送金 CSV", "BYOK 直接送金（手数料 $0）+ 単一請求書による一括代行送金"],
@@ -92,14 +92,14 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "ELv2 サーバーライセンスと MIT クライアント SDK 例外規定",
+          heading: "ELv2 サーバーライセンスと MIT SDK ライセンス",
           paragraphs: [
-            "OpenFiliate のサーバーエンジン（`packages/*` および `apps/self-host`）は **Elastic License 2.0 (ELv2)** の下で提供されています：",
+            "OpenFiliate のサーバーエンジン（`packages/*`、`apps/self-host`、その他 `sdks/` 以外のすべて）は、改変のない標準の **Elastic License 2.0 (ELv2)** の下で提供されています：",
           ],
           bullets: [
-            "**許可される利用（100% 無料・ロイヤリティフリー）**：**自社グループのプロダクト、アプリ、EC ストア**向けのアフィリエイト、クリエイター提携、紹介プログラムを運用する目的で、OpenFiliate を社内にデプロイ・改変・実行すること。",
-            "**禁止される利用**：OpenFiliate（またはその派生フォーク）を、ホスト型 SaaS、マネージド型マルチテナント・アフィリエイト基盤、または商用アフィリエイトネットワークとして第三者に提供すること。",
-            "**全 14 種 SDK に対する MIT ライセンス例外（`sdks/*`）**：`sdks/` 配下のすべてのクライアント・サーバー連携 SDK（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile`、および Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin、Flutter）は **MIT ライセンス**で提供されており、プロプライエタリな商用アプリケーションにも制限なく同梱・配布できます。",
+            "**許可される利用（ロイヤリティフリー）**：OpenFiliate を自由に利用・複製・改変・配布・セルフホストすること。",
+            "**禁止される利用**：OpenFiliate の機能の相当部分を利用できるホスト型またはマネージド型サービスとして第三者に提供すること、ライセンスキー機能を回避すること、ライセンスや著作権の表示を削除すること。",
+            "**`sdks/*` の MIT ライセンス**：`sdks/` 配下のすべて、つまり 13 種の SDK とトラッキングスクリプト（`@openfiliate/tracking-script`、`@openfiliate/sdk-web`、`@openfiliate/sdk-server`、`@openfiliate/sdk-mobile`、および Python、Go、PHP、Ruby、Java、.NET、Rust、Swift、Kotlin、Flutter）は **MIT ライセンス**（`sdks/LICENSE`）で提供されており、プロプライエタリな商用アプリを含むあらゆるアプリに同梱・配布できます。",
           ],
         },
       },

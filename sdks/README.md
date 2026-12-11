@@ -1,6 +1,10 @@
-# OpenFiliate Official Multi-Language SDKs
+# OpenFiliate SDKs
 
-OpenFiliate ships official, zero-bloat client, mobile, and server SDKs across **12 ecosystems** so every engineering stack can integrate referral links, linkless creator promo codes, and verified double-entry conversions in minutes.
+Official client, mobile and server SDKs (13 packages) plus the browser tracking script, for recording referral clicks, promo-code redemptions and sales from your own code. They work with OpenFiliate Cloud and with self-hosted instances: set the base URL or endpoint to your instance ([docs/06-webhooks-sdks.md](../docs/06-webhooks-sdks.md)).
+
+> **Not published to package registries yet.** The package names below are the intended coordinates; none of them is on npm, PyPI, RubyGems, crates.io, pub.dev, NuGet, Packagist or Maven Central yet, and the Go module path's repository does not exist yet. Until then, use the tracking script served by your instance, call the REST API directly, or vendor the SDK source from this directory.
+
+**License:** everything in this directory, every SDK and the tracking script, is under the [MIT License](./LICENSE). Each package directory includes a copy of it and declares MIT in its manifest where the registry has a license field. The server code outside `sdks/` is under the Elastic License 2.0 ([../LICENSE](../LICENSE)).
 
 | Directory | Package / Coordinate | Target Stack | Key Capabilities |
 | --- | --- | --- | --- |

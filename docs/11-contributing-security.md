@@ -1,5 +1,5 @@
 ---
-title: "Contributing Guide, Ledger Invariants & Security Disclosure (`SECURITY.md`)"
+title: "Contributing: Invariants and Security Disclosure"
 edition: "open-source-self-hosted"
 category: "Development, Security & Migration"
 lang: "en"
@@ -8,18 +8,23 @@ markdown_url: "https://docs.openfiliate.com/oss/contributing-security.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Contributing Guide, Ledger Invariants & Security Disclosure (`SECURITY.md`)
+# Contributing: Invariants and Security Disclosure
 
-> Engineering standards for pull requests, non-negotiable financial and cryptographic invariants, and responsible vulnerability disclosure.
+> **What this covers:** the rules every change must keep, and how to report a vulnerability. Setup and the PR checklist are in [CONTRIBUTING.md](../CONTRIBUTING.md); agents should also read [AGENTS.md](../AGENTS.md).
 
-> **WARNING — Responsible Security Disclosure:** Never open public GitHub Issues for authentication, SSRF, webhook-forgery, or ledger-accounting vulnerabilities. Report security findings privately to security@openfiliate.com (acknowledged within 24 hours).
+> **Report vulnerabilities privately.** Never open a public issue for authentication, SSRF, webhook forgery or ledger problems. Email [security@openfiliate.com](mailto:security@openfiliate.com). Details and response times: [SECURITY.md](../SECURITY.md).
 
-## Non-Negotiable Financial & Security Invariants for Contributors
+## Invariants
 
-Every pull request touching `@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations`, or `@openfiliate/api-engine` must preserve five invariants verified in CI:
+Changes to `@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations` or `@openfiliate/api-engine` must keep all of these. The test suite checks them and CI runs it on every push and pull request.
 
-- **Integer Minor Units Only**: Never use IEEE-754 floating-point math for currency; use `roundHalfToEven` Banker's rounding and `fxRateMicros` integer scaling.
-- **Balanced Double-Entry Postings**: Every `ProgramLedgerDO` transaction must satisfy `SUM(debits) === SUM(credits)` and never drive `pending`, `payable`, or `locked` sub-balances below zero.
-- **Raw-Byte Constant-Time Webhook Verification**: Always verify HMAC/RSA/ECDSA signatures over exact `request.arrayBuffer()` bytes using constant-time digest comparison before parsing JSON.
-- **RFC 6890 SSRF Protection**: Outbound webhook deliveries must validate URLs through `isSafePublicHttpUrl` (blocking loopback, RFC 1918, link-local `169.254.169.254`, IPv4-mapped IPv6, NAT64 `64:ff9b::/96`, and Teredo).
-- **10-Locale Key Parity**: Any UI string added to `en.json` must be added across all 10 locale catalogs (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).
+1. **Money is integer minor units.** Never use floating-point math for amounts (`4900` means $49.00). Use the helpers in `packages/core/src/money.ts`: `divRoundHalfEven` (banker's rounding), `mulBps` for rates in basis points, and FX rates as integer micros (`resolveFxRateMicros`, `convertCurrencyMinor`).
+2. **Ledger postings balance.** Every `ProgramLedgerDO` posting satisfies `SUM(debits) === SUM(credits)` and never takes `pending`, `payable` or `locked` below zero.
+3. **Webhooks are verified on raw bytes.** Check HMAC / RSA / ECDSA signatures over the exact request body with a constant-time comparison before parsing JSON.
+4. **Outbound URLs pass the SSRF guard.** Validate every outbound webhook or callback URL with `isSafePublicHttpUrl` (`packages/core/src/crypto.ts`). It blocks loopback, private (RFC 1918), link-local (including `169.254.169.254`), IPv4-mapped IPv6, NAT64 (`64:ff9b::/96`), Teredo and documentation ranges.
+5. **All 10 locales stay in sync.** A UI string added to `en.json` is added to all 10 locale files (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).
+
+## Next
+
+- [Local development and testing](./10-local-dev-testing.md)
+- [Architecture](./03-architecture.md#what-is-open-source-and-what-is-hosted-only): where hosting-specific code goes.

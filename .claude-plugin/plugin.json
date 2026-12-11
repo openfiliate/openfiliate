@@ -9,7 +9,7 @@
   },
   "homepage": "https://docs.openfiliate.com/developer-quickstart",
   "repository": "https://github.com/openfiliate/openfiliate",
-  "license": "ELv2",
+  "license": "Elastic-2.0",
   "keywords": [
     "affiliate",
     "referral",

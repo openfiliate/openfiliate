@@ -1,5 +1,5 @@
 ---
-title: "Self-Hosted Remote MCP Server (`/v1/mcp`), OpenAPI 3.1 & Air-Gapped AI Docs"
+title: "MCP Server, OpenAPI and AI Tools"
 edition: "open-source-self-hosted"
 category: "Day-2 Ops, Payouts & AI"
 lang: "en"
@@ -8,55 +8,83 @@ markdown_url: "https://docs.openfiliate.com/oss/mcp-ai.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Self-Hosted Remote MCP Server (`/v1/mcp`), OpenAPI 3.1 & Air-Gapped AI Docs
+# MCP Server, OpenAPI and AI Tools
 
-> Every self-hosted OpenFiliate Worker ships with the full MCP v2.2 server (`2025-11-25`), OpenAPI 3.1 spec, and localized `llms.txt` / `.md` endpoints on your own origin.
+> **What you'll do:** connect AI assistants and the `openfiliate` CLI to your instance, and find the machine-readable specs it serves.
+> **You need:** a deployed instance and a scoped secret API key (start with a **test** key).
 
-## Connecting Claude Code, Cursor & Antigravity to Your Self-Hosted Worker
+## What your instance serves
 
-Unlike SaaS tools that lock AI/MCP gateways behind enterprise cloud plans, `@openfiliate/api-engine` embeds the complete 24-tool Streamable HTTP MCP v2.2 server (`POST /v1/mcp` & `/mcp`), `skill://` Skills-over-MCP resources, and SEP-1865 Program Pulse UI directly inside your self-hosted Worker.
-
-Self-hosted instances have no OAuth sign-in, so the assistant sends a secret key in the `Authorization` header. Create a dedicated key under **Settings** → **Developers** with only the scopes it needs (for example `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`), start with a test key, and keep it out of shared config files:
-
-### Claude Code (key from the environment) (`terminal`)
-
-```bash
-# A scoped key (start with a test key), kept in your shell or secret manager, not in a config file
-export OPENFILIATE_MCP_KEY="of_sk_test_your_test_secret_key"
-claude mcp add --transport http openfiliate-selfhost https://affiliates.yourdomain.com/v1/mcp \
-  --header "Authorization: Bearer $OPENFILIATE_MCP_KEY"
-```
-
-### Machine Specs on Your Own Origin (`inspect-specs.sh`)
+| Path | What it is |
+| --- | --- |
+| `/v1/mcp` (also `/mcp`) | Streamable HTTP MCP server: 24 tools (programs, partners, sales, ledger audit, coupons, fraud queue, payouts preview, messages, contests and more), `skill://` resources and an interactive program summary view. Supports MCP protocol versions `2025-11-25`, `2025-06-18` and `2025-03-26`. |
+| `/openapi.json` | OpenAPI 3.1 spec with your instance's address filled in. |
+| `/docs/llms.txt`, `/docs/llms-full.txt` | Product docs index and full text for language models. |
+| `/docs/oss/llms.txt`, `/docs/oss/llms-full.txt` | The self-hosting docs (this guide set) in the same format. |
+| `/.well-known/agent-skills/index.json` | The agent skills, for coding agents to install. |
 
 ```bash
-# OpenAPI 3.1 JSON tailored to your self-hosted origin
-curl -s https://affiliates.yourdomain.com/openapi.json | jq .info
-
-# LLM documentation index & raw Markdown guides served directly from your Worker
-curl -s https://affiliates.yourdomain.com/docs/llms.txt
-curl -s https://affiliates.yourdomain.com/docs/llms-full.txt
+curl -s https://affiliates.example.com/openapi.json | jq .info
+curl -s https://affiliates.example.com/docs/oss/llms.txt
 ```
 
-## Developer quickstart on your instance: CLI, agent skills and AGENTS.md
+## Authentication
 
-The `openfiliate` CLI works with your instance as well as with OpenFiliate Cloud: add `--url` with your instance's address when you sign in, and every later command uses it. Your instance has no OAuth sign-in, so sign in with a secret key (`--api-key -`); create a **test** key with only the scopes you need. The CLI stores it on your computer, outside the project.
+Self-hosted instances have no OAuth sign-in, so MCP clients and the CLI send a secret key. Create a dedicated key in the console with only the scopes it needs, for example `programs:read`, `affiliates:read`, `conversions:read` and `ledger:read` for read-only use. Write tools (approving partners, minting coupons, bonuses) need write scopes; grant them only when you want the assistant to act.
 
-Your instance also serves the agent skills at `https://affiliates.yourdomain.com/.well-known/agent-skills/index.json`, so coding agents can install them straight from it. In CI, set `OPENFILIATE_API_URL` and `OPENFILIATE_API_KEY` from your secret store instead of signing in.
+## Connect an AI assistant
 
-1. Sign in: `npx @openfiliate/cli@latest login --url https://affiliates.yourdomain.com --api-key -` and paste the test key when asked (it is read from standard input, not typed into your shell history).
-2. Set up the project: `npx @openfiliate/cli@latest init` writes test keys to your env file and an OpenFiliate block to `AGENTS.md`.
-3. Check it: `npx @openfiliate/cli@latest doctor`, then record a test sale and send a signed test event with `npx @openfiliate/cli@latest webhooks trigger`.
-4. Connect assistants and agents: `npx @openfiliate/cli@latest mcp install` adds `https://affiliates.yourdomain.com/v1/mcp` through a local bridge (`openfiliate mcp stdio`) that uses your stored sign-in, so no key is written into a config file; `npx @openfiliate/cli@latest skills install` adds the agent skills.
-5. Go live only when the test sale works: move live keys into your production secret store, never into the repository.
-
-### CLI against your instance (`terminal`)
+**Recommended: the CLI bridge.** After signing in with the CLI (next section), run:
 
 ```bash
-npx @openfiliate/cli@latest login --url https://affiliates.yourdomain.com --api-key -   # reads the test key from stdin
-npx @openfiliate/cli@latest init
-npx @openfiliate/cli@latest doctor
-npx @openfiliate/cli@latest webhooks trigger
-npx @openfiliate/cli@latest mcp install
-npx @openfiliate/cli@latest skills install   # or: npx skills add https://affiliates.yourdomain.com
+npx @openfiliate/cli@latest mcp install              # asks which client
+npx @openfiliate/cli@latest mcp install --client claude-code
 ```
+
+Clients: `claude-code`, `claude-desktop`, `cursor`, `vscode`, `windsurf`, `codex`. For an API-key sign-in it configures a local bridge (`openfiliate mcp stdio`) that uses your stored credentials, so no key is written into the client's config file.
+
+**Direct HTTP (Claude Code).** This stores the key in Claude Code's MCP config:
+
+```bash
+claude mcp add --transport http openfiliate-selfhost https://affiliates.example.com/v1/mcp \
+  --header "Authorization: Bearer of_sk_test_your_test_secret_key"
+```
+
+## Use the CLI with your instance
+
+The `openfiliate` CLI (npm package [`@openfiliate/cli`](https://www.npmjs.com/package/@openfiliate/cli)) works with OpenFiliate Cloud by default. Add `--url` when you sign in and every later command uses your instance. In CI, set `OPENFILIATE_API_URL` and `OPENFILIATE_API_KEY` from your secret store instead of signing in.
+
+1. Sign in with a test key. `--api-key -` reads it from standard input, so it stays out of your shell history:
+
+   ```bash
+   npx @openfiliate/cli@latest login --url https://affiliates.example.com --api-key -
+   ```
+
+2. Set up your app. `init` detects your framework, writes test keys to your env file and adds an OpenFiliate block to `AGENTS.md`:
+
+   ```bash
+   npx @openfiliate/cli@latest init
+   ```
+
+3. Check it, then record a test sale end to end:
+
+   ```bash
+   npx @openfiliate/cli@latest doctor
+   npx @openfiliate/cli@latest test conversion
+   ```
+
+4. Connect assistants and install the agent skills (into `.claude/skills` or `.agents/skills`):
+
+   ```bash
+   npx @openfiliate/cli@latest mcp install
+   npx @openfiliate/cli@latest skills install
+   ```
+
+5. Go live only when the test sale works. Keep live keys in your production secret store, never in the repository.
+
+The CLI stores credentials in `~/.config/openfiliate/config.json` (mode `0600`). Full command list: [`cli/openfiliate/README.md`](../cli/openfiliate/README.md).
+
+## Next
+
+- [SDKs and webhooks](./06-webhooks-sdks.md)
+- [Environment and security](./05-env-security.md): API key scopes.

@@ -21,7 +21,8 @@
     "src",
     "skills",
     "templates",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18.17"

@@ -2526,7 +2526,9 @@
     "contractsEmpty": "None. Ask partners to sign an agreement before they're paid.",
     "contractsCount": "{{count}} agreements: {{names}}",
     "contractTitlePlaceholder": "e.g. Partner agreement",
-    "contractBodyPlaceholder": "Paste or write your agreement. Markdown is supported."
+    "contractBodyPlaceholder": "Paste or write your agreement. Markdown is supported.",
+    "sumProgramId": "Program ID",
+    "programIdHint": "Stable ID for links, the API and AI agents. It never changes, even if you rename the program."
   },
   "simplify": {
     "reportsDesc": "Clicks, sales and commissions for the selected program and dates.",

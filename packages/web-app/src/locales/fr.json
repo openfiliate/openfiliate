@@ -2526,7 +2526,9 @@
     "contractsEmpty": "Aucun. Demandez aux partenaires de signer un contrat avant d'être payés.",
     "contractsCount": "{{count}} contrats : {{names}}",
     "contractTitlePlaceholder": "ex. Contrat de partenariat",
-    "contractBodyPlaceholder": "Collez ou rédigez votre contrat. Le Markdown est pris en charge."
+    "contractBodyPlaceholder": "Collez ou rédigez votre contrat. Le Markdown est pris en charge.",
+    "sumProgramId": "ID du programme",
+    "programIdHint": "Identifiant stable pour les liens, l'API et les agents IA. Il ne change jamais, même si vous renommez le programme."
   },
   "simplify": {
     "reportsDesc": "Clics, ventes et commissions pour le programme et les dates sélectionnés.",

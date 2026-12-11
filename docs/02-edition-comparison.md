@@ -1,5 +1,5 @@
 ---
-title: "Open-Source vs. Cloud Feature Matrix & Licensing (ELv2 + MIT)"
+title: "Self-Hosted vs Cloud: Features and Licensing"
 edition: "open-source-self-hosted"
 category: "Open-Source & Architecture"
 lang: "en"
@@ -8,34 +8,38 @@ markdown_url: "https://docs.openfiliate.com/oss/edition-comparison.md"
 license: "ELv2 (Server) / MIT (SDKs)"
 ---
 
-# Open-Source vs. Cloud Feature Matrix & Licensing (ELv2 + MIT)
+# Self-Hosted vs Cloud: Features and Licensing
 
-> Radical transparency on what ships in OpenFiliate Self-Hosted versus OpenFiliate Cloud, plus how ELv2 server licensing and MIT SDK licensing work.
+> **What this covers:** what the self-hosted edition includes compared with OpenFiliate Cloud, and what the licenses allow.
 
-> **INFO — When to Self-Host vs. Use OpenFiliate Cloud:** Choose Self-Hosted when strict data-residency mandates require every D1 row and Durable Object ledger to live inside your own Cloudflare account. Choose OpenFiliate Cloud when you want 1-Click OAuth apps, Consolidated single-invoice payouts, Cloudflare for SaaS custom domains, and zero Day-2 maintenance.
+**Choose self-hosted** when every database row and ledger entry must live in your own Cloudflare account. **Choose [OpenFiliate Cloud](https://openfiliate.com)** when you want one-click OAuth apps, single-invoice payouts, managed custom domains and no maintenance.
 
-## Side-by-Side Capability Matrix
+## Feature comparison
 
-OpenFiliate never cripples core attribution, fraud protection, or double-entry accounting in the self-hosted edition. Differences reflect single-tenant self-operation versus multi-tenant managed network infrastructure:
+Attribution, fraud protection and the double-entry ledger are the same in both editions. The differences come from running one workspace yourself versus a managed multi-tenant service.
 
-| Capability | Open-Source Self-Hosted (`openfiliate`) | OpenFiliate Cloud (`openfiliate.com`) |
+| Capability | Self-hosted (this repo) | OpenFiliate Cloud |
 | --- | --- | --- |
-| First-Party Web Tracking (`of.js` < 4 KB) & Safari ITP Middleware | ✅ Included (unlimited clicks) | ✅ Included ($0 click overages) |
-| Web & Mobile Creator Promo Codes (`StoreKit 2`, `Play Billing`, `RevenueCat`) | ✅ Included (15%/30% net store-fee math) | ✅ Included |
-| Serialized Double-Entry Ledger (`ProgramLedgerDO`) & Atomic Coupon Caps | ✅ Included | ✅ Included (isolated tenant cells) |
-| 14 Official Polyglot SDKs (TS, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter) | ✅ MIT-licensed (identical `baseUrl` override) | ✅ MIT-licensed |
-| Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 & `llms.txt` | ✅ Included on your own domain | ✅ Included + Hosted OAuth 2.1 DCR |
-| W-9 / W-8BEN / DAC7 AES-256-GCM Tax Vault & 1099-NEC Exports | ✅ Included | ✅ Growth plan and above + Cross-Brand Reuse |
-| Partner Payouts | BYOK Direct APIs (Stripe/Wise/PayPal/USDC) + Mass-Pay CSVs | BYOK Direct ($0 fee on every plan) + Consolidated Single-Invoice Payouts on Growth, Scale and Enterprise (2.5% / 2% / 1.5% per payout, min $2.50, max $50) |
-| Billing & RevOps Integrations | Signed Webhooks (`whsec_...`) & API Keys | 16 Official 1-Click OAuth Apps (Stripe App, Shopify, Slack, Discord, Raycast…) |
-| Custom Domains & White-Label SSL | Configure on your own Cloudflare Zone / Worker Routes | Automated Cloudflare for SaaS CNAME (3 domains on Growth, unlimited on Scale and Enterprise) + Custom SPF/DKIM Sender Domains (Scale and Enterprise) |
-| Creator Passport & Public Partner Marketplace | Single-brand `/portal` per deployment | Cross-brand Creator Passport (`/passport`) & Verified EPC Marketplace (listing on Growth and above) |
-| Backups, Upgrades & SLA | Self-managed via Wrangler D1 Time-Travel | Managed zero-downtime upgrades; 99.9% uptime target (99.95% on Scale, 99.99% in Enterprise contracts) |
+| First-party web tracking (`of.js`) and Safari ITP cookie middleware | Included, unlimited clicks | Included, no click fees |
+| Web and mobile promo codes (StoreKit 2, Play Billing, RevenueCat) | Included | Included |
+| Double-entry ledger (`ProgramLedgerDO`) and atomic coupon limits | Included | Included |
+| Client SDKs (`sdks/`) | Same SDKs; set `baseUrl` to your instance | Same SDKs |
+| MCP server (`/v1/mcp`), OpenAPI 3.1, `llms.txt` | Included on your own domain; API-key auth | Included, plus OAuth sign-in |
+| Tax forms (W-9, W-8BEN, DAC7) and 1099-NEC export | Included | Included on Growth and above |
+| Partner payouts | Your own Stripe Connect / Wise / PayPal / USDC keys, or CSV export | Same at no fee, plus optional single-invoice payouts on paid plans |
+| Billing and app integrations | Signed webhooks and API keys | Also one-click OAuth apps (Stripe App, Shopify, Slack, Discord, Raycast, ...) |
+| Custom domains | Configure routes on your own Cloudflare zone | Managed CNAME setup and custom email sender domains (plan-dependent) |
+| Partner marketplace | One partner portal (`/portal`) per deployment | Cross-brand creator profile and public marketplace |
+| Backups, upgrades, uptime | You run them (D1 Time Travel, redeploys) | Managed, with an uptime target |
 
-## ELv2 Server License & MIT Client SDK Exception
+Cloud plan limits and fees are listed at <https://openfiliate.com/pricing>.
 
-The OpenFiliate server engine (`packages/*` and `apps/self-host`) is licensed under the **Elastic License 2.0 (ELv2)**:
+## Licensing
 
-- **Permitted (100% Free Royalty-Free Use)**: Deploying, modifying, and running OpenFiliate internally to power affiliate, creator, and referral programs for **your own company's products, apps, and storefronts**.
-- **Not Permitted**: Offering OpenFiliate (or a derivative fork) to third parties as a hosted SaaS, managed multi-tenant affiliate platform, or commercial affiliate network.
-- **MIT Exception for All 14 SDKs (`sdks/*`)**: Every client and server integration SDK under `sdks/` (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, and Flutter) is **MIT-licensed** so you can bundle and ship them inside proprietary commercial apps without restriction.
+The authoritative texts are [LICENSE](../LICENSE) and [sdks/LICENSE](../sdks/LICENSE). In summary:
+
+**Server code** (`packages/*`, `apps/self-host` and everything else outside `sdks/`) is under the standard, unmodified Elastic License 2.0 (ELv2). You may use, copy, modify, distribute and self-host it freely; you may not provide it to others as a hosted or managed service that gives them access to a substantial set of its features, circumvent its license-key functionality, or remove its licensing or copyright notices.
+
+**SDKs** (everything in `sdks/`): the MIT License. That covers the 13 SDKs and the tracking script; each package directory includes a copy of the license, so you can bundle them in any web, mobile or backend app.
+
+**Trademarks:** neither license grants rights to the OpenFiliate name or logos.

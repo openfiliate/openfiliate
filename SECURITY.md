@@ -1,14 +1,16 @@
-# Security Policy (`SECURITY.md`)
+# Security Policy
 
 OpenFiliate processes partner attribution, cryptographic webhook verification, tax identity vaults, and double-entry financial ledgers. We take security disclosures seriously and appreciate responsible reporting from researchers and self-hosted operators.
 
 ## Supported Versions
 
-| Edition / Package | Version | Security Updates |
-| --- | --- | --- |
-| `@openfiliate/*` Self-Hosted Engine (`openfiliate`) | `Latest minor` (`main`) | Supported |
-| Official Client & Server SDKs (`sdks/*`) | `Latest minor` | Supported |
-| Older unmaintained tags | `< latest minor` | Upgrade to latest release |
+| Component | Supported version |
+| --- | --- |
+| Self-hosted engine (`packages/*`, `apps/self-host`) | The `main` branch (and the latest release, once releases are tagged) |
+| Client and server SDKs (`sdks/*`) | The latest version in `main` |
+| `@openfiliate/cli` | The latest version on npm |
+
+Fixes land on `main`. Upgrade by following [docs/09-backups-upgrades.md](./docs/09-backups-upgrades.md).
 
 ## Reporting a Vulnerability (Private Disclosure Only)
 
@@ -27,7 +29,7 @@ Email **[security@openfiliate.com](mailto:security@openfiliate.com)** with:
 ## Mandatory Self-Hosted Security Hardening
 
 If you operate OpenFiliate Self-Hosted in production, verify all controls in [docs/05-env-security.md](./docs/05-env-security.md):
-- Set a unique 256-bit+ `SIGNING_SECRET` via `wrangler secret put SIGNING_SECRET` (never leave `.dev.vars.example` placeholders in production).
+- Set a unique 256-bit+ `SIGNING_SECRET` (`cf deploy --secrets-file` or `wrangler secret put SIGNING_SECRET`); never leave `.dev.vars.example` placeholders in production, and never set `OF_LOCAL_DEV` on a public deployment.
 - Serve exclusively over HTTPS behind Cloudflare TLS 1.2+ with WAF rate limiting on `/api/auth/*`, `/portal/api/auth/*`, and `/v1/sdk/coupons/redeem`.
 - Issue least-privilege `of_sk_live_...` RBAC keys (`conversions:write`, `ledger:read`, etc.) rather than wildcard tokens.
 - Configure `whsec_...` secrets and `oidc:<service-account>` verification on all inbound billing and mobile store webhook endpoints.

@@ -63,10 +63,13 @@ export function buildTrackingSnippet(publishableKey: string | null | undefined):
   return `<script async src="${origin}/of.js" data-key="${publishableKey}" data-welcome-banner="true"></script>`;
 }
 
-/** Partner signup page for a program. */
-export function buildSignupLink(programSlug: string): string {
+/**
+ * Partner signup page for a program. Links carry the program ID (`prg_…`), which never changes;
+ * slugs in older links still resolve inside the workspace.
+ */
+export function buildSignupLink(programId: string): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  return `${origin}/portal/join?program=${encodeURIComponent(programSlug)}`;
+  return `${origin}/portal/join?program=${encodeURIComponent(programId)}`;
 }
 
 /**

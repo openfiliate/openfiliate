@@ -20,6 +20,14 @@ const SESSION_403 =
 const MONEY_403 =
   "`account_suspended` / `impersonated_session_forbidden` / `team_member_forbidden` / `sso_session_forbidden` (session minted by the brand's app) / `oauth_app_forbidden` (connected OAuth app)";
 
+/**
+ * Programs are named by their ID (`prg_…`): opaque, never changes, unique across workspaces. The
+ * slug is a deprecated alias kept for old links, resolved only inside the request's workspace.
+ */
+const PROGRAM_ID = (what = "The program, by its ID (`prg_…`), the canonical identifier.") => str(what, { examples: ["prg_01JQ3Z8K7M2N4P6R8T0V2X4Y6A"] });
+const PROGRAM_SLUG_DEPRECATED = (what = "Deprecated: send `programId`. The program's slug, resolved only inside this workspace (never across workspaces).") =>
+  str(what, { deprecated: true });
+
 const PAYOUT_METHODS = ["stripe_connect", "wise", "paypal", "crypto_usdc", "ach", "wire", "stripe_customer_credit", "manual"];
 
 /** Schemas the portal operations refer to (merged into components.schemas). */
@@ -28,6 +36,7 @@ export const PORTAL_COMPONENT_SCHEMAS: Record<string, Schema> = {
     {
       token: str("Partner session token (7 days). Send it as `Authorization: Bearer <token>`; the same value is also set as the HttpOnly `of_portal_sess` cookie."),
       affiliate: obj({ id: str(), displayName: str(), referralHandle: str(), status: str(undefined, { enum: ["pending", "active", "paused"] }) }, ["id", "displayName", "referralHandle", "status"]),
+      programId: PROGRAM_ID("ID of the program this membership belongs to (also when the request named it by slug)."),
       twoFactorRequired: {
         type: "boolean",
         const: true,
@@ -194,14 +203,14 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     description:
       "Requires `Content-Type: application/json` (stops cross-site form sign-in). The session token is returned in the body **and** set as the HttpOnly `of_portal_sess` cookie (SameSite=Lax, Secure on HTTPS, 7 days); API clients use the body token as `Authorization: Bearer`.\n\n" +
       "**Two-factor step-up:** when the partner has two-factor sign-in on, the reply also has `twoFactorRequired: true`. That token is only good for `GET /portal/api/2fa` and `POST /portal/api/2fa/verify`; send it to verify with `{ code }` (or `{ recoveryCode }`) to get the full session token (same expiry, cookie replaced). Any other route answers 401 `two_factor_required` until then.\n\n" +
-      "`programId` / `programSlug` pick the membership when the email belongs to several programs; otherwise the active one (then the newest) is used. Pending applicants can sign in.",
+      "`programId` picks the membership when the email belongs to several programs; otherwise the active one (then the newest) is used. `programSlug` is a deprecated alias (resolved inside this workspace only). Pending applicants can sign in.",
     auth: "none",
     body: obj(
       {
         email: str(undefined, { format: "email" }),
         password: str(),
-        programId: str("Sign in to this program's membership."),
-        programSlug: str("Same, by slug."),
+        programId: PROGRAM_ID("Sign in to this program's membership, by program ID (`prg_…`)."),
+        programSlug: PROGRAM_SLUG_DEPRECATED(),
       },
       ["email", "password"],
     ),
@@ -235,8 +244,8 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "none",
     body: obj({
       mode: str("`join` applies when there is no membership yet; default signs in only.", { enum: ["login", "join"] }),
-      programId: str(),
-      programSlug: str(),
+      programId: PROGRAM_ID(),
+      programSlug: PROGRAM_SLUG_DEPRECATED(),
       displayName: str(),
       preferredHandle: str("Wanted referral handle (letters, digits, - and _; at most 18)."),
       preferredCouponCode: str(),
@@ -271,7 +280,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     summary: "Email a password reset link (valid 30 minutes, single use); always answers the same way",
     description: "The reply never reveals whether the email has an account. The emailed link opens `/portal?reset=<token>`; send that token to POST /portal/api/reset-password.",
     auth: "none",
-    body: obj({ email: str(undefined, { format: "email" }), programId: str(), programSlug: str() }, ["email"]),
+    body: obj({ email: str(undefined, { format: "email" }), programId: PROGRAM_ID(), programSlug: PROGRAM_SLUG_DEPRECATED() }, ["email"]),
     responses: {
       "200": {
         description: "Neutral confirmation",
@@ -422,7 +431,8 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     path: "/portal/api/public/{slug}",
     tag: TAG,
     operationId: "getPortalProgramBySlug",
-    summary: "An active program's public sign-up details, by slug or id",
+    summary: "An active program's public sign-up details, by program ID",
+    description: "The path takes the program ID (`prg_…`). A slug still resolves for old links, inside the request's workspace only.",
     auth: "none",
     responses: { "200": { description: "Program", schema: obj({ program: ref("PortalPublicProgram") }, ["program"]) }, "404": "`program_not_found`" },
   },
@@ -432,12 +442,13 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: TAG,
     operationId: "getPortalPublicProgram",
     summary: "Everything the sign-up page shows: commission terms, signup fields, landing page, languages",
-    description: "Pass `programId`, `program` or `slug` (id or slug); without one, the workspace's newest active program. `data` is null when there is no such active program.",
+    description:
+      "Pass the program ID (`prg_…`) as `programId` or `program`; without one, the workspace's newest active program. A slug (in `program` or the deprecated `slug`) still resolves for old links, inside the request's workspace only. `data.id` is always the canonical program ID. `data` is null when there is no such active program.",
     auth: "none",
     query: [
-      { name: "programId", schema: str(), description: "Program id or slug." },
-      { name: "program", schema: str(), description: "Same as programId." },
-      { name: "slug", schema: str(), description: "Same as programId." },
+      { name: "programId", schema: PROGRAM_ID(), description: "Program ID (`prg_…`)." },
+      { name: "program", schema: str(), description: "Same as programId (the form signup links use: `?program=prg_…`)." },
+      { name: "slug", schema: PROGRAM_SLUG_DEPRECATED(), description: "Deprecated: the program's slug, inside this workspace only." },
     ],
     responses: {
       "200": {
@@ -480,7 +491,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "portalJoin",
     summary: "Apply to a program with email and password (also POST /portal/api/register); signs the applicant in",
     description:
-      "Creates a `pending` membership (or `active` when the program auto-approves and the applicant has no risk signal), the default referral link, and emails an address-verification link. Returns the session token in the body and as the `of_portal_sess` cookie. Without `programId` / `programSlug` the workspace's newest active program is used.\n\n" +
+      "Creates a `pending` membership (or `active` when the program auto-approves and the applicant has no risk signal), the default referral link, and emails an address-verification link. Returns the session token in the body and as the `of_portal_sess` cookie, and the joined `programId`. Name the program with `programId` (`prg_…`); `programSlug` is a deprecated alias resolved inside this workspace only. Without either, the workspace's newest active program is used.\n\n" +
       "A declined applicant can re-apply after the brand's cooldown by sending the password of the first application (201 with `reapplied: true`). If the email is already an active partner in another program of this workspace, `password` must be that partner's password.",
     auth: "none",
     body: obj(
@@ -488,8 +499,8 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
         email: str(undefined, { format: "email" }),
         password: str(undefined, { minLength: 8 }),
         displayName: str(),
-        programId: str(),
-        programSlug: str(),
+        programId: PROGRAM_ID(),
+        programSlug: PROGRAM_SLUG_DEPRECATED(),
         referralHandle: str("Wanted handle (letters, digits, - and _; at most 18). Must not imitate the brand. Defaults to one made from the name."),
         preferredHandle: str("Same as referralHandle."),
         preferredCouponCode: str("Wanted promo code, if the brand issues one on approval."),
@@ -499,13 +510,14 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
       },
       ["email", "password", "displayName"],
     ),
-    bodyExample: { programSlug: "acme", email: "maya@creator.io", password: "correct horse battery staple", displayName: "Maya", referralHandle: "maya" },
+    bodyExample: { programId: "prg_01JQ3Z8K7M2N4P6R8T0V2X4Y6A", email: "maya@creator.io", password: "correct horse battery staple", displayName: "Maya", referralHandle: "maya" },
     responses: {
       "201": {
         description: "Applied (or re-applied) and signed in",
         schema: obj(
           {
             affiliateId: str(),
+            programId: PROGRAM_ID("ID of the program joined."),
             referralHandle: str(),
             status: str(undefined, { enum: ["pending", "active"] }),
             parentAffiliateId: nullable("string"),
@@ -541,7 +553,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
           personalMessage: nullable("string"),
           programId: str(),
           programName: str(),
-          programSlug: str(),
+          programSlug: str("Deprecated: use `programId`."),
           expiresAt: int(),
         }),
       },
@@ -775,7 +787,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     responses: {
       "200": {
         description: "Switched",
-        schema: obj({ token: str(), affiliateId: str(), programId: str(), programName: str(), programSlug: str(), orgId: str() }, ["token", "affiliateId", "programId"]),
+        schema: obj({ token: str(), affiliateId: str(), programId: str(), programName: str(), programSlug: str("Deprecated: use `programId`."), orgId: str() }, ["token", "affiliateId", "programId"]),
       },
       "401": SESSION_401,
       "403":

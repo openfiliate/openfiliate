@@ -697,7 +697,7 @@ export function PartnersTab({
     return <CreateProgramFirst canCreate={rbac.canWritePrograms} />;
   }
 
-  const signupUrl = buildSignupLink(program.slug);
+  const signupUrl = buildSignupLink(program.id);
   const pendingInvites = (invitationsQuery.data?.data ?? []).filter((inv) => inv.status === "pending");
   const copySignupLink = () =>
     void copyText(signupUrl, t("partnerFlows.copiedSignupLink", { url: signupUrl }, "Copied your partner signup link: {{url}}"), notify, t);

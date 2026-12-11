@@ -97,7 +97,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
                 "✅ Enthalten (isolierte Mandantenzellen)",
               ],
               [
-                "14 offizielle polyglotte SDKs (TS, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)",
+                "13 offizielle SDKs + Tracking-Skript (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)",
                 "✅ `MIT`-lizenziert (identischer `baseUrl`-Override)",
                 "✅ `MIT`-lizenziert",
               ],
@@ -140,14 +140,14 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           },
         },
         "licensing-elv2-and-mit": {
-          heading: "`ELv2`-Serverlizenz & `MIT`-Ausnahme für Client-SDKs",
+          heading: "`ELv2`-Serverlizenz & `MIT`-Lizenz für SDKs",
           paragraphs: [
-            "Die OpenFiliate-Server-Engine (`packages/*` und `apps/self-host`) steht unter der **Elastic License 2.0 (`ELv2`)**:",
+            "Die OpenFiliate-Server-Engine (`packages/*`, `apps/self-host` und alles andere außerhalb von `sdks/`) steht unter der unveränderten Standardfassung der **Elastic License 2.0 (`ELv2`)**:",
           ],
           bullets: [
-            "**Erlaubt (100 % kostenlose, lizenzgebührenfreie Nutzung)**: Bereitstellen, Anpassen und internes Betreiben von OpenFiliate für Affiliate-, Creator- und Empfehlungsprogramme **für die eigenen Produkte, Apps und Storefronts deines Unternehmens**.",
-            "**Nicht erlaubt**: Das Anbieten von OpenFiliate (oder eines abgeleiteten Forks) gegenüber Dritten als gehostetes SaaS, verwaltete Multi-Tenant-Affiliate-Plattform oder kommerzielles Affiliate-Netzwerk.",
-            "**`MIT`-Ausnahme für alle 14 SDKs (`sdks/*`)**: Jedes Client- und Server-Integrations-SDK unter `sdks/` (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin und Flutter) ist **`MIT`-lizenziert**, sodass du es uneingeschränkt in proprietäre kommerzielle Apps einbinden und ausliefern kannst.",
+            "**Erlaubt (lizenzgebührenfrei)**: OpenFiliate frei nutzen, kopieren, ändern, weitergeben und selbst hosten.",
+            "**Nicht erlaubt**: OpenFiliate anderen als gehosteten oder verwalteten Dienst bereitzustellen, der ihnen Zugriff auf einen wesentlichen Teil seiner Funktionen gibt; die Lizenzschlüssel-Funktionalität zu umgehen; Lizenz- oder Urheberrechtshinweise zu entfernen.",
+            "**`MIT`-Lizenz für `sdks/*`**: Alles unter `sdks/`, also die 13 SDKs und das Tracking-Skript (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-server`, `@openfiliate/sdk-mobile`, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin und Flutter), ist **`MIT`-lizenziert** (`sdks/LICENSE`), sodass du sie in jede App einbinden und ausliefern kannst, auch in proprietäre kommerzielle Apps.",
           ],
         },
       },

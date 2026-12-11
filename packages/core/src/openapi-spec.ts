@@ -752,7 +752,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                   required: ["name", "primaryLandingUrl"],
                   properties: {
                     name: { type: "string", maxLength: 120 },
-                    slug: { type: "string", description: "Defaults to the name, lowercased with dashes." },
+                    slug: { type: "string", description: "Defaults to the name, lowercased with dashes. Fixed once created (renaming the program keeps it). Links, the API and agents identify the program by its `id` (`prg_…`), not the slug." },
                     primaryLandingUrl: { type: "string", format: "uri", description: "Full http(s):// URL of your site." },
                     currency: { type: "string", minLength: 3, maxLength: 3, default: "USD" },
                     cookieWindowDays: { type: "integer" },
@@ -1530,8 +1530,8 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                   required: ["email"],
                   properties: {
                     email: { type: "string", format: "email" },
-                    programId: { type: "string" },
-                    programSlug: { type: "string" },
+                    programId: { type: "string", description: "Program ID (`prg_…`), the canonical identifier" },
+                    programSlug: { type: "string", deprecated: true, description: "Deprecated: send `programId`. Resolved inside this workspace only" },
                     returnTo: { type: "string", description: "Same-origin path to open after sign-in" },
                   },
                 },

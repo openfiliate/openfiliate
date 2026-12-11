@@ -242,9 +242,9 @@ const MCP_TOOLS = [
           items: {
             type: "object",
             properties: {
-              id: { type: "string", description: "programId to pass to other tools, e.g. 'prg_...'." },
+              id: { type: "string", description: "programId to pass to other tools, e.g. 'prg_...'. The canonical program identifier: use it, never the slug or name." },
               name: { type: "string" },
-              slug: { type: "string" },
+              slug: { type: "string", description: "Display handle only (fixed at creation); tools take programId." },
               status: { type: "string" },
               currency: { type: "string", description: "ISO 4217; amounts are in its minor units." },
             },
@@ -926,7 +926,7 @@ const MCP_TOOLS = [
         primaryLandingUrl: { type: "string", description: "Full https:// URL of the brand's site." },
         templateId: { type: "string", enum: PROGRAM_TEMPLATES.map((t) => t.id), description: "Template to start from (optional)." },
         currency: { type: "string", minLength: 3, maxLength: 3, description: "ISO 4217 code (default USD)." },
-        slug: { type: "string", description: "URL slug (defaults to the name)." },
+        slug: { type: "string", description: "Short handle (defaults to the name; fixed once created). Links and tools identify the program by the returned id, not the slug." },
         defaultRateBps: { type: "integer", minimum: 0, maximum: 10000, description: "Percentage commission in basis points (2000 = 20%)." },
         defaultCalcType: { type: "string", enum: ["percentage", "flat"] },
         defaultFlatAmountMinor: { type: "integer", minimum: 0, description: "Flat commission per sale, minor units." },

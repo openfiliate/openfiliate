@@ -1865,7 +1865,7 @@ export function ProgramsTab({
   };
 
 
-  const signupUrl = selectedProgram ? buildSignupLink(selectedProgram.slug) : "";
+  const signupUrl = selectedProgram ? buildSignupLink(selectedProgram.id) : "";
 
   // ---- Settings form ----
   const [form, setForm] = useState<ProgramForm | null>(selectedProgram ? programToForm(selectedProgram) : null);
@@ -2344,6 +2344,26 @@ export function ProgramsTab({
                 <dt>{t("console.currencyLabel", undefined, "Currency")}</dt>
                 <dd>
                   <span>{selectedProgram.currency}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>{t("programsPage.sumProgramId", undefined, "Program ID")}</dt>
+                <dd>
+                  <code
+                    className="of-mono"
+                    style={{ fontSize: 11.5, userSelect: "all" }}
+                    title={t("programsPage.programIdHint", undefined, "Stable ID for links, the API and AI agents. It never changes, even if you rename the program.")}
+                    data-testid="program-id"
+                  >
+                    {selectedProgram.id}
+                  </code>
+                  <button
+                    type="button"
+                    className="of-hp-linkbtn"
+                    onClick={() => void copyText(selectedProgram.id, t("common.copied", undefined, "Copied to clipboard!"))}
+                  >
+                    {t("common.copy")}
+                  </button>
                 </dd>
               </div>
               <div>
@@ -3498,7 +3518,7 @@ export function ProgramsTab({
             programId={selectedProgram.id}
             canWrite={canWritePrograms}
             notify={notify}
-            previewUrl={selectedProgram.slug ? `/portal?program=${encodeURIComponent(selectedProgram.slug)}` : undefined}
+            previewUrl={`/portal?program=${encodeURIComponent(selectedProgram.id)}`}
           />
           <TrademarkMonitorCard
             t={t}

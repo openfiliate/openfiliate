@@ -278,7 +278,9 @@ export const ERRORS_GUIDE: DocGuideEntry = {
     {
       id: "portal-errors",
       heading: "Partner portal API (`/portal/api/*`)",
-      paragraphs: [],
+      paragraphs: [
+        "Requests that name a program identify it by `programId` (`prg_…`). `programSlug` is deprecated: it is still accepted for old links but only resolved inside the workspace, so send `programId`.",
+      ],
       table: {
         headers: ["Status", "Code", "Meaning", "Fix"],
         anchorColumn: 1,

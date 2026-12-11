@@ -2,7 +2,7 @@
   "name": "@openfiliate/api-engine",
   "version": "1.0.0",
   "type": "module",
-  "license": "ELv2",
+  "license": "Elastic-2.0",
   "exports": {
     ".": {
       "types": "./src/index.ts",

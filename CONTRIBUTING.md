@@ -1,57 +1,66 @@
-# Contributing to OpenFiliate (`CONTRIBUTING.md`)
+# Contributing to OpenFiliate
 
-Thank you for contributing to the OpenFiliate open-core repository! This guide covers local workspace setup, architectural boundaries, non-negotiable financial/security invariants, and pull request verification.
+Thanks for helping. This guide covers setup, where code goes, the rules every change must keep, and what to check before opening a pull request. [AGENTS.md](./AGENTS.md) has the same rules in more detail, including how to add routes, migrations and translations.
 
-## 1. Local Prerequisites & Setup
+Found a security issue? Don't open an issue or PR. Email [security@openfiliate.com](mailto:security@openfiliate.com) ([SECURITY.md](./SECURITY.md)).
 
-- **Node.js**: `>= 22.18` (uses native `node:sqlite` in isolated tests — zero external database containers needed)
-- **Package Manager**: `pnpm >= 10`
+## 1. Set up
+
+You need Node.js 22.18 or newer and pnpm (the version is pinned in `package.json`; `corepack enable` picks it up). Tests use Node's built-in `node:sqlite`, so no database or containers are needed.
 
 ```bash
 git clone https://github.com/openfiliate/openfiliate.git
 cd openfiliate
 pnpm install
-cp .dev.vars.example .dev.vars
 pnpm typecheck
 pnpm test
 ```
 
-To run the local self-hosted Cloudflare Worker + React 19 Console/Portal/Docs UI:
+Run the Worker with the console, partner portal and docs locally (<http://localhost:5173>):
 
 ```bash
 pnpm dev:self-host
 ```
 
-## 2. Monorepo Package Boundaries
+## 2. Where code goes
 
-- `packages/core`: Zero-IO pure TypeScript domain logic (money math, attribution priority matrix, fraud scoring, OKLCH contrast, crypto/SSRF helpers, 10-locale i18n, OpenAPI 3.1, and docs catalogs). **Never import Cloudflare runtime or database bindings here.**
-- `packages/db`: Idempotent D1 SQLite schema (`applyDataPlaneSchema`) and row types.
-- `packages/durable-objects`: Single-threaded SQLite Durable Objects (`ProgramLedgerDO`, `CouponCoordinatorDO`, `LiveStreamDO`).
-- `packages/integrations`: Inbound webhook signature verifiers and event normalizers (`NormalizedBillingEvent`).
-- `packages/auth`: Sessions, scoped API keys (`of_pk_` / `of_sk_`), and 5-role RBAC.
-- `packages/api-engine`: Hono HTTP routes, BYOK payout executor, and Remote MCP v2.2 server (`/v1/mcp`).
-- `packages/ui` & `packages/web-app`: Shared React 19 + TanStack Router UI components and SPA pages.
-- `apps/self-host`: Single-tenant Cloudflare Worker + Workflows entrypoint.
-- `sdks/*`: 14 MIT-licensed official client/server/mobile SDKs (TypeScript, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, Flutter).
+| Path | Contents |
+| --- | --- |
+| `packages/core` | Pure domain logic: money math, attribution, fraud scoring, crypto and SSRF helpers, i18n, OpenAPI, docs catalogs. Never import Cloudflare runtime or database bindings here. |
+| `packages/db` | D1 schema (`applyDataPlaneSchema`), SQL migrations and row types. |
+| `packages/durable-objects` | `ProgramLedgerDO`, `CouponCoordinatorDO`, `LiveStreamDO`. |
+| `packages/integrations` | Inbound webhook verifiers and normalizers (`NormalizedBillingEvent`), payout provider clients. |
+| `packages/auth` | Sessions, scoped API keys (`of_pk_` / `of_sk_`), six workspace roles. |
+| `packages/api-engine` | Hono HTTP routes, payout executor, MCP server (`/v1/mcp`). |
+| `packages/ui`, `packages/web-app` | React 19 + TanStack Router console and partner portal. |
+| `apps/self-host` | The single-tenant Cloudflare Worker and its Workflows. |
+| `sdks/*` | Client SDKs and the tracking script. |
+| `cli/*` | The `openfiliate` developer CLI and the `create-openfiliate` bootstrap CLI. |
 
-## 3. Non-Negotiable Financial & Security Invariants
+## 3. Rules every change must keep
 
-Every pull request must preserve:
-1. **Integer Minor Currency Units**: Never use floating-point numbers for money; use `roundHalfToEven` (Banker's rounding) and integer `fxRateMicros`.
-2. **Double-Entry Ledger Balance**: Every `ProgramLedgerDO` posting must satisfy `SUM(debits) === SUM(credits)` and preserve non-negative `pending`, `payable`, and `locked` sub-ledgers.
-3. **Raw-Byte Constant-Time Webhook Verification**: Verify HMAC/RSA/ECDSA signatures over exact `request.arrayBuffer()` bytes using constant-time comparison before JSON parsing.
-4. **RFC 6890 SSRF Guard**: Validate all outbound webhook/callback URLs via `isSafePublicHttpUrl`.
-5. **10-Locale Parity**: Keep translation keys synchronized across all 10 supported locales (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).
+1. **Integer minor units.** No floating point for money. Use the helpers in `packages/core/src/money.ts` (`divRoundHalfEven` for banker's rounding, FX rates as integer micros).
+2. **Balanced ledger.** Every `ProgramLedgerDO` posting satisfies `SUM(debits) === SUM(credits)` and keeps `pending`, `payable` and `locked` non-negative.
+3. **Raw-byte webhook verification.** Verify HMAC / RSA / ECDSA signatures over the exact request body with a constant-time comparison, before parsing JSON.
+4. **SSRF guard.** Validate every outbound webhook or callback URL with `isSafePublicHttpUrl`.
+5. **10-locale parity.** Keep translation keys in sync across `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR` and `ar`.
 
-## 4. Pre-PR Verification Checklist
+More context: [docs/11-contributing-security.md](./docs/11-contributing-security.md).
+
+## 4. Before you open a pull request
 
 ```bash
 pnpm typecheck
 pnpm test
-python3 sdks/sdk-python/tests/test_sdk.py
-ruby sdks/sdk-ruby/test/test_openfiliate.rb
+python3 sdks/sdk-python/tests/test_sdk.py    # if you changed the Python SDK
+ruby sdks/sdk-ruby/test/test_openfiliate.rb  # if you changed the Ruby SDK
 ```
 
-## 5. License Note
+- Add a test for new behaviour and a regression test for every bug fix.
+- New HTTP routes must be classified in `tests/fixtures/oss-route-access.json` and documented in OpenAPI; the tests tell you if one is missing.
+- Update the docs when commands, configuration or behaviour change.
+- The pull request template lists the full checklist.
 
-Contributions to server packages are accepted under the repository's [Elastic License 2.0 (ELv2)](./LICENSE) terms, and contributions under `sdks/*` are licensed under MIT so downstream developers can freely embed the SDKs in any application.
+## 5. License
+
+You contribute under the same licenses the project uses. Changes outside `sdks/` are licensed under the Elastic License 2.0 in [LICENSE](./LICENSE). Changes under `sdks/` are licensed under the MIT License in [sdks/LICENSE](./sdks/LICENSE), so developers can embed the SDKs in any application.

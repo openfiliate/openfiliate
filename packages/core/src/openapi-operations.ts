@@ -2163,7 +2163,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
               },
               ["type", "id", "role", "scopes", "mode", "programId"],
             ),
-            programs: arr(obj({ id: str(), name: str(), slug: str(), status: str(), currency: str() })),
+            programs: arr(obj({ id: str("Program ID (`prg_…`): pass it as `programId` everywhere."), name: str(), slug: str("Display handle only; identify programs by `id`."), status: str(), currency: str() })),
             defaultProgramId: str(undefined, { type: ["string", "null"] }),
             publishableKey: str("Browser key (`of_pk_*`) for the default program in this mode, if one exists.", { type: ["string", "null"] }),
             links: obj({ api: str(), mcp: str(), openapi: str(), docs: str(), errors: str() }),

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/openfiliate/openfiliate/blob/main/SECURITY.md
+    about: Please do not open a public issue. Email security@openfiliate.com as described in SECURITY.md.
+  - name: Ask a question
+    url: https://docs.openfiliate.com/oss
+    about: Check the self-hosting docs first. For anything else, email support@openfiliate.com.
+  - name: OpenFiliate Cloud support
+    url: https://openfiliate.com
+    about: Questions about the hosted service, billing or your Cloud workspace.

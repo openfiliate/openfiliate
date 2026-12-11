@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * `create-openfiliate` — Self-Hosted Bootstrap & Lossless OSS -> Cloud Migration CLI.
+ * Not published to npm; run it from a clone of the repository.
  * Usage:
- *   create-openfiliate init [dir] [--name my-affiliates] [--force]
- *   create-openfiliate doctor
- *   OPENFILIATE_TOKEN=of_sk_live_... create-openfiliate export --url https://my-affiliates.workers.dev --out ./snapshot.json
- *   OPENFILIATE_CLOUD_TOKEN=... create-openfiliate import-cloud --url https://app.openfiliate.com --org org_... --in ./snapshot.json
+ *   node cli/create-openfiliate/src/cli.mjs init [dir] [--name my-affiliates] [--force]
+ *   node cli/create-openfiliate/src/cli.mjs doctor
+ *   OPENFILIATE_TOKEN=of_sk_live_... node cli/create-openfiliate/src/cli.mjs export --url https://my-affiliates.workers.dev --out ./snapshot.json
+ *   OPENFILIATE_CLOUD_TOKEN=... node cli/create-openfiliate/src/cli.mjs import-cloud --url https://app.openfiliate.com --org org_... --in ./snapshot.json
  * (--token also works, but it ends up in shell history and is visible to other users in `ps`.)
  */
 import fs from "node:fs";
@@ -299,5 +300,5 @@ Commands:
 Credentials: set OPENFILIATE_TOKEN / OPENFILIATE_CLOUD_TOKEN in the environment. --token <KEY> also
 works, but it is saved in shell history and visible to other users in the process list.
 
-Integrating an app (login, init, webhooks, MCP)? Use the developer CLI: npx openfiliate@latest --help`);
+Integrating an app (login, init, webhooks, MCP)? Use the developer CLI: npx @openfiliate/cli --help`);
 }

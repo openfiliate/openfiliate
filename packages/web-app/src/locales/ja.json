@@ -2526,7 +2526,9 @@
     "contractsEmpty": "なし。支払い前にパートナーに契約への署名を求めることができます。",
     "contractsCount": "契約 {{count}} 件：{{names}}",
     "contractTitlePlaceholder": "例：パートナー契約",
-    "contractBodyPlaceholder": "契約書を貼り付けるか入力してください。Markdown を使えます。"
+    "contractBodyPlaceholder": "契約書を貼り付けるか入力してください。Markdown を使えます。",
+    "sumProgramId": "プログラムID",
+    "programIdHint": "リンク、API、AIエージェントで使う固定のIDです。プログラム名を変更しても変わりません。"
   },
   "simplify": {
     "reportsDesc": "選択したプログラムと期間のクリック、売上、コミッションです。",
