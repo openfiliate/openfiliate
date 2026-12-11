@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>OpenFiliate.Sdk</PackageId>
+    <Version>1.1.1</Version>
+    <Description>Official .NET 8+ Server SDK for OpenFiliate attribution, creator codes &amp; HMAC webhooks</Description>
+  </PropertyGroup>
+</Project>

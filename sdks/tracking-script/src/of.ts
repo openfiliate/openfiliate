@@ -1,0 +1,435 @@
+const w = window as unknown as Record<string, any>;
+const d = document;
+const loc = location;
+const enc = encodeURIComponent;
+const K_CLK = "_of_clk";
+const K_CPN = "_of_cpn";
+const K_F = "_of_fclk";
+const OC = "of_click_id";
+const OP = "of_coupon_code";
+const DOF = "data-of-";
+
+if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
+  w.__ofLoaded = 1;
+  const ls = (k: string, v?: string | 0): any => {
+    try {
+      return v === 0 ? localStorage.removeItem(k) : v ? localStorage.setItem(k, v) : localStorage.getItem(k);
+    } catch {}
+  };
+  const up = (s: string) => s.trim().toUpperCase();
+  const qs = <T extends Element = HTMLElement>(s: string, r: ParentNode = d) => r.querySelector<T>(s);
+  const qsa = <T extends Element = HTMLElement>(s: string, r: ParentNode = d) => r.querySelectorAll<T>(s);
+  const ga = (el: Element | null | undefined, k: string) => el?.getAttribute(k) || "";
+  const sa = (el: Element, k: string, v: string) => el.setAttribute(k, v);
+  const ce = <K extends keyof HTMLElementTagNameMap>(t: K, p: Node, x?: string) => {
+    const e = p.appendChild(d.createElement(t));
+    if (x) e.textContent = x;
+    return e;
+  };
+  const on = (t: EventTarget | null | undefined, e: string, f: (ev: any) => void, c?: boolean) =>
+    t?.addEventListener(e, f, c);
+  const sc = qs<HTMLScriptElement>("script[data-key^=of_pk_]") || (d.currentScript as HTMLScriptElement | null);
+  const ua = (el: Element | null | undefined, k: string) => ga(el, "data-" + k);
+  const da = (k: string) => ua(sc, k);
+  const split = (v: string) => v.split(/\s*,\s*/);
+  const shd = (el: HTMLElement) => el.shadowRoot || el.attachShadow({ mode: "open" });
+  const EV_C = "click";
+  const CID_Q = "of_cid";
+  const W_Q = "of_w";
+  const cpBtn = (p: Node, v: string) =>
+    on(ce("button", p, v), EV_C, (e) => {
+      navigator.clipboard?.writeText(v).catch(() => {});
+      e.currentTarget.textContent = "✓";
+    });
+
+  const pubKey = da("key");
+  const endpoint = (da("endpoint") || sc?.src?.replace(/\/of\.js.*$/, "") || loc.origin).replace(/\/$/, "");
+  const hp = loc.hostname.split(".");
+  const hn = /\.com?\.[a-z]{2}$/.test(loc.hostname) ? 3 : 2;
+  const dm = da("cookie-domain") || (hp.length < hn ? "" : "." + hp.slice(-hn).join("."));
+  const paramNames = split(da("param") || "via,ref,aff,tap_s,fpr,dub_id,am_id");
+  const couponParams = split(da("coupon-param") || "promo,coupon,discount");
+  // identify/conversion always send the latest click as clickId and the first as firstClickId; the server
+  // credits the one the program's model picks (it validates both ids). The site's tag may pin the model:
+  // "first-touch" puts the first click on single-id checkout links while its window came from the server;
+  // "last-touch" stops sending the first click.
+  const attr = da("attribution");
+  const ftA = attr.replace("_", "-") == "first-touch";
+  const stripQ = (ks: string[], h?: 1) => {
+    const u = new URL(loc.href);
+    for (const k of ks) u.searchParams.delete(k);
+    if (h) u.hash = "";
+    return u + "";
+  };
+  // Recorded landing URLs never carry the #fragment or auth/session/personal parameters.
+  const cleanLoc = () =>
+    stripQ(
+      split("code,state,token,access_token,id_token,sso,reset,invite,email,e,password,pw,auth,key,secret,sig,signature,session,sid"),
+      1,
+    );
+  const isT = (k: string) => da(k) === "true";
+  const showBanner = isT("welcome-banner");
+  const cleanUrl = isT("clean-url");
+  const stripeAuto = da("stripe-auto") !== "false";
+
+  // data-consent="opt-in": store nothing until `of("consent","granted")`; "gcm" waits for Google Consent
+  // Mode (ad_storage, else analytics_storage, granted in the dataLayer); "tcf" for TCF purpose 1 (__tcfapi).
+  // data-gpc="respect": a browser Global Privacy Control signal also defers storage until consent.
+  const cm = da("consent");
+  const gpc = da("gpc") === "respect" && (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+  let consent = !/^(opt-in|gcm|tcf)$/.test(cm) && !gpc;
+  let memCid: string | null = null;
+  let memCpn: string | null = null;
+  let memD = 30;
+  let memSv: unknown;
+  let memBnr: Record<string, string | undefined> | null = null;
+
+  const readCk = (k: string) => {
+    try {
+      return decodeURIComponent(d.cookie.match("(?:^|; )" + k + "=([^;]*)")?.[1] || "") || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const setCk = (k: string, v: string, age: number) => {
+    const b = `${k}=${enc(v)};Path=/;Max-Age=${age};SameSite=Lax${loc.protocol[5] ? ";Secure" : ""}`;
+    try {
+      if (dm) d.cookie = `${b};Domain=${dm}`;
+      if (!dm || age <= 0 || !readCk(k)) d.cookie = b;
+    } catch {}
+  };
+  const clr = (k: string) => (setCk(k, "", 0), ls(k, 0));
+
+  const post = (p: string, b: unknown) =>
+    fetch(`${endpoint}/v1/sdk/${p}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(pubKey && { Authorization: "Bearer " + pubKey }) },
+      body: JSON.stringify(b),
+      keepalive: !0,
+    });
+  const postJ = (p: string, b: unknown) => post(p, b).then((r) => r.json());
+
+  const save = (k: string, v: string, days = 30, extra?: string | null) => {
+    if (!consent) return;
+    const age = (days * 86400) | 0;
+    setCk(k, v, age);
+    ls(k, JSON.stringify({ v, c: extra, exp: Date.now() + age * 1e3 }));
+  };
+
+  const saveCpn = (code: string, days = 30) => {
+    const n = up(code);
+    if (n) save(K_CPN, (memCpn = n), days);
+  };
+
+  const loadSt = (k: string) => {
+    const c = readCk(k) || (k === K_CLK ? readCk(K_CLK + "_js") : null);
+    try {
+      const p = JSON.parse(ls(k) || "0");
+      const nw = Date.now();
+      if (p.exp > nw) {
+        const val = p.v || p.id || p.code;
+        const dLeft = (((p.exp - nw) / 864e5) | 0) + 1;
+        if (!c && consent && val) save(k, val, dLeft, p.c);
+        return { val: val as string, c: (p.c || p.code) as string | undefined, d: dLeft };
+      }
+      if (p) ls(k, 0);
+    } catch {}
+    return { val: c, d: 30 };
+  };
+
+  const clrCpn = () => {
+    memCpn = null;
+    clr(K_CPN);
+    if (memCid) save(K_CLK, memCid, loadSt(K_CLK).d);
+  };
+
+  // sv: the window came from our API (clicks/coupon cookieWindowDays). Nothing in the URL (of_w, of_m) marks
+  // a click: a URL click id is stored unmarked and, on first-touch sites, confirmed once with the server.
+  const saveClk = (cid: string, days = 30, code?: string | null, sv?: unknown) => {
+    memCid = cid;
+    memD = days;
+    memSv = sv;
+    if (code) saveCpn(code, days);
+    save(K_CLK, cid, days, memCpn);
+    // First touch: written once and never replaced while it is still valid; "s" marks a server window.
+    if (!loadSt(K_F).val) {
+      save(K_F, cid, days, sv ? "s" : null);
+      if (!sv && ftA && pubKey && consent)
+        postJ("clicks/confirm", { clickId: cid }).then(
+          (j) => (j?.windowSeconds > 0 ? save(K_F, cid, j.windowSeconds / 86400, "s") : j?.error?.code == "click_not_found" && clr(K_F)),
+          () => {},
+        );
+    }
+    dispatchEvent(new CustomEvent("openfiliate:attributed", { detail: { clickId: cid, couponCode: memCpn } }));
+  };
+
+  const getCid = (): string | null => {
+    if (memCid) return memCid;
+    const s = loadSt(K_CLK);
+    if (s.c && !memCpn) memCpn = s.c;
+    memD = s.d;
+    return (memCid = s.val);
+  };
+
+  const getF = (): string | null => loadSt(K_F).val;
+  // The click put on single-id checkout links / cart attributes: on first-touch sites the first click,
+  // only while its unexpired window is server-derived; otherwise (and never outranking it) the latest.
+  const pc = () => (ftA && ((f) => f.c == "s" && f.val)(loadSt(K_F))) || getCid();
+
+  const getCpn = (): string | null => memCpn || (memCpn = loadSt(K_CPN).val) || (getCid(), memCpn);
+
+  const decA = (a: HTMLAnchorElement, cid: string | null, cpn: string | null) => {
+    if (!stripeAuto || (!cid && !cpn)) return;
+    try {
+      const hr = ga(a, "href");
+      if (!hr || hr[0] === "#") return;
+      const u = new URL(a.href);
+      if (!/^https?:/.test(u.protocol)) return;
+      const sp = u.searchParams;
+      const setN = (k: string, v: string) => sp.has(k) || sp.set(k, v);
+      const h = "." + u.hostname;
+      if (h.endsWith(".stripe.com")) {
+        if (cid) setN("client_reference_id", "of_" + cid);
+        if (cpn) setN("prefilled_promo_code", cpn);
+      } else if (u.href.includes("lemonsqueezy.com/checkout/buy/")) {
+        if (cid) sp.set(`checkout[custom][${OC}]`, cid);
+        if (cpn) (sp.set(`checkout[custom][${OP}]`, cpn), setN("checkout[discount_code]", cpn));
+      } else if (h.endsWith(".myshopify.com") || a.hasAttribute(DOF + "shopify-checkout")) {
+        if (cid) (sp.set(CID_Q, cid), sp.set(`attributes[${OC}]`, cid));
+        if (cpn && !u.pathname.startsWith("/discount/")) {
+          u.search = "?redirect=" + enc(u.pathname + u.search || "/checkout");
+          u.pathname = "/discount/" + enc(cpn);
+        }
+      } else if (h.endsWith(".polar.sh") || a.hasAttribute(DOF + "checkout")) {
+        if (cid) (sp.set(`metadata[${OC}]`, cid), sp.set(OC, cid));
+        if (cpn) (sp.set(`metadata[${OP}]`, cpn), setN("discount_code", cpn));
+      } else return;
+      a.href = u + "";
+    } catch {}
+  };
+
+  const decDom = (clickId?: string | null, code?: string | null) => {
+    const cid = clickId ?? pc();
+    const cpn = code ?? getCpn();
+    if (!cid && !cpn) return;
+    if (stripeAuto) {
+      const cr = "client-reference-id";
+      for (const a of qsa<HTMLAnchorElement>("a[href]")) decA(a, cid, cpn);
+      if (cid) for (const el of qsa("stripe-pricing-table")) ga(el, cr) || sa(el, cr, "of_" + cid);
+      for (const el of qsa("[data-paddle-product],.paddle_button")) {
+        try {
+          const pr = JSON.parse(ua(el, "custom-data") || "{}");
+          if (cid && !pr[OC]) pr[OC] = cid;
+          if (cpn) ((pr[OP] = cpn), ua(el, "discount-code") || sa(el, "data-discount-code", cpn));
+          sa(el, "data-custom-data", JSON.stringify(pr));
+        } catch {}
+      }
+    }
+    for (const f of qsa<HTMLFormElement>(`form[${DOF}track]`))
+      for (const [k, v] of [[OC, cid], [OP, cpn]] as const)
+        if (v) {
+          const i = qs<HTMLInputElement>(`input[name=${k}]`, f) || ce("input", f);
+          i.type = "hidden";
+          i.name = k;
+          i.value = v;
+        }
+    for (const i of qsa<HTMLInputElement>(`input[${DOF}coupon-input],input[${DOF}auto-fill]`)) {
+      const v = ga(i, DOF + "auto-fill") === "click_id" ? cid : cpn;
+      if (v && !i.value) i.value = v;
+    }
+  };
+
+  const renderBnr = (b: Record<string, string | undefined>) => {
+    const txt = [b.affiliateName || b.couponCode, b.discountLabel].filter(Boolean).join(" · ");
+    if (!showBanner || !txt) return;
+    qs("#of-b")?.remove();
+    const h = ce("div", d.body);
+    h.id = "of-b";
+    const s = ce("div", shd(h));
+    s.style.cssText = "position:fixed;right:8px;bottom:8px;background:#000;color:#fff";
+    ce("span", s, txt);
+    if (b.couponCode) cpBtn(s, b.couponCode);
+    on(ce("button", s, "×"), EV_C, () => h.remove());
+  };
+
+  const applyCpn = async (raw: string, sub1?: string | null) => {
+    const code = up(raw);
+    if (code && pubKey)
+      try {
+        const j = await postJ("coupons/validate", { code, landingUrl: cleanLoc(), referrer: d.referrer, sub1 });
+        const c = j?.code;
+        if (j?.valid && c) {
+          const days = j.cookieWindowDays || 30;
+          const bnr = { affiliateName: j.affiliate?.displayName, couponCode: c, discountLabel: j.discountLabel };
+          saveCpn(c, days);
+          if (j.clickId && !getCid()) saveClk(j.clickId, days, c, j.cookieWindowDays);
+          decDom(pc(), c);
+          renderBnr((memBnr = bnr));
+          dispatchEvent(new CustomEvent("openfiliate:coupon", { detail: j }));
+          return { ...bnr, valid: !0, code: c, stripePromotionCodeId: j.rewardPayload?.stripePromotionCodeId || null };
+        }
+        if (getCpn() === code) clrCpn();
+        renderBnr({ affiliateName: code + " ✕" });
+        return { valid: !1, code, reason: j?.reason };
+      } catch {}
+    return { valid: !1, code };
+  };
+
+  const mountW = async (t: string | HTMLElement, u: Record<string, unknown>) => {
+    const el = typeof t === "string" ? qs(t) : t;
+    if (el && pubKey && u?.email)
+      try {
+        const dta = await postJ("referral-widget", u);
+        const url = dta?.shortUrl || dta?.referralUrl;
+        if (url) {
+          const sh = shd(el);
+          sh.textContent = "";
+          cpBtn(sh, url);
+          return dta;
+        }
+      } catch {}
+    return null;
+  };
+
+  on(
+    d,
+    EV_C,
+    (e) => {
+      const a = e.target?.closest?.("a");
+      if (a) decA(a, pc(), getCpn());
+    },
+    !0,
+  );
+  on(d, "submit", (e) => {
+    const f = e.target?.closest?.(`form[${DOF}coupon-widget]`);
+    if (f) {
+      e.preventDefault();
+      const v = qs<HTMLInputElement>("input", f)?.value;
+      const st = qs(`[${DOF}coupon-status]`, f);
+      if (v) void applyCpn(v).then((r) => st && (st.textContent = r.valid ? r.code + " ✓" : "✕"));
+    }
+  });
+  if (w.MutationObserver && d.documentElement) {
+    let qd = 0;
+    new MutationObserver(() => qd || ((qd = 1), requestAnimationFrame(() => ((qd = 0), decDom())))).observe(
+      d.documentElement,
+      { childList: !0, subtree: !0 },
+    );
+  }
+
+  const track = async () => {
+    if (d.readyState[0] === "l") await new Promise((r) => on(d, "DOMContentLoaded", r));
+    const sp = new URLSearchParams(loc.search);
+    const gp = (k: string) => sp.get(k);
+    const exCid = (gp(CID_Q) || gp(K_CLK) || "").replace(/^of_(?=clk_)/, "").match(/^[\w-]{4,64}$/)?.[0] || null;
+    // An earlier click or code is kept (no new promo applied) only when the site's tag says first touch.
+    const keep = ftA && (getCid() || getF() || getCpn());
+    // Every new click is stored as the latest (_of_clk); only _of_fclk is written once. Nothing in the URL
+    // can stop a later click from being stored: of_m is not read, and of_w only sets how long the browser
+    // keeps the id (1-365 days). The server checks every id and its own expiry before crediting it.
+    const winDays = Math.min(365, Math.max(1, +gp(W_Q)! || 30));
+    const urlPromo = couponParams.map(gp).find(Boolean) || null;
+    const mp = paramNames.find(gp);
+    const handle = mp && gp(mp);
+    const s1 = gp("sub1") || gp("tm_subid1");
+    if (exCid) saveClk(exCid, winDays, urlPromo);
+
+    if (!exCid && handle && pubKey) {
+      try {
+        const j = await postJ("clicks", {
+          handle,
+          isLegacyTap: mp === "tap_s",
+          landingUrl: cleanLoc(),
+          referrer: d.referrer,
+          sub1: s1,
+          sub2: gp("sub2") || gp("tm_subid2"),
+          sub3: gp("sub3"),
+          sub4: gp("sub4"),
+          sub5: gp("sub5"),
+        });
+        if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
+        if (j?.banner && !urlPromo) renderBnr((memBnr = j.banner));
+      } catch {}
+    }
+
+    if (urlPromo && pubKey && !keep) await applyCpn(urlPromo, s1);
+    if (pubKey) {
+      for (const el of qsa(`[${DOF}referral-widget]`)) {
+        const em = ua(el, "user-email");
+        if (em)
+          void mountW(el, {
+            email: em,
+            displayName: ua(el, "user-name"),
+            externalCustomerId: ua(el, "user-id"),
+            customerSignature: ua(el, "customer-signature"),
+          });
+      }
+    }
+    if (cleanUrl) {
+      const c = stripQ([...paramNames, ...couponParams, CID_Q, K_CLK, W_Q, "of_m"]);
+      if (c !== loc.href) history.replaceState?.(null, "", c);
+    }
+    decDom();
+  };
+
+  let tp: Promise<void>;
+  // A storage or network failure in tracking never makes later of() calls reject.
+  const runTrack = () => (tp = track().catch(() => {}));
+  // The server answers firstClickInvalid when the stored first click is unknown or expired: it is
+  // dropped so it never stands in for a valid click again.
+  const send = (p: string, b: any) =>
+    tp.then(() =>
+      post(p, { ...b, clickId: getCid(), firstClickId: /^last/.test(attr) ? null : getF(), couponCode: b.couponCode || getCpn() }).then(
+        (r) => (r.clone().json().then((j: any) => j?.firstClickInvalid && clr(K_F), () => {}), r),
+      ),
+    );
+
+  const api = (cmd: string, a1?: any, a2?: any): unknown => {
+    const p = a2 || a1;
+    return cmd === "getClickId"
+      ? pc()
+      : cmd === "getFirstClickId"
+      ? getF()
+      : cmd === "getCoupon"
+        ? getCpn()
+        : cmd === "coupon" && typeof a1 === "string"
+          ? applyCpn(a1)
+          : cmd === "clearCoupon"
+            ? (clrCpn(), !0)
+            : cmd === "mountReferralWidget"
+              ? mountW(a1, a2)
+              : cmd === "consent"
+                ? a1 === "granted"
+                  ? ((consent = !0), memCid ? saveClk(memCid, memD, memCpn, memSv) : memCpn && saveCpn(memCpn, memD), memBnr && renderBnr(memBnr), !0)
+                  : a1 === "denied" && ((consent = !1), [K_CLK, K_CLK + "_js", K_CPN, K_F].map(clr), !0)
+                : /^(customer|identify|lead)$/.test(cmd) && a1 && pubKey
+                  ? send("customers/identify", typeof a1 === "string" ? { ...a2, externalId: a1 } : a1)
+                  : cmd === "conversion"
+                    ? p?.signedToken
+                      ? send("conversions", p).then((r) => r.json())
+                      : tp.then(() => ({ rejected: !0 }))
+                    : null;
+  };
+
+  const q = w.of?.q || [];
+  w.of = api;
+  w.OpenFiliate = {
+    getClickId: pc,
+    getPromoCode: getCpn,
+    identify: (id: string, tr?: Record<string, unknown>) => api("identify", id, tr),
+    track: runTrack,
+  };
+  void runTrack();
+  for (const a of q) api(...(a as [string, any, any]));
+  // gcm/tcf follow the CMP both ways: a later "denied" withdraws consent and clears the stored ids.
+  const setC = (g: any) => (g ? consent || api("consent", "granted") : consent && api("consent", "denied"));
+  if (cm == "gcm")
+    setInterval(() => {
+      const s: Record<string, string> = {};
+      for (const e of w.dataLayer || []) e?.[0] == "consent" && Object.assign(s, e[2]);
+      const v = s.ad_storage || s.analytics_storage;
+      v && setC(v == "granted");
+    }, 500);
+  if (cm == "tcf") w.__tcfapi?.("addEventListener", 2, (t: any, ok: any) => ok && setC(!t.gdprApplies || t.purpose.consents[1]));
+}

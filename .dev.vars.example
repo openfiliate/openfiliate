@@ -1,0 +1,14 @@
+# Required secret for Better Auth sessions, portal JWTs, and signed client conversion tokens (use 32+ random chars)
+SIGNING_SECRET=change_me_to_a_random_64_char_secret_before_deploy
+
+# Recommended secret that encrypts stored secrets (payout keys, webhook secrets, tax IDs, partner payout details).
+# 32+ random bytes, base64: `openssl rand -base64 32`. Keep a copy: values encrypted with it cannot be read without it.
+# If unset, a key is derived from SIGNING_SECRET (a warning is logged). To rotate, move the old value to
+# DATA_ENCRYPTION_KEY_PREVIOUS and set a new DATA_ENCRYPTION_KEY; the hourly sweep re-encrypts everything.
+# DATA_ENCRYPTION_KEY=
+# DATA_ENCRYPTION_KEY_PREVIOUS=
+
+# Optional transactional email delivery (uncomment to send live partner emails via Resend or compatible HTTP API)
+# RESEND_API_KEY=re_xxxxxxxxx
+# EMAIL_FROM=partners@yourdomain.com
+# EMAIL_API_BASE=https://api.resend.com

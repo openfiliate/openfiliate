@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const AR_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "ابحث في الأدلة وحزم SDK والويبهوك وواجهة API…",
+    searchModalPlaceholder: "ابحث عن StoreKit 2 أو Safari ITP أو Stripe أو Shopify أو W-9 أو MCP أو OpenAPI…",
+    noSearchResultsPrefix: "لم يتم العثور على أدلة مطابقة لـ",
+    envLive: "البيئة: مباشرة (Live)",
+    envSandbox: "البيئة: تجريبية (Sandbox)",
+    customizeKeys: "تخصيص المفاتيح",
+    copyMarkdown: "نسخ بصيغة Markdown",
+    copiedForLlm: "تم النسخ لنماذج LLM ✓",
+    aiSetupButton: "موجّه الإعداد بالذكاء الاصطناعي",
+    aiSetupTitle: "إعداد سريع بنقرة واحدة لوكلاء البرمجة بالذكاء الاصطناعي",
+    aiSetupSubtitle:
+      "اختر لغة البرمجة/إطار العمل ومزوّد الفوترة — وانسخ موجّه إعداد كاملاً ومزوّداً بضوابط الأمان لـ Claude Code أو Cursor أو Antigravity أو Codex أو Windsurf.",
+    aiSetupStackLabel: "حزمة التقنيات / SDK الرسمي",
+    aiSetupBillingLabel: "مزوّد الفوترة / مشتريات التطبيقات (IAP)",
+    aiSetupCopyBtn: "نسخ الموجّه لوكيل الذكاء الاصطناعي",
+    aiSetupCopiedBtn: "تم نسخ الموجّه ✓",
+    aiSetupSkillsCmdBtn: "نسخ أمر npx skills add",
+    aiSpecsHeading: "مواصفات الذكاء الاصطناعي والآلة",
+    minReadSuffix: "دقائق قراءة",
+    onThisPage: "في هذه الصفحة",
+    previous: "السابق",
+    next: "التالي",
+    helpfulQuestion: "هل كان دليل التكامل هذا مفيداً؟",
+    yes: "نعم",
+    needsDetail: "يحتاج لتفاصيل أكثر",
+    thanksFeedback: "شكراً لملاحظاتك!",
+    calloutBestPractice: "أفضل الممارسات",
+    calloutImportant: "مهم",
+    calloutSecurity: "قاعدة الأمان والدفتر المحاسبي",
+    calloutArchitecture: "ملاحظة معمارية",
+    simulatorTitle: "محاكي تفاعلي لصافي العائدات والعمولات بالقيد المزدوج",
+    playgroundTitle: "بيئة الاختبار التفاعلية لواجهة API",
+    copyBtn: "نسخ",
+    copiedBtn: "تم النسخ",
+  },
+  categories: {
+    "getting-started": "البداية السريعة",
+    attribution: "إسناد الويب والجوال",
+    commerce: "الفوترة والتجارة الإلكترونية",
+    "finance-tax": "الدفتر المحاسبي والمدفوعات والضرائب",
+    "platform-ai": "النطاقات والتطبيقات وواجهة AI MCP",
+    "api-ops": "الويبهوك وواجهة API والعمليات",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

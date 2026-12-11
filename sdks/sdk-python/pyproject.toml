@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openfiliate"
+version = "1.1.1"
+description = "Official Python Server SDK for OpenFiliate — Web Affiliate Links, Mobile Creator Promo Codes & Double-Entry Payouts"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["affiliate", "creator", "attribution", "stripe", "revenuecat", "webhooks", "openfiliate"]
+
+[project.optional-dependencies]
+async = ["httpx>=0.25.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,12 @@
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/bin/Debug/net8.0/OpenFiliate.Sdk.deps.json
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/bin/Debug/net8.0/OpenFiliate.Sdk.dll
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/bin/Debug/net8.0/OpenFiliate.Sdk.pdb
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.GeneratedMSBuildEditorConfig.editorconfig
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.AssemblyInfoInputs.cache
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.AssemblyInfo.cs
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.csproj.CoreCompileInputs.cache
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.dll
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/refint/OpenFiliate.Sdk.dll
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFiliate.Sdk.pdb
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/ref/OpenFiliate.Sdk.dll
+/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/obj/Debug/net8.0/OpenFili.B1A7F4C8.Up2Date

@@ -1,0 +1,1302 @@
+/* =========================================================================
+   OpenFiliate × Granola Oats Design System
+   Exact color tokens, editorial serif + grotesque typography, pill geometry,
+   tactile warm-cream notepad surfaces & spacing rhythm inspired by granola.ai
+   ========================================================================= */
+
+:root {
+  /* Granola Oats Neutral & Surface Scale */
+  --bg: #ffffff;
+  --bg-warm: #fcfcf8;
+  --surface: #f7f7f2;
+  --surface-2: #f2f2ec;
+  --surface-elevated: #ffffff;
+  --surface-hover: rgba(98, 90, 34, 0.06);
+
+  /* Granola Ink & Content Hierarchy */
+  --text: #292929;
+  --text-strong: #212121;
+  --text-secondary: #4e4d4b;
+  /* WCAG 1.4.3: 5.2:1 on --surface, 5.0:1 on --surface-2 (was #72726e, 4.3:1 on --surface-2). */
+  --muted: #686864;
+  --muted-subtle: #9e9e99;
+  --ink-inverse: #fcfcf8;
+
+  /* Granola Olive-Moss, Chartreuse & Editorial Accents */
+  --brand: #5b6f00;
+  --brand-hover: #4c5616;
+  --brand-on: #fcfcf8;
+  --brand-lime: #d1e043;
+  --brand-olive-band: #b2c248;
+  --brand-tint: #f2f6e1;
+  --brand-tint-strong: #e5eacd;
+  --dark-band: #292929;
+
+  /* Semantic Status Tokens (Tactile Editorial Tints + High-Contrast Inks) */
+  --ok: #3f6212;
+  --ok-bg: #f2f6e1;
+  --ok-border: rgba(91, 111, 0, 0.28);
+
+  --warn: #92400e;
+  --warn-bg: #fef5d4;
+  --warn-border: rgba(237, 146, 18, 0.34);
+
+  --err: #b91c1c;
+  --err-bg: #ffe7e2;
+  --err-border: rgba(233, 93, 61, 0.34);
+
+  --info: #1d4ed8;
+  --info-bg: #eaf4fe;
+
+  /* Borders, Focus & Shadows */
+  --border: rgba(71, 67, 42, 0.16);
+  --border-strong: #d5d5d2;
+  /* WCAG 1.4.11: form-field edges need 3:1 against white (3.5:1); --border-strong is 1.5:1. */
+  --border-input: #8a8a85;
+  --border-ink: #292929;
+  --focus-ring: rgba(178, 194, 72, 0.55);
+
+  --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 2px 10px -2px rgba(41, 41, 41, 0.05);
+  --shadow-window: 0 4px 50px rgba(54, 54, 53, 0.20);
+
+  /* Radii & Typography */
+  --radius: 20px;
+  --radius-lg: 28px;
+  --radius-sm: 12px;
+  --font-display: "Newsreader", Georgia, "Times New Roman", Times, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* The `hidden` attribute always hides, even on elements whose class sets a display value. */
+[hidden] {
+  display: none !important;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  /* WCAG 2.2 (2.4.11): keep focused fields clear of the 64px sticky top bar when they scroll into view. */
+  scroll-padding-top: 80px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.55;
+  letter-spacing: 0.005em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Granola Editorial Serif Headings (normal 400 weight, tight leading) */
+h1, h2, h3, .of-serif {
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  line-height: 0.96;
+}
+
+h2 {
+  line-height: 1.02;
+}
+
+h3 {
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input, select, textarea {
+  font-family: var(--font-sans);
+  font-size: inherit;
+}
+
+code, pre {
+  font-family: var(--font-mono);
+}
+
+/* =========================================================================
+   App Console Shell (Warm Cream Sidebar + Crisp Elevated Workspace)
+   ========================================================================= */
+.of-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-warm);
+}
+
+.of-sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 14px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.of-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.of-topbar {
+  min-height: 64px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 24px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  gap: 14px;
+}
+
+.of-content {
+  padding: 28px 32px 48px;
+  max-width: 1340px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Brand Mark & Sidebar Navigation */
+.of-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 16px;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.of-brand-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-on);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1.5px rgba(209, 224, 67, 0.45);
+}
+
+.of-nav-group {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.of-nav-label {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  padding: 6px 12px 4px;
+}
+
+.of-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 13.5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  width: 100%;
+  text-align: start;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.of-nav-item:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.of-nav-item.active {
+  color: var(--text);
+  background: var(--brand-tint-strong);
+  border-color: rgba(91, 111, 0, 0.24);
+  font-weight: 600;
+}
+
+/* =========================================================================
+   Granola Floating Pill Public Navbar & Layout Rhythm
+   ========================================================================= */
+.of-pub-nav {
+  position: sticky;
+  top: 10px;
+  z-index: 40;
+  padding: 0 16px;
+  margin-top: 10px;
+}
+
+.of-pub-nav-inner {
+  max-width: 1220px;
+  margin: 0 auto;
+  height: 58px;
+  padding-block: 0;
+  padding-inline: 22px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  box-shadow: var(--shadow-pill);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  transition: box-shadow 0.25s ease, background-color 0.25s ease;
+}
+
+.of-pub-links {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.005em;
+}
+
+.of-pub-links a {
+  transition: color 0.18s ease;
+}
+
+.of-pub-links a:hover {
+  color: var(--brand);
+}
+
+.of-container {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+.of-eyebrow {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+  display: inline-block;
+}
+
+/* Granola Signature Nested Announcement Pill ("New" Lime Tag inside Cream Pill) */
+.of-announce-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 5px;
+  padding-inline: 6px 14px;
+  border-radius: 9999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: transform 0.18s ease, background-color 0.18s ease;
+}
+
+.of-announce-pill:hover {
+  background: var(--surface-2);
+}
+
+.of-announce-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--brand-lime);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Granola macOS Notepad Window Card + Traffic Lights */
+.of-macos-window {
+  background: var(--surface);
+  border: 1px solid rgba(71, 67, 42, 0.18);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-window);
+  padding: 22px 32px 32px;
+  position: relative;
+}
+
+.of-traffic-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.of-traffic-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.of-traffic-dot.red { background: #ff5f57; }
+.of-traffic-dot.yellow { background: #febc2e; }
+.of-traffic-dot.green { background: #28c840; }
+
+/* Granola Notepad Dashed Ledger Rule Rows */
+.of-notepad-sheet {
+  border-top: 1px dashed rgba(71, 67, 42, 0.24);
+}
+
+.of-notepad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 4px;
+  border-bottom: 1px dashed rgba(71, 67, 42, 0.24);
+}
+
+/* Granola Full-Bleed Olive-Chartreuse & Dark Charcoal Bands */
+.of-band-olive {
+  background: var(--brand-olive-band);
+  color: var(--text);
+  padding: 96px 0;
+}
+
+.of-band-dark {
+  background: var(--dark-band);
+  color: var(--ink-inverse);
+  padding: 96px 0;
+}
+
+.of-band-dark h1,
+.of-band-dark h2,
+.of-band-dark h3 {
+  color: var(--ink-inverse);
+}
+
+.of-editorial-dark-card {
+  background: var(--dark-band);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 0;
+  padding: 34px 36px;
+  color: var(--ink-inverse);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 22px;
+}
+
+.of-media-frame {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  position: relative;
+  background: var(--surface-2);
+}
+
+/* =========================================================================
+   Cards, Grids & KPI Surfaces
+   ========================================================================= */
+.of-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 22px 24px;
+  min-width: 0;
+  box-shadow: var(--shadow-card);
+}
+
+.of-card-white {
+  background: var(--surface-elevated);
+}
+
+.of-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.of-card-title {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+}
+
+.of-muted {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.of-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.of-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.of-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.of-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.of-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.of-kpi-label {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.of-kpi-val {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin-top: 8px;
+  color: var(--text);
+}
+
+.of-kpi-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+/* =========================================================================
+   Granola Full-Pill Buttons & Crisp Inputs
+   ========================================================================= */
+.of-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 20px;
+  border-radius: 9999px;
+  border: 1px solid rgba(71, 67, 42, 0.24);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease, color 0.18s ease;
+  white-space: nowrap;
+}
+
+.of-btn:hover:not(:disabled) {
+  border-color: var(--border-ink);
+  background: var(--surface-hover);
+}
+
+.of-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.of-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Olive-Moss Primary Pill CTA (Granola Hero & Download CTA) */
+.of-btn-primary {
+  background: var(--brand);
+  color: var(--brand-on);
+  border-color: var(--brand);
+}
+
+.of-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+  color: var(--brand-on);
+}
+
+/* Charcoal Dark Pill CTA (Granola Secondary Feature CTA) */
+.of-btn-dark {
+  background: var(--text);
+  color: var(--ink-inverse);
+  border-color: var(--text);
+}
+
+.of-btn-dark:hover:not(:disabled) {
+  background: var(--text-secondary);
+  border-color: var(--text-secondary);
+  color: var(--ink-inverse);
+}
+
+.of-btn-danger {
+  background: var(--err-bg);
+  color: var(--err);
+  border-color: var(--err-border);
+}
+
+.of-btn-danger:hover:not(:disabled) {
+  background: #ffd7cf;
+  border-color: var(--err);
+}
+
+.of-btn-sm {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
+
+.of-btn-lg {
+  height: 52px;
+  padding: 0 26px;
+  font-size: 15.5px;
+}
+
+.of-input,
+.of-select,
+.of-textarea {
+  width: 100%;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-input);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 9px 13px;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.of-input::placeholder,
+.of-textarea::placeholder {
+  /* WCAG 1.4.3: placeholder text needs 4.5:1; --muted-subtle was ~2.7:1. */
+  color: var(--muted);
+}
+
+.of-input:focus,
+.of-select:focus,
+.of-textarea:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.of-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.of-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+input[type="range"] {
+  accent-color: var(--brand);
+  width: 100%;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--brand);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+/* =========================================================================
+   Badges & Pills
+   ========================================================================= */
+.of-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.of-badge-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-color: var(--ok-border);
+}
+
+.of-badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-color: var(--warn-border);
+}
+
+.of-badge-err {
+  background: var(--err-bg);
+  color: var(--err);
+  border-color: var(--err-border);
+}
+
+.of-badge-brand {
+  background: var(--brand-lime);
+  color: var(--text);
+  border-color: rgba(91, 111, 0, 0.25);
+}
+
+/* =========================================================================
+   DataTable (TanStack Table — Warm Paper Header & Crisp Dividers)
+   ========================================================================= */
+.of-table-wrap {
+  /* Contains absolutely positioned descendants (visually hidden labels), which otherwise escape the
+     horizontal scroll and widen the whole page on phones. */
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.of-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.of-table th {
+  text-align: start;
+  padding: 11px 14px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.of-table th.sortable {
+  cursor: pointer;
+}
+
+.of-table th.sortable:hover {
+  color: var(--brand);
+}
+
+.of-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.of-table tr:last-child td {
+  border-bottom: none;
+}
+
+.of-table tr:hover td {
+  background: rgba(247, 247, 242, 0.72);
+}
+
+.of-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* =========================================================================
+   Code Blocks (Editorial Warm Charcoal Terminal)
+   ========================================================================= */
+.of-code {
+  background: #212120;
+  border: 1px solid #363635;
+  border-radius: 14px;
+  padding: 16px 18px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #fcfcf8;
+  margin: 0;
+}
+
+/* =========================================================================
+   Creator Portal Mobile-First Shell & Tabs
+   ========================================================================= */
+.of-portal-wrap {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+
+.of-mobile-tabs {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 20px);
+  max-width: 640px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  box-shadow: var(--shadow-pill);
+  display: none;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 5px 6px;
+  overflow-x: auto;
+  z-index: 40;
+}
+
+.of-mobile-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 4px;
+  border-radius: 999px;
+  transition: all 0.16s ease;
+}
+
+.of-mobile-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.of-mobile-tab.active {
+  color: var(--brand);
+  background: var(--brand-tint-strong);
+}
+
+/* Tabs Strip */
+.of-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+  overflow-x: auto;
+  /* Still scrolls on narrow screens, without a heavy scrollbar under every tab row. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.of-tabs-wrap {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.of-tab {
+  padding: 7px 15px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.of-tab:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.of-tab.active {
+  color: var(--text);
+  background: var(--brand-lime);
+  border-color: rgba(91, 111, 0, 0.25);
+  font-weight: 600;
+}
+
+/* Toast Notification (Granola Floating Charcoal Pill) */
+.of-toast {
+  position: fixed;
+  inset-inline-end: 24px;
+  bottom: 24px;
+  z-index: 60;
+  background: var(--dark-band);
+  border: 1px solid #4e4d4b;
+  color: var(--ink-inverse);
+  padding: 12px 20px;
+  border-radius: 9999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(41, 41, 41, 0.22);
+}
+.of-toast-error {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err);
+  border-radius: 16px;
+}
+
+.of-mobile-nav-strip {
+  display: none;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 960px) {
+  .of-sidebar {
+    display: none;
+  }
+  .of-mobile-nav-strip {
+    display: flex;
+  }
+  .of-grid-4,
+  .of-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .of-pub-links {
+    display: none;
+  }
+  .of-container {
+    padding: 0 20px;
+  }
+  .of-content {
+    padding: 20px 16px 40px;
+  }
+}
+
+@media (max-width: 640px) {
+  .of-grid-4,
+  .of-grid-3,
+  .of-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .of-docs-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .of-hide-xs {
+    display: none !important;
+  }
+  .of-topbar {
+    padding: 0 14px;
+    height: auto;
+    min-height: 58px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .of-macos-window {
+    padding: 18px 18px 24px;
+  }
+  .of-band-olive,
+  .of-band-dark {
+    padding: 64px 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .of-mobile-tabs {
+    display: flex;
+  }
+  .of-portal-desktop-tabs {
+    display: none !important;
+  }
+  .of-portal-wrap {
+    padding: 18px 14px 118px;
+    max-width: 100%;
+  }
+  .of-toast {
+    bottom: 84px;
+    right: 16px;
+    left: 16px;
+    text-align: center;
+  }
+}
+
+/* =========================================================================
+   End-to-End Localization & RTL Layout Support
+   ========================================================================= */
+.of-lang-pill:hover {
+  border-color: var(--border-ink) !important;
+  background: var(--surface-hover) !important;
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] .of-serif {
+  letter-spacing: 0;
+  line-height: 1.25;
+}
+
+[dir="rtl"] .of-sidebar {
+  border-right: none;
+  border-inline-end: 1px solid var(--border);
+}
+
+[dir="rtl"] .of-table th,
+[dir="rtl"] .of-table td {
+  text-align: right;
+}
+
+[dir="rtl"] .of-mono,
+[dir="rtl"] .of-code,
+[dir="rtl"] code,
+[dir="rtl"] pre {
+  direction: ltr;
+  unicode-bidi: embed;
+  text-align: left;
+}
+
+[dir="rtl"] .of-rtl-flip {
+  transform: scaleX(-1);
+}
+
+/* =========================================================================
+   Precision Console Polish: Tabular Numerals, Subtabs & ⌘K Command Palette
+   ========================================================================= */
+.of-kpi-val,
+.of-table td,
+.of-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.of-nav-item:focus:not(:focus-visible),
+.of-tab:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.of-nav-item:focus-visible:not(.active) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  background: transparent;
+}
+
+.of-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.of-cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(33, 33, 33, 0.36);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 16px 24px;
+}
+
+.of-cmdk-dialog {
+  width: 100%;
+  max-width: 560px;
+  background: var(--bg-warm);
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.of-cmdk-input {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: #ffffff;
+  padding: 15px 18px;
+  font-size: 15px;
+  color: var(--text);
+  outline: none;
+}
+
+.of-cmdk-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.of-cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.of-cmdk-item:hover,
+.of-cmdk-item.active {
+  background: var(--brand-tint-strong);
+  border-color: rgba(91, 111, 0, 0.22);
+}
+
+.of-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.of-subtab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.of-subtab.active {
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+@keyframes of-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.of-spin {
+  animation: of-spin 0.9s linear infinite;
+}
+
+
+/* ---------------------------------------------------------------------------
+ * Accessibility baseline (WCAG 2.2 AA)
+ * - 2.4.7 / 2.4.13: a clearly visible keyboard focus indicator on every control
+ *   (the soft lime glow alone was ~1.5:1 against white).
+ * - 2.5.8: minimum 24×24px pointer targets for small buttons.
+ * - 2.3.3: respect "reduce motion".
+ * ------------------------------------------------------------------------- */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.of-input:focus-visible,
+.of-select:focus-visible,
+.of-textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.of-btn-sm {
+  min-height: 28px;
+}
+@media (pointer: coarse) {
+  .of-btn,
+  .of-btn-sm {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Docs header on phones: keep brand, search (as an icon) and the main actions on one row. */
+@media (max-width: 760px) {
+  .of-docs-version,
+  .of-docs-env,
+  .of-docs-search-kbd,
+  .of-docs-search-label {
+    display: none !important;
+  }
+  .of-docs-search {
+    flex: 0 0 auto !important;
+    max-width: none !important;
+  }
+  .of-docs-search .of-btn {
+    width: auto !important;
+    padding-inline: 10px !important;
+  }
+  .of-pub-nav-inner .of-brand,
+  .of-pub-nav-inner a {
+    white-space: nowrap;
+  }
+  .of-docs-actions {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .of-docs-actions .of-lang-pill,
+  .of-docs-actions select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  /* "Back to Home" / "Open Console" stay reachable from the page body and footer. */
+  .of-docs-actions > a.of-btn {
+    display: none !important;
+  }
+}
+
+/* Text for screen readers only (e.g. a page heading the visual design shows another way). */
+.of-sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Skip link: hidden until focused, then the first thing keyboard users see (WCAG 2.4.1). */
+.of-skip-link {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: -60px;
+  z-index: 1000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--text, #1f1f1c);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.of-skip-link:focus {
+  top: 12px;
+  outline: 3px solid var(--brand-lime, #c8e04a);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .of-skip-link {
+    transition: none;
+  }
+}
+main:focus {
+  outline: none;
+}
+
+/* Right-to-left languages: directional icons point the way the text reads. */
+/* (Icons that already carry .of-rtl-flip are excluded so they are not flipped twice.) */
+[dir="rtl"] .lucide-arrow-right:not(.of-rtl-flip),
+[dir="rtl"] .lucide-arrow-left:not(.of-rtl-flip),
+[dir="rtl"] .lucide-chevron-right:not(.of-rtl-flip),
+[dir="rtl"] .lucide-chevron-left:not(.of-rtl-flip),
+[dir="rtl"] .lucide-arrow-up-right:not(.of-rtl-flip) {
+  transform: scaleX(-1);
+}

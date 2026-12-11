@@ -1,0 +1,32 @@
+{
+  "name": "openfiliate",
+  "displayName": "OpenFiliate",
+  "version": "1.0.0",
+  "description": "Add affiliate, referral-link and promo-code tracking with OpenFiliate and run your partner program from Claude Code: six agent skills (quickstart, CLI, web and billing integration, mobile in-app purchases, signed webhooks, partner operations) plus the OpenFiliate Cloud MCP server with OAuth sign-in.",
+  "author": {
+    "name": "OpenFiliate",
+    "url": "https://openfiliate.com"
+  },
+  "homepage": "https://docs.openfiliate.com/developer-quickstart",
+  "repository": "https://github.com/openfiliate/openfiliate",
+  "license": "ELv2",
+  "keywords": [
+    "affiliate",
+    "referral",
+    "partner-program",
+    "promo-codes",
+    "attribution",
+    "mcp",
+    "webhooks"
+  ],
+  "icon": "./apps/self-host/public/icon-512.png",
+  "documentationUrl": "https://docs.openfiliate.com/developer-quickstart",
+  "privacyPolicyUrl": "https://openfiliate.com/privacy",
+  "termsOfServiceUrl": "https://openfiliate.com/terms",
+  "mcpServers": {
+    "openfiliate": {
+      "type": "http",
+      "url": "https://app.openfiliate.com/v1/mcp"
+    }
+  }
+}

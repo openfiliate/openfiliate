@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const KO_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "가이드, SDK, 웹훅 및 API 검색…",
+    searchModalPlaceholder: "StoreKit 2, Safari ITP, Stripe, Shopify, W-9, MCP, OpenAPI 검색…",
+    noSearchResultsPrefix: "일치하는 가이드를 찾을 수 없습니다:",
+    envLive: "환경: 라이브",
+    envSandbox: "환경: 샌드박스",
+    customizeKeys: "API 키 설정",
+    copyMarkdown: "Markdown 복사",
+    copiedForLlm: "LLM용 복사 완료 ✓",
+    aiSetupButton: "AI 설정 프롬프트",
+    aiSetupTitle: "원클릭 AI 코딩 에이전트 빠른 설정",
+    aiSetupSubtitle:
+      "언어/프레임워크와 결제 제공업체를 선택하세요 — Claude Code, Cursor, Antigravity, Codex, Windsurf용 가드레일 검증 완료 설정 프롬프트를 바로 복사할 수 있습니다.",
+    aiSetupStackLabel: "기술 스택 / 공식 SDK",
+    aiSetupBillingLabel: "결제 / 모바일 인앱 결제(IAP) 제공업체",
+    aiSetupCopyBtn: "AI 에이전트용 프롬프트 복사",
+    aiSetupCopiedBtn: "프롬프트 복사됨 ✓",
+    aiSetupSkillsCmdBtn: "npx skills add 복사",
+    aiSpecsHeading: "AI 및 머신 스펙",
+    minReadSuffix: "분 소요",
+    onThisPage: "이 페이지 목차",
+    previous: "이전",
+    next: "다음",
+    helpfulQuestion: "이 연동 가이드가 도움이 되었나요?",
+    yes: "예",
+    needsDetail: "보충 설명 필요",
+    thanksFeedback: "피드백을 보내주셔서 감사합니다!",
+    calloutBestPractice: "모범 사례",
+    calloutImportant: "중요",
+    calloutSecurity: "보안 및 원장 불변성",
+    calloutArchitecture: "아키텍처 참고",
+    simulatorTitle: "대화형 순수익 기준 및 복식부기 커미션 시뮬레이터",
+    playgroundTitle: "대화형 API 플레이그라운드",
+    copyBtn: "복사",
+    copiedBtn: "복사됨",
+  },
+  categories: {
+    "getting-started": "시작하기",
+    attribution: "웹 및 모바일 어트리뷰션",
+    commerce: "결제 및 커머스",
+    "finance-tax": "원장, 정산 및 세무",
+    "platform-ai": "도메인, 앱 및 AI MCP",
+    "api-ops": "웹훅, API 및 운영",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

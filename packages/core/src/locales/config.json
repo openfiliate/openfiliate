@@ -1,0 +1,91 @@
+{
+  "defaultLocale": "en",
+  "fallbackLocale": "en",
+  "localePrefix": "as-needed",
+  "queryParam": "lang",
+  "cookieName": "of_lang",
+  "storageKey": "of_locale",
+  "headerName": "X-OpenFiliate-Locale",
+  "locales": [
+    {
+      "code": "en",
+      "label": "English",
+      "nativeLabel": "English",
+      "intlLocale": "en-US",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "zh-CN",
+      "label": "Simplified Chinese",
+      "nativeLabel": "简体中文",
+      "intlLocale": "zh-CN",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "zh-TW",
+      "label": "Traditional Chinese",
+      "nativeLabel": "繁體中文",
+      "intlLocale": "zh-TW",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "ja",
+      "label": "Japanese",
+      "nativeLabel": "日本語",
+      "intlLocale": "ja-JP",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "ko",
+      "label": "Korean",
+      "nativeLabel": "한국어",
+      "intlLocale": "ko-KR",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "es",
+      "label": "Spanish",
+      "nativeLabel": "Español",
+      "intlLocale": "es-ES",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "fr",
+      "label": "French",
+      "nativeLabel": "Français",
+      "intlLocale": "fr-FR",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "de",
+      "label": "German",
+      "nativeLabel": "Deutsch",
+      "intlLocale": "de-DE",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "pt-BR",
+      "label": "Portuguese (Brazil)",
+      "nativeLabel": "Português (BR)",
+      "intlLocale": "pt-BR",
+      "dir": "ltr",
+      "enabled": true
+    },
+    {
+      "code": "ar",
+      "label": "Arabic",
+      "nativeLabel": "العربية",
+      "intlLocale": "ar-SA",
+      "dir": "rtl",
+      "enabled": true
+    }
+  ]
+}

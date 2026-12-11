@@ -1,0 +1,30 @@
+{
+  "name": "@openfiliate/web-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openfiliate/ui": "workspace:*",
+    "@tanstack/react-query": "^5.71.10",
+    "@tanstack/react-router": "^1.114.27",
+    "@tanstack/react-table": "^8.21.2",
+    "better-auth": "^1.2.12",
+    "lucide-react": "^0.487.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.3"
+  },
+  "license": "ELv2"
+}

@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const JA_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "導入ガイド、SDK、Webhook、APIを検索…",
+    searchModalPlaceholder: "StoreKit 2、Safari ITP、Stripe、Shopify、W-9、MCP、OpenAPIを検索…",
+    noSearchResultsPrefix: "一致するガイドが見つかりませんでした：",
+    envLive: "環境: 本番環境",
+    envSandbox: "環境: サンドボックス",
+    customizeKeys: "APIキーを設定",
+    copyMarkdown: "Markdownをコピー",
+    copiedForLlm: "LLM用にコピー済み ✓",
+    aiSetupButton: "AI導入プロンプト",
+    aiSetupTitle: "AIコーディングエージェント ワンクリック導入",
+    aiSetupSubtitle:
+      "技術スタック／フレームワークと決済プロバイダを選択し、Claude Code、Cursor、Antigravity、Codex、Windsurfにそのまま貼り付けられるガードレール検証済みセットアッププロンプトをコピーできます。",
+    aiSetupStackLabel: "技術スタック / 公式SDK",
+    aiSetupBillingLabel: "決済・課金 / モバイルアプリ内課金プロバイダ",
+    aiSetupCopyBtn: "AIエージェント用プロンプトをコピー",
+    aiSetupCopiedBtn: "プロンプトをコピーしました ✓",
+    aiSetupSkillsCmdBtn: "npx skills add をコピー",
+    aiSpecsHeading: "AI・機械可読仕様",
+    minReadSuffix: "分で読了",
+    onThisPage: "このページの目次",
+    previous: "前のページ",
+    next: "次のページ",
+    helpfulQuestion: "この導入ガイドは役に立ちましたか？",
+    yes: "はい",
+    needsDetail: "詳細が必要",
+    thanksFeedback: "フィードバックありがとうございます！",
+    calloutBestPractice: "ベストプラクティス",
+    calloutImportant: "重要",
+    calloutSecurity: "セキュリティ＆台帳不変条件",
+    calloutArchitecture: "アーキテクチャ解説",
+    simulatorTitle: "純収益ベース＆複式簿記報酬シミュレーター",
+    playgroundTitle: "インタラクティブ API プレイグラウンド",
+    copyBtn: "コピー",
+    copiedBtn: "コピー済み",
+  },
+  categories: {
+    "getting-started": "はじめに",
+    attribution: "Web・モバイル計測",
+    commerce: "決済・ECプラットフォーム連携",
+    "finance-tax": "複式簿記台帳・報酬支払い・税務",
+    "platform-ai": "独自ドメイン・拡張アプリ・AI MCP",
+    "api-ops": "Webhook・API・運用と移行",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

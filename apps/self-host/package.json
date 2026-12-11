@@ -1,0 +1,41 @@
+{
+  "name": "@openfiliate/self-host",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "migrate:local": "cf d1 migrations apply openfiliate-db --local",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openfiliate/api-engine": "workspace:*",
+    "@openfiliate/auth": "workspace:*",
+    "@openfiliate/core": "workspace:*",
+    "@openfiliate/db": "workspace:*",
+    "@openfiliate/durable-objects": "workspace:*",
+    "@openfiliate/ui": "workspace:*",
+    "@openfiliate/web-app": "workspace:*",
+    "@tanstack/react-query": "^5.71.10",
+    "@tanstack/react-router": "^1.114.27",
+    "@tanstack/react-table": "^8.21.2",
+    "hono": "^4.7.5",
+    "lucide-react": "^0.487.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "rc",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "cf": "1.0.0-rc.7",
+    "vite": "^7.0.0"
+  },
+  "license": "ELv2"
+}

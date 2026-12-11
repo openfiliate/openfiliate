@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const DE_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "Guides, SDKs, Webhooks & API durchsuchen…",
+    searchModalPlaceholder: "StoreKit 2, Safari ITP, Stripe, Shopify, W-9, MCP, OpenAPI suchen…",
+    noSearchResultsPrefix: "Keine passenden Guides gefunden für",
+    envLive: "Umgebung: Live",
+    envSandbox: "Umgebung: Sandbox",
+    customizeKeys: "API-Keys anpassen",
+    copyMarkdown: "Markdown kopieren",
+    copiedForLlm: "Für LLM kopiert ✓",
+    aiSetupButton: "KI-Setup-Prompt",
+    aiSetupTitle: "1-Klick-Schnelleinrichtung für KI-Coding-Agenten",
+    aiSetupSubtitle:
+      "Wähle Sprache/Framework und Billing-Anbieter — kopiere einen vollständigen, richtliniengeprüften Setup-Prompt für Claude Code, Cursor, Antigravity, Codex oder Windsurf.",
+    aiSetupStackLabel: "Tech-Stack / Offizielles SDK",
+    aiSetupBillingLabel: "Billing- / Mobile-IAP-Anbieter",
+    aiSetupCopyBtn: "Prompt für KI-Agenten kopieren",
+    aiSetupCopiedBtn: "Prompt kopiert ✓",
+    aiSetupSkillsCmdBtn: "npx skills add kopieren",
+    aiSpecsHeading: "KI- & Maschinenspezifikationen",
+    minReadSuffix: "Min. Lesezeit",
+    onThisPage: "Auf dieser Seite",
+    previous: "Zurück",
+    next: "Weiter",
+    helpfulQuestion: "War dieser Integrations-Guide hilfreich?",
+    yes: "Ja",
+    needsDetail: "Mehr Details nötig",
+    thanksFeedback: "Vielen Dank für dein Feedback!",
+    calloutBestPractice: "BEST PRACTICE",
+    calloutImportant: "WICHTIG",
+    calloutSecurity: "SICHERHEITS- & LEDGER-INVARIANTE",
+    calloutArchitecture: "ARCHITEKTURHINWEIS",
+    simulatorTitle: "Interaktiver Nettobasis- & Doppik-Provisionssimulator",
+    playgroundTitle: "Interaktiver API-Playground",
+    copyBtn: "Kopieren",
+    copiedBtn: "Kopiert",
+  },
+  categories: {
+    "getting-started": "Erste Schritte",
+    attribution: "Web- & Mobile-Attribution",
+    commerce: "Billing & E-Commerce",
+    "finance-tax": "Ledger, Auszahlungen & Steuern",
+    "platform-ai": "Domains, Apps & KI-MCP",
+    "api-ops": "Webhooks, API & Betrieb",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

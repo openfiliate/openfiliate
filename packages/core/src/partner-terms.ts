@@ -1,0 +1,64 @@
+/**
+ * Plain-language commission terms and payout timing for partners, derived only from the
+ * program's real configuration. Nothing here invents a rate: if no rule exists, terms are null.
+ */
+export interface PartnerCommissionTerms {
+  calcType: "percentage" | "flat" | "hybrid";
+  initialRateBps: number;
+  renewalRateBps: number;
+  flatAmountMinor: number;
+  recurrenceMode: "one_time" | "recurring_capped" | "recurring_lifetime";
+  maxRecurringPayments: number | null;
+  maxRecurringDays: number | null;
+}
+
+const pct = (bps: number) => {
+  const v = bps / 100;
+  return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
+};
+
+/** e.g. "20% of each payment for 12 months" / "$50 per new customer" / "20% of the first payment". */
+export function describeCommissionTerms(
+  terms: PartnerCommissionTerms | null,
+  formatMoney: (minor: number) => string,
+): string | null {
+  if (!terms) return null;
+  const base =
+    terms.calcType === "flat"
+      ? `${formatMoney(terms.flatAmountMinor)} per sale`
+      : terms.calcType === "hybrid"
+        ? `${formatMoney(terms.flatAmountMinor)} + ${pct(terms.initialRateBps)} of each payment`
+        : `${pct(terms.initialRateBps)} of each payment`;
+  if (terms.recurrenceMode === "one_time") {
+    return terms.calcType === "flat" ? `${formatMoney(terms.flatAmountMinor)} per new customer` : `${pct(terms.initialRateBps)} of the first payment`;
+  }
+  const renewalNote =
+    terms.calcType !== "flat" && terms.renewalRateBps > 0 && terms.renewalRateBps !== terms.initialRateBps
+      ? ` (${pct(terms.initialRateBps)} first payment, then ${pct(terms.renewalRateBps)})`
+      : "";
+  if (terms.recurrenceMode === "recurring_capped") {
+    if (terms.maxRecurringPayments) return `${base} for up to ${terms.maxRecurringPayments} payments${renewalNote}`;
+    if (terms.maxRecurringDays) {
+      const months = Math.round(terms.maxRecurringDays / 30);
+      return `${base} for ${months >= 1 ? `${months} month${months === 1 ? "" : "s"}` : `${terms.maxRecurringDays} days`}${renewalNote}`;
+    }
+  }
+  return `${base} for as long as the customer stays${renewalNote}`;
+}
+
+export type PayoutScheduleFrequency = "manual" | "weekly" | "monthly_1st" | "instant_on_request";
+
+/** Next scheduled payout run (UTC), or null when payouts are manual / on request. */
+export function nextScheduledPayoutAt(frequency: string | null | undefined, nowMs = Date.now()): number | null {
+  const d = new Date(nowMs);
+  if (frequency === "monthly_1st") {
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  }
+  if (frequency === "weekly") {
+    // Runs on Mondays (UTC).
+    const dow = d.getUTCDay();
+    const daysUntilMonday = (8 - dow) % 7 || 7;
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysUntilMonday);
+  }
+  return null;
+}

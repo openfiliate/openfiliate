@@ -1,0 +1,499 @@
+/* Home, Programs and console-shell styles (scoped with the `of-hp-` prefix). */
+
+/* ---------- Shell: page header, sidebar divider ---------- */
+.of-hp-pagehead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 16px;
+}
+.of-hp-pagehead h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--text-strong, var(--text));
+}
+.of-hp-pagehead p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.of-hp-nav-divider {
+  margin: 14px 12px 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.of-hp-test-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  background: var(--warn-bg, #fef5d4);
+  border-bottom: 1px solid var(--warn-border, rgba(180, 120, 0, 0.3));
+}
+.of-hp-test-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: var(--warn, #b45309);
+  color: #fff;
+}
+
+/* ---------- Command palette ---------- */
+.of-hp-cmdk-group {
+  padding: 8px 14px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---------- Empty state: one sentence, one button ---------- */
+.of-hp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 28px 16px;
+  border: 1px dashed var(--border-strong, var(--border));
+  border-radius: 16px;
+  background: var(--bg);
+}
+.of-hp-empty p {
+  margin: 0;
+  max-width: 460px;
+  color: var(--text-secondary, var(--muted));
+  font-size: 14px;
+}
+
+/* ---------- Home: Get started checklist ---------- */
+.of-hp-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.of-hp-checklist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.of-hp-checklist-head h2 {
+  margin: 0;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.of-hp-progress {
+  width: 96px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+.of-hp-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  transition: width 0.3s;
+}
+.of-hp-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.of-hp-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  min-height: 52px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.of-hp-step[data-next="true"] {
+  background: var(--brand-tint);
+  border-color: var(--ok-border, var(--brand));
+}
+.of-hp-step[data-done="true"] .of-hp-step-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.of-hp-step-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+.of-hp-step-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.of-hp-step-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.of-hp-step-desc {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.of-hp-step-action {
+  flex: 0 0 auto;
+  min-width: 132px;
+  display: flex;
+  justify-content: flex-end;
+}
+/* The next step's button is the one primary action on the page. */
+.of-hp-step[data-next="true"] .of-hp-step-action .of-btn {
+  background: var(--brand);
+  color: var(--brand-on);
+  border-color: var(--brand);
+}
+.of-hp-step[data-next="true"] .of-hp-step-action .of-btn:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+}
+.of-hp-suffix {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.of-hp-suffix > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- Home: Needs attention ---------- */
+.of-hp-attention {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  min-height: 64px;
+}
+.of-hp-attention-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--warn-border, var(--border));
+  background: var(--warn-bg, var(--bg));
+  color: inherit;
+  text-decoration: none;
+}
+.of-hp-attention-item:hover {
+  border-color: var(--brand);
+}
+.of-hp-attention-item[data-tone="err"] {
+  border-color: var(--err-border, var(--border));
+  background: var(--err-bg, var(--bg));
+}
+.of-hp-attention-count {
+  font-size: 22px;
+  font-weight: 700;
+  min-width: 2ch;
+}
+.of-hp-attention-label {
+  font-size: 13px;
+  line-height: 1.3;
+}
+.of-hp-allclear {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- Disclosure (Developer details, Advanced) ---------- */
+.of-hp-disclosure > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  list-style-position: inside;
+}
+.of-hp-disclosure[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* ---------- Programs ---------- */
+.of-hp-program-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.of-hp-program-head h2 {
+  margin: 0;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.of-hp-program-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.of-hp-program-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.of-hp-program-chip[aria-pressed="true"] {
+  background: var(--brand-tint);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.of-hp-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.of-hp-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.of-hp-summary dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.of-hp-summary dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.of-hp-linkbtn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--brand);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.of-hp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.of-hp-section:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+.of-hp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.of-hp-section-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+}
+.of-hp-field-help {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.of-hp-field-error {
+  font-size: 11.5px;
+  color: var(--err);
+}
+.of-hp-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  align-self: flex-start;
+}
+.of-hp-segmented label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.of-hp-segmented input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.of-hp-segmented label:has(input:checked) {
+  background: var(--brand-tint-strong, var(--brand-tint));
+  font-weight: 600;
+}
+.of-hp-segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.of-hp-savebar {
+  /* Fixed, so showing or hiding it never moves the page. */
+  position: fixed;
+  z-index: 40;
+  bottom: 20px;
+  inset-inline-end: 24px;
+  width: min(520px, calc(100vw - 48px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--brand);
+  background: var(--surface-elevated, var(--bg));
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+.of-hp-savebar[data-dirty="false"] {
+  display: none;
+}
+
+/* Collapsed cards (tiers, special rates, bonuses, partner rules) */
+.of-hp-ccard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.of-hp-ccard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.of-hp-ccard-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.of-hp-ccard-titles h3 {
+  margin: 0;
+  font-size: 14.5px;
+}
+.of-hp-ccard-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.of-hp-ccard-summary {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding-inline-start: 24px;
+}
+.of-hp-ccard-chevron {
+  transition: transform 0.18s ease;
+  flex: 0 0 auto;
+}
+.of-hp-ccard-toggle[aria-expanded="true"] .of-hp-ccard-chevron {
+  transform: rotate(90deg);
+}
+.of-hp-subform {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.of-hp-rowlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.of-hp-rowlist > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .of-hp-progress > span,
+  .of-hp-ccard-chevron {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .of-hp-step {
+    flex-wrap: wrap;
+  }
+  .of-hp-step-action {
+    min-width: 0;
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline-start: 30px;
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "openfiliate-selfhost",
+  "main": "apps/self-host/src/index.ts",
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "placement": {
+    "mode": "smart"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.25
+    }
+  },
+  "assets": {
+    "directory": "apps/self-host/.cloudflare/output/v1/workers/default/assets",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/assets/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "openfiliate-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "packages/db/migrations"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "r2_buckets": [
+    {
+      "binding": "ASSETS_R2",
+      "bucket_name": "openfiliate-assets"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE_KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "EVENTS_QUEUE",
+        "queue": "openfiliate-selfhost-events"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "openfiliate-selfhost-events",
+        "dead_letter_queue": "openfiliate-selfhost-events-dlq"
+      }
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "COUPON_DO", "class_name": "CouponCoordinatorDO" },
+      { "name": "LEDGER_DO", "class_name": "ProgramLedgerDO" },
+      { "name": "LIVE_DO", "class_name": "LiveStreamDO" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CouponCoordinatorDO", "ProgramLedgerDO", "LiveStreamDO"]
+    }
+  ],
+  "workflows": [
+    {
+      "name": "openfiliate-selfhost-maturation",
+      "binding": "MATURATION_WF",
+      "class_name": "CommissionMaturationWorkflow"
+    },
+    {
+      "name": "openfiliate-selfhost-payout-export",
+      "binding": "PAYOUT_WF",
+      "class_name": "PayoutExportWorkflow"
+    },
+    {
+      "name": "openfiliate-selfhost-partner-lifecycle",
+      "binding": "PARTNER_WF",
+      "class_name": "PartnerLifecycleWorkflow"
+    },
+    {
+      "name": "openfiliate-selfhost-webhook-delivery",
+      "binding": "WEBHOOK_WF",
+      "class_name": "WebhookDeliveryWorkflow"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "BRAND_NAME": "OpenFiliate Self-Hosted"
+  }
+}

@@ -1,0 +1,14 @@
+/* Partner portal account panel. Uses existing design tokens only. */
+.of-portal-account-danger {
+  border-color: var(--danger-border, var(--border));
+}
+.of-portal-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 480px) {
+  .of-portal-account-actions > * {
+    flex: 1 1 100%;
+  }
+}

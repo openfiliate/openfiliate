@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "UrtiO+TV/rc=",
+  "success": true,
+  "projectFilePath": "/Users/zhang/projects/openfiliate/openfiliate/sdks/sdk-dotnet/OpenFiliate.Sdk.csproj",
+  "expectedPackageFiles": [
+    "/Users/zhang/.nuget/packages/microsoft.netcore.app.ref/8.0.34/microsoft.netcore.app.ref.8.0.34.nupkg.sha512",
+    "/Users/zhang/.nuget/packages/microsoft.aspnetcore.app.ref/8.0.34/microsoft.aspnetcore.app.ref.8.0.34.nupkg.sha512"
+  ],
+  "logs": []
+}

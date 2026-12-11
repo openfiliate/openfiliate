@@ -1,0 +1,17 @@
+{
+  "name": "openfiliate",
+  "description": "OpenFiliate plugins for Claude Code: agent skills and the remote MCP server for affiliate, referral and creator programs.",
+  "owner": {
+    "name": "OpenFiliate",
+    "url": "https://openfiliate.com"
+  },
+  "plugins": [
+    {
+      "name": "openfiliate",
+      "source": "./",
+      "description": "Agent skills for integrating OpenFiliate (quickstart, CLI, web and billing, mobile IAP, signed webhooks, partner operations) plus the OpenFiliate Cloud MCP server (OAuth sign-in, no keys to paste).",
+      "category": "development",
+      "homepage": "https://docs.openfiliate.com/developer-quickstart"
+    }
+  ]
+}

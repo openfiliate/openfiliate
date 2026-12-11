@@ -1,0 +1,28 @@
+{
+  "name": "OpenFiliate — Affiliate Links, Creator Codes & Global Payouts",
+  "short_name": "OpenFiliate",
+  "description": "Unified web affiliate links, iOS & Android creator promo codes, sponsorship briefs, and $0 BYOK global payouts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fcfcf8",
+  "theme_color": "#5b6f00",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

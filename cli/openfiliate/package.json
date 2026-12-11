@@ -1,0 +1,37 @@
+{
+  "name": "@openfiliate/cli",
+  "version": "0.1.1",
+  "description": "OpenFiliate developer CLI: sign in, wire tracking into your app, test conversions and webhooks, and connect AI agents (MCP + skills).",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://docs.openfiliate.com/cli",
+  "keywords": [
+    "openfiliate",
+    "affiliate",
+    "referral",
+    "partner",
+    "cli",
+    "mcp",
+    "webhooks"
+  ],
+  "bin": {
+    "openfiliate": "./src/cli.mjs"
+  },
+  "files": [
+    "src",
+    "skills",
+    "templates",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "typecheck": "node scripts/check.mjs",
+    "build": "node scripts/check.mjs",
+    "prepack": "node scripts/bundle-skills.mjs && node scripts/check.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

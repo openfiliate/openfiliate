@@ -1,0 +1,19 @@
+Elastic License 2.0 (ELv2) — Self-Hosted Use Only
+
+Copyright (c) 2026 OpenFiliate Inc. All Rights Reserved.
+
+1. License Grant (Self-Hosted Use for Your Own Business Only)
+Licensor hereby grants to you a non-exclusive, worldwide, royalty-free, non-transferable, non-sublicensable right and license to use, copy, distribute, make available, and prepare derivative works of the software in this repository solely for your own internal business operations and to operate an affiliate, referral, or creator program for your own products and services ("Self-Hosted Use"), in each case subject to the limitations and conditions below.
+
+2. Limitations (No Hosted SaaS or Third-Party Platform Use)
+2.1 You may NOT provide the software (or any modified version or derivative work) to third parties as a hosted, managed, or multi-tenant service, Software-as-a-Service (SaaS), affiliate network, or marketplace, where the service provides users with access to any substantial set of the features or functionality of the software.
+2.2 You may NOT circumvent, remove, or alter any license key, entitlement, or technical limitation in the software, nor obscure or remove any copyright, trademark, or license notices.
+
+3. Client SDK Exception (MIT License for `sdks/*`)
+Notwithstanding Sections 1 and 2 above, the client integration SDK packages located under `sdks/` (`@openfiliate/tracking-script`, `@openfiliate/sdk-web`, `@openfiliate/sdk-mobile`, and `@openfiliate/sdk-server`) are licensed under the MIT License so you may freely bundle and distribute them inside your own web, mobile, and backend applications.
+
+4. Patents & Trademarks
+No trademark or brand license is granted to the "OpenFiliate" name or logos except as reasonably necessary for attribution notices. Any patent license granted terminates immediately if you institute patent litigation alleging that the software infringes a patent.
+
+5. Disclaimer of Warranty & Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

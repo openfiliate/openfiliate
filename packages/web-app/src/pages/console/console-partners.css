@@ -1,0 +1,349 @@
+/* Partners & Orders console flows (add partner, promo codes, bonuses, briefs, order review). */
+
+.ofp-advanced {
+  border: 1px solid var(--border, rgba(41, 41, 41, 0.12));
+  border-radius: 12px;
+  padding: 0;
+  background: var(--surface-white, #fff);
+}
+.ofp-advanced > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted, #6b6b66);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.ofp-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.ofp-advanced > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.ofp-advanced[open] > summary::before {
+  transform: rotate(45deg);
+}
+.ofp-advanced > summary:focus-visible {
+  outline: 2px solid var(--brand, #5b6f00);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+.ofp-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 12px 12px;
+}
+
+.ofp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ofp-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+.ofp-hint {
+  font-size: 11.5px;
+  color: var(--muted, #6b6b66);
+}
+.ofp-error {
+  font-size: 12px;
+  color: var(--err, #b42318);
+}
+.ofp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ofp-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Switch-like toggle built on a native checkbox (keeps keyboard + screen reader behaviour). */
+.ofp-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ofp-toggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 1px 0 0;
+  border-radius: 999px;
+  background: var(--border-strong, rgba(41, 41, 41, 0.25));
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.ofp-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease;
+}
+.ofp-toggle input:checked {
+  background: var(--brand, #5b6f00);
+}
+.ofp-toggle input:checked::after {
+  transform: translateX(14px);
+}
+[dir="rtl"] .ofp-toggle input:checked::after {
+  transform: translateX(-14px);
+}
+.ofp-toggle input:focus-visible {
+  outline: 2px solid var(--brand, #5b6f00);
+  outline-offset: 2px;
+}
+
+.ofp-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg, #f6f6f1);
+  font-size: 12.5px;
+}
+.ofp-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.ofp-preview-row code,
+.ofp-preview-row .of-mono {
+  word-break: break-all;
+}
+
+.ofp-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ok-border, rgba(91, 111, 0, 0.35));
+  background: var(--brand-tint, #eef3d2);
+  font-size: 12.5px;
+}
+
+/* Filter bar: status chips + removable "active filter" chips. */
+.ofp-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ofp-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.ofp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong, rgba(91, 111, 0, 0.28));
+  background: var(--brand-tint, #eef3d2);
+  font-size: 12px;
+}
+.ofp-chip button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 50%;
+}
+.ofp-chip button:hover,
+.ofp-chip button:focus-visible {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.ofp-inline-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--warn-border, #f59e0b);
+  background: var(--surface-white, #fff);
+}
+.ofp-inline-confirm h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.ofp-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg, #f6f6f1);
+}
+.ofp-kbd-hint {
+  font-size: 11.5px;
+  color: var(--muted, #6b6b66);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.ofp-kbd-hint kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong, rgba(41, 41, 41, 0.25));
+  border-bottom-width: 2px;
+  background: var(--surface-white, #fff);
+  font: 600 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+}
+
+.ofp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.ofp-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-white, #fff);
+  border: 1px solid var(--border, rgba(41, 41, 41, 0.12));
+}
+.ofp-fact-label {
+  font-size: 11.5px;
+  color: var(--muted, #6b6b66);
+}
+.ofp-fact-value {
+  font-size: 14px;
+  font-weight: 650;
+  word-break: break-word;
+}
+
+.ofp-empty-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ofp-linkish {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--brand, #5b6f00);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+/* Row "⋯" menu (a native <details>; positioned as a fixed popover by positionRowMenu). */
+.of-row-menu {
+  position: relative;
+  display: inline-block;
+}
+.of-row-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.of-row-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.of-row-menu > .of-row-menu-pop {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  min-width: 210px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface-white, #fff);
+  border: 1px solid var(--border-strong, rgba(41, 41, 41, 0.18));
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+  z-index: 120;
+}
+.of-row-menu .of-user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  color: var(--text, inherit);
+  cursor: pointer;
+}
+.of-row-menu .of-user-menu-item:hover,
+.of-row-menu .of-user-menu-item:focus-visible {
+  background: var(--surface-hover, rgba(0, 0, 0, 0.05));
+}
+.of-row-menu .of-user-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.of-row-menu .of-menu-danger {
+  color: var(--err, #b42318);
+}
+
+/* Self-hosted app: its global stylesheet has no `.of-empty`, so the empty state is styled here. */
+.of-empty.ofp-empty-cta {
+  text-align: center;
+  padding: 28px 16px;
+  border: 1px dashed var(--border-strong, rgba(41, 41, 41, 0.25));
+  border-radius: 16px;
+  background: var(--bg, #f6f6f1);
+}
+.of-empty.ofp-empty-cta h4 {
+  margin: 0;
+  font-size: 18px;
+}
+.of-empty.ofp-empty-cta p {
+  margin: 0;
+  max-width: 460px;
+}

@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const ZH_CN_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "搜索集成指南、SDK、Webhook 与 API…",
+    searchModalPlaceholder: "搜索 StoreKit 2、Safari ITP、Stripe、Shopify、W-9、MCP、OpenAPI…",
+    noSearchResultsPrefix: "未找到匹配的指南：",
+    envLive: "环境：正式环境",
+    envSandbox: "环境：沙盒测试",
+    customizeKeys: "自定义密钥",
+    copyMarkdown: "复制 Markdown",
+    copiedForLlm: "已复制（适配 LLM）✓",
+    aiSetupButton: "AI 一键接入提示词",
+    aiSetupTitle: "AI 编程助手一键极速接入",
+    aiSetupSubtitle:
+      "选择您的技术栈/框架与计费服务商 —— 一键复制经过安全护栏校验的完整接入提示词，直接粘贴至 Claude Code、Cursor、Antigravity、Codex 或 Windsurf。",
+    aiSetupStackLabel: "技术栈 / 官方 SDK",
+    aiSetupBillingLabel: "支付计费 / 移动端内购服务商",
+    aiSetupCopyBtn: "复制 AI 助手接入提示词",
+    aiSetupCopiedBtn: "提示词已复制 ✓",
+    aiSetupSkillsCmdBtn: "复制 npx skills add 命令",
+    aiSpecsHeading: "AI 与机器可读规范",
+    minReadSuffix: "分钟阅读",
+    onThisPage: "本页目录",
+    previous: "上一篇",
+    next: "下一篇",
+    helpfulQuestion: "这篇集成指南对您有帮助吗？",
+    yes: "有帮助",
+    needsDetail: "需补充细节",
+    thanksFeedback: "感谢您的反馈！",
+    calloutBestPractice: "最佳实践",
+    calloutImportant: "重要提示",
+    calloutSecurity: "安全与账本不变量",
+    calloutArchitecture: "架构说明",
+    simulatorTitle: "净收益基数与复式记账佣金交互模拟器",
+    playgroundTitle: "交互式 API 调试台",
+    copyBtn: "复制",
+    copiedBtn: "已复制",
+  },
+  categories: {
+    "getting-started": "快速入门",
+    attribution: "网页与移动端归因",
+    commerce: "计费与电商集成",
+    "finance-tax": "复式账本、打款与税务",
+    "platform-ai": "自定义域名、应用与 AI MCP",
+    "api-ops": "Webhook、API 与运维迁移",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

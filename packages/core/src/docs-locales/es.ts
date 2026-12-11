@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const ES_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "Buscar guías, SDKs, webhooks y API…",
+    searchModalPlaceholder: "Buscar StoreKit 2, Safari ITP, Stripe, Shopify, W-9, MCP, OpenAPI…",
+    noSearchResultsPrefix: "No se encontraron guías coincidentes para",
+    envLive: "Entorno: Producción",
+    envSandbox: "Entorno: Sandbox",
+    customizeKeys: "Personalizar claves",
+    copyMarkdown: "Copiar Markdown",
+    copiedForLlm: "Copiado para LLM ✓",
+    aiSetupButton: "Prompt de configuración IA",
+    aiSetupTitle: "Configuración rápida en 1 clic para agentes de código IA",
+    aiSetupSubtitle:
+      "Selecciona tu lenguaje/framework y proveedor de pagos — copia un prompt de integración completo y verificado con barreras de seguridad para Claude Code, Cursor, Antigravity, Codex o Windsurf.",
+    aiSetupStackLabel: "Stack tecnológico / SDK oficial",
+    aiSetupBillingLabel: "Proveedor de facturación / IAP móvil",
+    aiSetupCopyBtn: "Copiar prompt para agente IA",
+    aiSetupCopiedBtn: "Prompt copiado ✓",
+    aiSetupSkillsCmdBtn: "Copiar npx skills add",
+    aiSpecsHeading: "Especificaciones para IA y máquinas",
+    minReadSuffix: "min de lectura",
+    onThisPage: "En esta página",
+    previous: "Anterior",
+    next: "Siguiente",
+    helpfulQuestion: "¿Te resultó útil esta guía de integración?",
+    yes: "Sí",
+    needsDetail: "Falta detalle",
+    thanksFeedback: "¡Gracias por tus comentarios!",
+    calloutBestPractice: "BUENA PRÁCTICA",
+    calloutImportant: "IMPORTANTE",
+    calloutSecurity: "SEGURIDAD E INVARIANTE CONTABLE",
+    calloutArchitecture: "NOTA DE ARQUITECTURA",
+    simulatorTitle: "Simulador interactivo de base neta y comisiones por partida doble",
+    playgroundTitle: "Playground interactivo de la API",
+    copyBtn: "Copiar",
+    copiedBtn: "Copiado",
+  },
+  categories: {
+    "getting-started": "Primeros pasos",
+    attribution: "Atribución web y móvil",
+    commerce: "Facturación y comercio",
+    "finance-tax": "Libro mayor, pagos e impuestos",
+    "platform-ai": "Dominios, apps y MCP de IA",
+    "api-ops": "Webhooks, API y operaciones",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

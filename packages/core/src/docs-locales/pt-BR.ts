@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const PT_BR_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "Buscar guias, SDKs, webhooks e API…",
+    searchModalPlaceholder: "Buscar StoreKit 2, Safari ITP, Stripe, Shopify, W-9, MCP, OpenAPI…",
+    noSearchResultsPrefix: "Nenhum guia correspondente encontrado para",
+    envLive: "Amb: Produção",
+    envSandbox: "Amb: Sandbox",
+    customizeKeys: "Personalizar Chaves",
+    copyMarkdown: "Copiar Markdown",
+    copiedForLlm: "Copiado para LLM ✓",
+    aiSetupButton: "Prompt de Setup com IA",
+    aiSetupTitle: "Configuração Rápida em 1 Clique para Agentes de IA",
+    aiSetupSubtitle:
+      "Selecione sua linguagem/framework e provedor de cobrança — copie um prompt completo e validado com guardrails para Claude Code, Cursor, Antigravity, Codex ou Windsurf.",
+    aiSetupStackLabel: "Stack / SDK Oficial",
+    aiSetupBillingLabel: "Provedor de Billing / Mobile IAP",
+    aiSetupCopyBtn: "Copiar Prompt para Agente de IA",
+    aiSetupCopiedBtn: "Prompt Copiado ✓",
+    aiSetupSkillsCmdBtn: "Copiar npx skills add",
+    aiSpecsHeading: "Especificações para IA e Máquinas",
+    minReadSuffix: "min de leitura",
+    onThisPage: "Nesta Página",
+    previous: "Anterior",
+    next: "Próximo",
+    helpfulQuestion: "Este guia de integração foi útil?",
+    yes: "Sim",
+    needsDetail: "Precisa de mais detalhes",
+    thanksFeedback: "Obrigado pelo seu feedback!",
+    calloutBestPractice: "BOAS PRÁTICAS",
+    calloutImportant: "IMPORTANTE",
+    calloutSecurity: "INVARIANTE DE SEGURANÇA E LEDGER",
+    calloutArchitecture: "NOTA DE ARQUITETURA",
+    simulatorTitle: "Simulador Interativo de Base Líquida e Comissão por Partidas Dobradas",
+    playgroundTitle: "Playground Interativo da API",
+    copyBtn: "Copiar",
+    copiedBtn: "Copiado",
+  },
+  categories: {
+    "getting-started": "Primeiros Passos",
+    attribution: "Atribuição Web e Mobile",
+    commerce: "Billing e E-Commerce",
+    "finance-tax": "Ledger, Repasses e Impostos",
+    "platform-ai": "Domínios, Apps e IA MCP",
+    "api-ops": "Webhooks, API e Operações",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};

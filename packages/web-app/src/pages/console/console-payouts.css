@@ -1,0 +1,300 @@
+/* Payouts and Automations pages (scoped `ofp-` classes; shared tokens come from styles.css). */
+
+.ofp-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.ofp-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.ofp-tile-value {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ofp-tile-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ofp-tile-action {
+  margin-top: 6px;
+  align-self: flex-start;
+}
+
+.ofp-pagehead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ofp-views {
+  margin: 0;
+}
+
+.ofp-panel:focus {
+  outline: none;
+}
+
+.ofp-panel:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+}
+
+.ofp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ofp-check-col {
+  width: 36px;
+}
+
+.ofp-check-col input {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.ofp-check-col input:disabled {
+  cursor: not-allowed;
+}
+
+.ofp-row-off td {
+  color: var(--muted);
+}
+
+.ofp-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ofp-paybar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(25, 25, 24, 0.08);
+}
+
+.ofp-paybar strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.ofp-result {
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ofp-result-warn {
+  border-color: var(--warn-border);
+}
+
+.ofp-banner-err {
+  border: 1px solid var(--err);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ofp-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.ofp-dl dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ofp-dl dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ofp-field-error {
+  margin: 4px 0 0;
+  color: var(--err);
+  font-size: 12px;
+}
+
+.ofp-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ofp-choices {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.ofp-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  background: var(--surface);
+}
+
+.ofp-choice:hover {
+  background: var(--surface-hover);
+}
+
+.ofp-choice:has(input:checked) {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand) inset;
+}
+
+.ofp-choice input {
+  margin-top: 3px;
+}
+
+.ofp-choice-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.ofp-choice-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ofp-advanced {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.ofp-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  padding: 4px 0;
+}
+
+.ofp-advanced[open] > summary {
+  margin-bottom: 10px;
+}
+
+.ofp-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+}
+
+.ofp-sentence .of-field {
+  min-width: 180px;
+  flex: 1 1 200px;
+}
+
+.ofp-sentence-word {
+  font-weight: 600;
+  padding-bottom: 9px;
+}
+
+.ofp-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ofp-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ofp-rule {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.ofp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 22px 12px;
+}
+
+.ofp-empty p {
+  margin: 0;
+  max-width: 460px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.ofp-plan {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.ofp-plan-full {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .ofp-paybar {
+    position: static;
+  }
+
+  .ofp-dl {
+    grid-template-columns: 1fr;
+  }
+}

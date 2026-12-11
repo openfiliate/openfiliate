@@ -1,0 +1,1284 @@
+{
+  "GET /": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /_of/of.js": {
+    "class": "public",
+    "reason": "health / first-party tracking script"
+  },
+  "ALL /_of/sdk/*": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "GET /.well-known/agent-skills/:skillName/SKILL.md": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /.well-known/agent-skills/index.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /.well-known/mcp.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /.well-known/mcp/server-card.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /.well-known/skills/:skillName/SKILL.md": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /.well-known/skills/index.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "ALL /api/auth/*": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "GET /app": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /app/*": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "POST /auth/forgot-password": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "GET /auth/invite/:token": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "GET /auth/login": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /auth/login": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /auth/logout": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /auth/reset-password": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /auth/setup": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /auth/two-factor/verify": {
+    "class": "public",
+    "reason": "authentication endpoint (second sign-in step; needs the signed pending cookie)"
+  },
+  "GET /auth/account/security": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/two-factor/setup": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/two-factor/enable": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/two-factor/disable": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/two-factor/recovery-codes": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/sessions/revoke-others": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "DELETE /auth/account/sessions/:sessionId": {
+    "class": "public",
+    "reason": "signed-in person's own sessions only (DELETE ... WHERE user_id = caller; tests/brand-account-security.test.ts)"
+  },
+  "POST /auth/account/password": {
+    "class": "public",
+    "reason": "signed-in person's own account security (self-scoped, no tenant ids; tests/brand-account-security.test.ts)"
+  },
+  "PUT /auth/account/workspace-policy": {
+    "class": "public",
+    "reason": "owner-only, caller's own workspace (actor.orgId); tests/brand-account-security.test.ts"
+  },
+  "GET /auth/signup": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "GET /auth/status": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "GET /c/:code": {
+    "class": "public",
+    "reason": "public short-link / vanity promo redirect"
+  },
+  "GET /c/:program/:code": {
+    "class": "public",
+    "reason": "public short-link / vanity promo redirect"
+  },
+  "GET /docs": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/:mdFile": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/*": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/llms-full.txt": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/llms.txt": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/openapi.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/oss/:mdFile": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/oss/llms-full.txt": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /docs/oss/llms.txt": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /favicon.svg": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /health": {
+    "class": "public",
+    "reason": "health / first-party tracking script"
+  },
+  "POST /health": {
+    "class": "public",
+    "reason": "health / first-party tracking script"
+  },
+  "GET /join": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /logo-dark.svg": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /logo.svg": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /mark.svg": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "DELETE /mcp": {
+    "class": "merchant",
+    "allow": {
+      "viewerMutation": "ends the caller's own MCP session; changes no workspace data"
+    }
+  },
+  "GET /mcp": {
+    "class": "public",
+    "reason": "MCP CORS preflight / transport probe (tools/call requires bearer auth)"
+  },
+  "OPTIONS /mcp": {
+    "class": "public",
+    "reason": "MCP CORS preflight / transport probe (tools/call requires bearer auth)"
+  },
+  "POST /mcp": {
+    "class": "merchant"
+  },
+  "GET /of.js": {
+    "class": "public",
+    "reason": "health / first-party tracking script"
+  },
+  "GET /openapi.json": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /portal": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /portal/:tab": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "POST /portal/api/account/erase": {
+    "class": "partner"
+  },
+  "GET /portal/api/account/export": {
+    "class": "partner"
+  },
+  "POST /portal/api/account/leave": {
+    "class": "partner"
+  },
+  "POST /portal/api/auth/google-session": {
+    "class": "public",
+    "reason": "Google ID-token sign-in (token verified server-side)"
+  },
+  "POST /portal/api/auth/magic-link/consume": {
+    "class": "public",
+    "reason": "consumes a single-use emailed sign-in token"
+  },
+  "POST /portal/api/auth/magic-link/request": {
+    "class": "public",
+    "reason": "email sign-in link request; same answer for known and unknown emails"
+  },
+  "GET /portal/api/campaigns": {
+    "class": "partner"
+  },
+  "POST /portal/api/campaigns/:id/apply": {
+    "class": "partner"
+  },
+  "POST /portal/api/claim-coupon": {
+    "class": "partner"
+  },
+  "GET /portal/api/contracts": {
+    "class": "partner"
+  },
+  "POST /portal/api/contracts/:contractId/accept": {
+    "class": "partner"
+  },
+  "GET /portal/api/creatives/:id/file": {
+    "class": "public",
+    "reason": "public creatives are downloadable by anyone with the link; group_private ones require a merchant or in-group partner session"
+  },
+  "GET /portal/api/deals": {
+    "class": "partner"
+  },
+  "POST /portal/api/deals": {
+    "class": "partner"
+  },
+  "POST /portal/api/deliverables": {
+    "class": "partner"
+  },
+  "PATCH /portal/api/deliverables/:id": {
+    "class": "partner"
+  },
+  "GET /portal/api/email-preferences": {
+    "class": "partner"
+  },
+  "PUT /portal/api/email-preferences": {
+    "class": "partner"
+  },
+  "GET /portal/api/email-preferences/unsubscribe": {
+    "class": "public",
+    "reason": "one-click unsubscribe page; authorized by a signed per-partner token"
+  },
+  "POST /portal/api/email-preferences/unsubscribe": {
+    "class": "public",
+    "reason": "RFC 8058 one-click unsubscribe; authorized by a signed per-partner token"
+  },
+  "GET /portal/api/embed/summary": {
+    "class": "partner"
+  },
+  "POST /portal/api/forgot-password": {
+    "class": "public",
+    "reason": "password reset request; same answer for known and unknown emails"
+  },
+  "GET /portal/api/i18n": {
+    "class": "public",
+    "reason": "portal UI translations"
+  },
+  "GET /portal/api/invitations/:token": {
+    "class": "public",
+    "reason": "invitation lookup authorized by the unguessable invitation token"
+  },
+  "POST /portal/api/invitations/:token/accept": {
+    "class": "public",
+    "reason": "invitation acceptance authorized by the unguessable invitation token"
+  },
+  "POST /portal/api/join": {
+    "class": "public",
+    "reason": "partner application form (rate-limited, anti-abuse hook)"
+  },
+  "POST /portal/api/links": {
+    "class": "partner"
+  },
+  "DELETE /portal/api/links/:linkId": {
+    "class": "partner"
+  },
+  "PATCH /portal/api/locale": {
+    "class": "partner"
+  },
+  "POST /portal/api/login": {
+    "class": "public",
+    "reason": "partner sign-in"
+  },
+  "POST /portal/api/logout": {
+    "class": "public",
+    "reason": "clears the caller's own session cookie"
+  },
+  "GET /portal/api/me": {
+    "class": "partner"
+  },
+  "PATCH /portal/api/me": {
+    "class": "partner"
+  },
+  "GET /portal/api/payout-requests": {
+    "class": "partner"
+  },
+  "POST /portal/api/payout-requests": {
+    "class": "partner"
+  },
+  "POST /portal/api/payout-requests/:id/cancel": {
+    "class": "partner"
+  },
+  "PATCH /portal/api/payout-settings": {
+    "class": "partner"
+  },
+  "PUT /portal/api/payout-settings": {
+    "class": "partner"
+  },
+  "GET /portal/api/payouts": {
+    "class": "partner"
+  },
+  "GET /portal/api/payouts/:itemId/receipt": {
+    "class": "partner"
+  },
+  "POST /portal/api/payouts/stripe-connect/onboard": {
+    "class": "partner"
+  },
+  "GET /portal/api/payouts/stripe-connect/linked-account": {
+    "class": "partner"
+  },
+  "POST /portal/api/payouts/stripe-connect/linked-account/confirm": {
+    "class": "partner"
+  },
+  "POST /portal/api/payouts/stripe-connect/linked-account/reject": {
+    "class": "partner"
+  },
+  "GET /portal/api/promo-card.svg": {
+    "class": "public",
+    "reason": "share card image; generic without a session, personalised only for the signed-in partner"
+  },
+  "GET /portal/api/public-default": {
+    "class": "public",
+    "reason": "public program landing data for the default program (name, branding, terms)"
+  },
+  "GET /portal/api/public-program": {
+    "class": "public",
+    "reason": "public program landing data (join page)"
+  },
+  "GET /portal/api/public/:slug": {
+    "class": "public",
+    "reason": "public program landing data by slug (join page)"
+  },
+  "POST /portal/api/register": {
+    "class": "public",
+    "reason": "partner sign-up (rate-limited, anti-abuse hook)"
+  },
+  "POST /portal/api/reset-password": {
+    "class": "public",
+    "reason": "password reset with a signed single-use token"
+  },
+  "POST /portal/api/sso/exchange": {
+    "class": "public",
+    "reason": "exchanges a signed single-use portal SSO token for a session"
+  },
+  "POST /portal/api/switch-program": {
+    "class": "partner"
+  },
+  "GET /portal/api/tax-profile": {
+    "class": "partner"
+  },
+  "PUT /portal/api/tax-profile": {
+    "class": "partner"
+  },
+  "GET /portal/api/tax-1099": {
+    "class": "partner"
+  },
+  "PUT /portal/api/tax-1099/consent": {
+    "class": "partner"
+  },
+  "POST /portal/api/verify-email/confirm": {
+    "class": "public",
+    "reason": "confirms an email with a signed token"
+  },
+  "POST /portal/api/verify-email/send": {
+    "class": "partner"
+  },
+  "GET /portal/join": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /r/:slug": {
+    "class": "public",
+    "reason": "public short-link / vanity promo redirect"
+  },
+  "GET /r/c/:code": {
+    "class": "public",
+    "reason": "public short-link / vanity promo redirect"
+  },
+  "GET /r/c/:program/:code": {
+    "class": "public",
+    "reason": "public short-link / vanity promo redirect"
+  },
+  "GET /site.webmanifest": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /skills/:skillName/SKILL.md": {
+    "class": "public",
+    "reason": "marketing / docs / SPA shell / discovery document"
+  },
+  "GET /t/of.js": {
+    "class": "public",
+    "reason": "health / first-party tracking script"
+  },
+  "GET /v1/affiliates": {
+    "class": "merchant"
+  },
+  "GET /v1/affiliates/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates": {
+    "class": "merchant"
+  },
+  "PATCH /v1/affiliates/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/bonuses": {
+    "class": "merchant"
+  },
+  "GET /v1/affiliates/:id/downline": {
+    "class": "merchant"
+  },
+  "DELETE /v1/affiliates/:id/gdpr-erase": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/gdpr-erase": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/sso-token": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/write-off-clawback": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/bulk-status": {
+    "class": "merchant",
+    "echo": "per-id results echo the requested ids (each answered 404 for foreign ids)"
+  },
+  "GET /v1/analytics/overview": {
+    "class": "merchant"
+  },
+  "GET /v1/analytics/reports/:report": {
+    "class": "merchant",
+    "allow": {
+      "foreignIdStatus": "`:report` is a report name, not an object id; the report is computed over the caller workspace only"
+    }
+  },
+  "GET /v1/analytics/reports/:report/export.csv": {
+    "class": "merchant",
+    "allow": {
+      "foreignIdStatus": "`:report` is a report name, not an object id; the report is computed over the caller workspace only"
+    }
+  },
+  "GET /v1/announcements": {
+    "class": "merchant"
+  },
+  "POST /v1/announcements": {
+    "class": "merchant"
+  },
+  "DELETE /v1/announcements/:id": {
+    "class": "merchant"
+  },
+  "GET /v1/api-keys": {
+    "class": "merchant"
+  },
+  "POST /v1/api-keys": {
+    "class": "merchant"
+  },
+  "DELETE /v1/api-keys/:keyId": {
+    "class": "merchant"
+  },
+  "GET /v1/audit-logs": {
+    "class": "merchant",
+    "echo": "lists the caller's own audit trail, which records the ids the caller acted on"
+  },
+  "GET /v1/audit-logs/export": {
+    "class": "merchant",
+    "echo": "exports the caller's own audit trail"
+  },
+  "POST /v1/auth/logout": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /v1/auth/reset-password": {
+    "class": "public",
+    "reason": "authentication endpoint (sign-in, setup, password reset, invite lookup)"
+  },
+  "POST /v1/campaign-applications/:id/review": {
+    "class": "merchant"
+  },
+  "DELETE /v1/campaigns/:campaignId": {
+    "class": "merchant"
+  },
+  "PATCH /v1/campaigns/:campaignId": {
+    "class": "merchant"
+  },
+  "GET /v1/campaigns/:id/applications": {
+    "class": "merchant"
+  },
+  "GET /v1/commissions": {
+    "class": "merchant"
+  },
+  "GET /v1/commissions/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/commissions/manual": {
+    "class": "merchant"
+  },
+  "GET /v1/connectors": {
+    "class": "merchant"
+  },
+  "POST /v1/connectors": {
+    "class": "merchant"
+  },
+  "DELETE /v1/connectors/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/connectors/:id/test-event": {
+    "class": "merchant"
+  },
+  "GET /v1/conversions": {
+    "class": "merchant"
+  },
+  "GET /v1/conversions/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/conversions": {
+    "class": "merchant"
+  },
+  "POST /v1/conversions/:id/refund": {
+    "class": "merchant"
+  },
+  "POST /v1/conversions/:id/reinstate": {
+    "class": "merchant"
+  },
+  "POST /v1/conversions/:id/review": {
+    "class": "merchant"
+  },
+  "POST /v1/conversions/client-token": {
+    "class": "merchant"
+  },
+  "GET /v1/coupons": {
+    "class": "merchant"
+  },
+  "GET /v1/coupons/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/coupons": {
+    "class": "merchant"
+  },
+  "PATCH /v1/coupons/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/coupons/:id/rotate": {
+    "class": "merchant"
+  },
+  "GET /v1/creatives": {
+    "class": "merchant"
+  },
+  "POST /v1/creatives": {
+    "class": "merchant"
+  },
+  "DELETE /v1/creatives/:id": {
+    "class": "merchant"
+  },
+  "GET /v1/creatives/:id/file": {
+    "class": "merchant"
+  },
+  "POST /v1/creatives/upload": {
+    "class": "merchant"
+  },
+  "GET /v1/customers": {
+    "class": "merchant"
+  },
+  "GET /v1/customers/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/customers": {
+    "class": "merchant"
+  },
+  "PATCH /v1/customers/:id/assign": {
+    "class": "merchant"
+  },
+  "DELETE /v1/customers/:id/gdpr-erase": {
+    "class": "merchant"
+  },
+  "POST /v1/customers/:id/gdpr-erase": {
+    "class": "merchant"
+  },
+  "POST /v1/customers/merge": {
+    "class": "merchant"
+  },
+  "POST /v1/deals/:id/review": {
+    "class": "merchant"
+  },
+  "POST /v1/deliverables/:id/review": {
+    "class": "merchant"
+  },
+  "GET /v1/emails": {
+    "class": "merchant"
+  },
+  "POST /v1/embed/referrals-token": {
+    "class": "merchant"
+  },
+  "GET /v1/export-bundle": {
+    "class": "merchant",
+    "echo": "includes the caller's own audit / request logs"
+  },
+  "GET /v1/fraud-flags": {
+    "class": "merchant"
+  },
+  "GET /v1/i18n": {
+    "class": "merchant"
+  },
+  "GET /v1/imports": {
+    "class": "merchant"
+  },
+  "POST /v1/imports": {
+    "class": "merchant"
+  },
+  "GET /v1/imports/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/imports/:id/cancel": {
+    "class": "merchant"
+  },
+  "POST /v1/imports/competitor": {
+    "class": "merchant"
+  },
+  "POST /v1/ingest/:provider/:token": {
+    "class": "public",
+    "webhook": true,
+    "reason": "inbound provider webhook: secret token in URL + provider signature verification"
+  },
+  "POST /v1/ingest/payouts/:provider/:token": {
+    "class": "public",
+    "webhook": true,
+    "reason": "inbound provider webhook: secret token in URL + provider signature verification"
+  },
+  "DELETE /v1/invitations/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/leads": {
+    "class": "merchant"
+  },
+  "GET /v1/ledger/entries": {
+    "class": "merchant"
+  },
+  "GET /v1/links": {
+    "class": "merchant"
+  },
+  "GET /v1/links/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/links": {
+    "class": "merchant"
+  },
+  "DELETE /v1/links/:id": {
+    "class": "merchant"
+  },
+  "PATCH /v1/links/:id": {
+    "class": "merchant"
+  },
+  "DELETE /v1/mcp": {
+    "class": "merchant",
+    "allow": {
+      "viewerMutation": "ends the caller's own MCP session; changes no workspace data"
+    }
+  },
+  "GET /v1/mcp": {
+    "class": "public",
+    "reason": "MCP CORS preflight / transport probe (tools/call requires bearer auth)"
+  },
+  "OPTIONS /v1/mcp": {
+    "class": "public",
+    "reason": "MCP CORS preflight / transport probe (tools/call requires bearer auth)"
+  },
+  "POST /v1/mcp": {
+    "class": "merchant"
+  },
+  "GET /v1/payout-batches": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-batches": {
+    "class": "merchant"
+  },
+  "GET /v1/payout-batches/:id/export.csv": {
+    "class": "merchant"
+  },
+  "GET /v1/payout-batches/:id/items": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-batches/:id/mark-paid": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-items/:id/fail-unlock": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-items/:id/settle": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-requests/:id/approve": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-requests/:id/reject": {
+    "class": "merchant"
+  },
+  "POST /v1/payout-requests/:id/resolve": {
+    "class": "merchant"
+  },
+  "GET /v1/programs": {
+    "class": "merchant"
+  },
+  "GET /v1/program-templates": {
+    "class": "merchant"
+  },
+  "POST /v1/programs": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id": {
+    "class": "merchant"
+  },
+  "PATCH /v1/programs/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/auto-upgrade-tiers": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/bonuses": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/bonuses": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/bonuses/:bonusId": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/campaign-applications": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/campaigns": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/campaigns": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/commission-rules": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/commission-rules": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/commission-rules/:ruleId": {
+    "class": "merchant"
+  },
+  "PATCH /v1/programs/:id/commission-rules/:ruleId": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/contracts": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/contracts": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/contracts/:contractId": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/deals": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/deliverables": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/groups": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/groups": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/groups/:groupId": {
+    "class": "merchant"
+  },
+  "PATCH /v1/programs/:id/groups/:groupId": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/guardrails": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/guardrails": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/i18n": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/i18n": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/invitations": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/invitations": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/ledger/audit": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/mature": {
+    "class": "merchant",
+    "allow": {
+      "testKeyLiveObject": "programs are shared by live and test mode; maturation runs only over the calling key's own mode (ctx.envMode is passed to the service), and the probe still verifies no live row changes"
+    }
+  },
+  "GET /v1/programs/:id/payout-config": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/payout-config": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/payout-config/credentials/:provider": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/payout-config/test-provider": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/payout-config/stripe-app/link-account": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/payout-config/stripe-app/link-account": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/payout-rails/test-provider": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/payout-requests": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-1099": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-1099/export.csv": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-1099/filing": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-1099/filing/pdf": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/tax-1099/payer": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/tax-1099/filing/recipients": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/tax-1099/file": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/tax-1099/filing/refresh": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/tax-1099/filing/correct": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-dac7": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-dac7/export.csv": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/tax-profiles": {
+    "class": "merchant"
+  },
+  "GET /v1/publishable-key": {
+    "class": "merchant"
+  },
+  "GET /v1/whoami": {
+    "class": "merchant"
+  },
+  "POST /v1/refunds": {
+    "class": "merchant"
+  },
+  "GET /v1/request-logs": {
+    "class": "merchant",
+    "echo": "lists the caller's own API requests, whose paths contain the ids the caller sent"
+  },
+  "GET /v1/review-queue": {
+    "class": "merchant"
+  },
+  "POST /v1/sdk/click": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/clicks": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/clicks/confirm": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key; scoped to the key's org/env/program, returns only a click's remaining window"
+  },
+  "POST /v1/sdk/conversions": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/coupon/redeem": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "GET /v1/sdk/coupon/validate": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/coupon/validate": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/coupons/redeem": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "GET /v1/sdk/coupons/validate": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/coupons/validate": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/customers/identify": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/leads": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/referral-widget": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "POST /v1/sdk/safelinks/mint": {
+    "class": "public",
+    "reason": "SDK edge endpoint authenticated by publishable key / signed client token"
+  },
+  "GET /v1/setup-status": {
+    "class": "merchant"
+  },
+  "POST /v1/tax-profiles/:affiliateId/review": {
+    "class": "merchant"
+  },
+  "GET /v1/team": {
+    "class": "merchant"
+  },
+  "DELETE /v1/team/:userId": {
+    "class": "merchant"
+  },
+  "PATCH /v1/team/:userId": {
+    "class": "merchant"
+  },
+  "DELETE /v1/team/invitations/:tokenHash": {
+    "class": "merchant",
+    "echo": "echoes the token hash from the path"
+  },
+  "POST /v1/team/invite": {
+    "class": "merchant"
+  },
+  "GET /v1/triggers": {
+    "class": "merchant"
+  },
+  "POST /v1/triggers": {
+    "class": "merchant"
+  },
+  "DELETE /v1/triggers/:id": {
+    "class": "merchant"
+  },
+  "GET /v1/webhooks": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks": {
+    "class": "merchant"
+  },
+  "DELETE /v1/webhooks/:id": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks/:id/resume": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks/:id/rotate-secret": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks/:id/test": {
+    "class": "merchant"
+  },
+  "GET /v1/webhooks/deliveries": {
+    "class": "merchant"
+  },
+  "GET /v1/events/stream": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks/deliveries/:id/replay": {
+    "class": "merchant"
+  },
+  "POST /v1/webhooks/payouts/:provider/:token": {
+    "class": "public",
+    "webhook": true,
+    "reason": "inbound provider webhook: secret token in URL + provider signature verification"
+  },
+  "POST /v1/workflows/mature": {
+    "class": "merchant"
+  },
+  "GET /v1/workflows/mature/:instanceId": {
+    "class": "merchant"
+  },
+  "POST /v1/workflows/partner-lifecycle": {
+    "class": "merchant"
+  },
+  "POST /v1/workflows/payout-export": {
+    "class": "merchant"
+  },
+  "GET /v1/workflows/payout-export/:instanceId": {
+    "class": "merchant"
+  },
+  "GET /v1/workflows/runs": {
+    "class": "merchant"
+  },
+  "POST /v1/workflows/webhook-delivery": {
+    "class": "merchant"
+  },
+  "GET /ws/live": {
+    "class": "merchant"
+  },
+  "POST /v1/live/ticket": {
+    "class": "merchant",
+    "allow": {
+      "viewerMutation": "mints a one-minute ticket to open the caller's own read-only live feed; changes no workspace data"
+    }
+  },
+  "POST /v1/ingest/source/:token": {
+    "class": "public",
+    "reason": "payment-provider webhook receiver: secret per-source address plus the provider's own signature"
+  },
+  "GET /v1/webhook-sources/presets": {
+    "class": "merchant"
+  },
+  "GET /v1/webhook-sources": {
+    "class": "merchant"
+  },
+  "POST /v1/webhook-sources": {
+    "class": "merchant"
+  },
+  "PATCH /v1/webhook-sources/:id": {
+    "class": "merchant"
+  },
+  "DELETE /v1/webhook-sources/:id": {
+    "class": "merchant"
+  },
+  "GET /v1/webhook-sources/:id/deliveries": {
+    "class": "merchant"
+  },
+  "GET /v1/webhook-sources/:id/suggestion": {
+    "class": "merchant"
+  },
+  "POST /v1/webhook-sources/:id/preview": {
+    "class": "merchant"
+  },
+  "POST /v1/webhook-sources/:id/replay": {
+    "class": "merchant"
+  },
+  "GET /portal/api/2fa": {
+    "class": "partner"
+  },
+  "POST /portal/api/2fa/setup": {
+    "class": "partner"
+  },
+  "POST /portal/api/2fa/enable": {
+    "class": "partner"
+  },
+  "POST /portal/api/2fa/verify": {
+    "class": "partner"
+  },
+  "POST /portal/api/2fa/disable": {
+    "class": "partner"
+  },
+  "POST /portal/api/2fa/recovery-codes": {
+    "class": "partner"
+  },
+  "GET /v1/affiliates/:id/messages": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/messages": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/messages/read": {
+    "class": "merchant"
+  },
+  "GET /v1/messages/unread": {
+    "class": "merchant"
+  },
+  "GET /portal/api/messages": {
+    "class": "partner"
+  },
+  "GET /portal/api/commissions": {
+    "class": "partner"
+  },
+  "POST /portal/api/mcp-token": {
+    "class": "partner"
+  },
+  "GET /portal/api/mcp-tokens": {
+    "class": "partner"
+  },
+  "DELETE /portal/api/mcp-tokens/:id": {
+    "class": "partner",
+    "paramValues": {
+      "id": ["key_probe_mcp_token"]
+    }
+  },
+  "DELETE /portal/api/mcp-tokens": {
+    "class": "partner"
+  },
+  "OPTIONS /portal/mcp": {
+    "class": "public",
+    "reason": "Partner MCP CORS preflight (every other method requires a partner bearer token)"
+  },
+  "GET /portal/mcp": {
+    "class": "partner"
+  },
+  "DELETE /portal/mcp": {
+    "class": "partner"
+  },
+  "POST /portal/mcp": {
+    "class": "partner"
+  },
+  "POST /portal/api/messages": {
+    "class": "partner"
+  },
+  "POST /portal/api/messages/read": {
+    "class": "partner"
+  },
+  "GET /portal/api/postback": {
+    "class": "partner"
+  },
+  "PUT /portal/api/postback": {
+    "class": "partner"
+  },
+  "DELETE /portal/api/postback": {
+    "class": "partner"
+  },
+  "POST /portal/api/postback/rotate-secret": {
+    "class": "partner"
+  },
+  "POST /portal/api/postback/test": {
+    "class": "partner"
+  },
+  "GET /v1/affiliates/:id/postback": {
+    "class": "merchant"
+  },
+  "GET /portal/api/team": {
+    "class": "partner"
+  },
+  "POST /portal/api/team": {
+    "class": "partner"
+  },
+  "DELETE /portal/api/team/:memberId": {
+    "class": "partner"
+  },
+  "GET /v1/programs/:id/contests": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/contests": {
+    "class": "merchant"
+  },
+  "PATCH /v1/programs/:id/contests/:cid": {
+    "class": "merchant"
+  },
+  "DELETE /v1/programs/:id/contests/:cid": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/contests/:cid/standings": {
+    "class": "merchant"
+  },
+  "GET /portal/api/contests": {
+    "class": "partner"
+  },
+  "GET /v1/affiliates/:id/retainers": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/retainers": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/retainers/:rid/cancel": {
+    "class": "merchant"
+  },
+  "GET /portal/api/retainers": {
+    "class": "partner"
+  },
+  "GET /v1/affiliates/:id/screening": {
+    "class": "merchant"
+  },
+  "POST /v1/affiliates/:id/screening": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/identify-settings": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/identify-settings": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/identify-secret": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/landing-page": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/landing-page": {
+    "class": "merchant"
+  },
+  "POST /v1/programs/:id/landing-page/draft": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/trademark-monitoring": {
+    "class": "merchant"
+  },
+  "PUT /v1/programs/:id/trademark-monitoring": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/trademark-findings": {
+    "class": "merchant"
+  },
+  "GET /portal/api/links/stats": {
+    "class": "partner"
+  },
+  "GET /portal/api/attribution-rules": {
+    "class": "partner"
+  }
+}

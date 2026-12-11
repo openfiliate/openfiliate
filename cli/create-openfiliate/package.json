@@ -1,0 +1,13 @@
+{
+  "name": "create-openfiliate",
+  "version": "1.0.1",
+  "type": "module",
+  "license": "ELv2",
+  "bin": {
+    "create-openfiliate": "./src/cli.mjs"
+  },
+  "scripts": {
+    "typecheck": "node --check src/cli.mjs",
+    "build": "node --check src/cli.mjs"
+  }
+}

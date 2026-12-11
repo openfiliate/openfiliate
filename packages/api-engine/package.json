@@ -1,0 +1,26 @@
+{
+  "name": "@openfiliate/api-engine",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "ELv2",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openfiliate/auth": "workspace:*",
+    "@openfiliate/core": "workspace:*",
+    "@openfiliate/db": "workspace:*",
+    "@openfiliate/durable-objects": "workspace:*",
+    "@openfiliate/integrations": "workspace:*",
+    "@openfiliate/tracking-script": "workspace:*",
+    "hono": "^4.7.5",
+    "zod": "^4.6.6"
+  }
+}

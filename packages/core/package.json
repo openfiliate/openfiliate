@@ -1,0 +1,32 @@
+{
+  "name": "@openfiliate/core",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "ELv2",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./oklch": {
+      "types": "./src/oklch.ts",
+      "import": "./src/oklch.ts"
+    },
+    "./i18n": {
+      "types": "./src/i18n.ts",
+      "import": "./src/i18n.ts"
+    },
+    "./docs": {
+      "types": "./src/docs-catalog.ts",
+      "import": "./src/docs-catalog.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "sideEffects": false
+}

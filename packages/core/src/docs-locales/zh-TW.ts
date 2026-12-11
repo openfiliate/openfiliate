@@ -1,0 +1,51 @@
+import type { LocalizedDocsPack } from "./types.js";
+
+export const ZH_TW_DOCS_PACK: LocalizedDocsPack = {
+  ui: {
+    searchPlaceholder: "搜尋整合指南、SDK、Webhook 與 API…",
+    searchModalPlaceholder: "搜尋 StoreKit 2、Safari ITP、Stripe、Shopify、W-9、MCP、OpenAPI…",
+    noSearchResultsPrefix: "找不到符合的指南：",
+    envLive: "環境：正式環境",
+    envSandbox: "環境：沙盒測試",
+    customizeKeys: "自訂金鑰",
+    copyMarkdown: "複製 Markdown",
+    copiedForLlm: "已複製（支援 LLM）✓",
+    aiSetupButton: "AI 快速串接提示詞",
+    aiSetupTitle: "一鍵產生 AI 程式開發助手串接指令",
+    aiSetupSubtitle:
+      "選擇您的技術堆疊／框架與金流服務商 —— 一鍵複製通過安全護欄驗證的完整設定提示詞，直接貼入 Claude Code、Cursor、Antigravity、Codex 或 Windsurf。",
+    aiSetupStackLabel: "技術堆疊 / 官方 SDK",
+    aiSetupBillingLabel: "帳務金流 / 行動端內購服務商",
+    aiSetupCopyBtn: "複製 AI 助手串接提示詞",
+    aiSetupCopiedBtn: "提示詞已複製 ✓",
+    aiSetupSkillsCmdBtn: "複製 npx skills add 指令",
+    aiSpecsHeading: "AI 與機器可讀規範",
+    minReadSuffix: "分鐘閱讀",
+    onThisPage: "本頁目錄",
+    previous: "上一篇",
+    next: "下一篇",
+    helpfulQuestion: "這篇整合指南對您有幫助嗎？",
+    yes: "有幫助",
+    needsDetail: "需補充細節",
+    thanksFeedback: "感謝您的回饋！",
+    calloutBestPractice: "最佳實踐",
+    calloutImportant: "重要提醒",
+    calloutSecurity: "資安與帳本不變量",
+    calloutArchitecture: "架構說明",
+    simulatorTitle: "淨營收基數與複式簿記佣金互動模擬器",
+    playgroundTitle: "互動式 API 測試台",
+    copyBtn: "複製",
+    copiedBtn: "已複製",
+  },
+  categories: {
+    "getting-started": "快速入門",
+    attribution: "網頁與行動端歸因",
+    commerce: "金流計費與電商串接",
+    "finance-tax": "複式帳本、撥款與稅務",
+    "platform-ai": "自訂網域、擴充應用與 AI MCP",
+    "api-ops": "Webhook、API 與維運遷移",
+  },
+  // Article text comes from the generated translations (split-section-overlays.ts, kept in step with
+  // the English by scripts/docs-i18n); this pack only supplies UI labels and category names.
+  guides: {},
+};
