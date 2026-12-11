@@ -320,6 +320,8 @@ export type QuotaFeature =
   | "byok_auto_payout"
   | "cloud_auto_payout"
   | "list_marketplace"
+  /** The hosted console AI assistant (a Cloud feature; self-hosted deployments don't offer it). */
+  | "ai_assistant"
   | "ingest_conversion"
   | "mutate_workspace";
 
