@@ -258,10 +258,12 @@ export function parseShopifyWebhook(
     fallbackCurrency: string,
     taxesIncluded: boolean,
   ): { refundedMinor: number; refundCurrency: string; isNetOfTax: boolean } => {
-    const refundCurrency = String(
+    // Refund lines carry shop money; refund transactions are in the buyer's presentment currency. The
+    // currency reported is the one the amount was read in (see the transaction fallback below).
+    let refundCurrency = String(
       fallbackCurrency ||
-        txns.find((t) => t.currency)?.currency ||
         refundLines.find((rl) => rl.subtotal_set?.shop_money?.currency_code)?.subtotal_set?.shop_money?.currency_code ||
+        txns.find((t) => t.currency)?.currency ||
         "USD",
     ).toUpperCase();
 
@@ -293,6 +295,8 @@ export function parseShopifyWebhook(
       const validRefundTxns = txns.filter(
         (t) => (!t.kind || t.kind === "refund") && (!t.status || t.status === "success"),
       );
+      const txnCurrency = validRefundTxns.find((t) => t.currency)?.currency;
+      if (txnCurrency) refundCurrency = String(txnCurrency).toUpperCase();
       refundedMinor = validRefundTxns.reduce((sum, t) => {
         const amt = Number(t.amount ?? 0);
         const safeAmt = Number.isFinite(amt) ? Math.max(0, amt) : 0;
@@ -924,7 +928,9 @@ export function parseWooCommerceWebhook(
     const clickId =
       cleanClickId(findMeta(["_openfiliate_click_id", "of_click_id", "_of_clk", "of_cid", "openfiliate_click_id"])) ??
       wcLanding.clickId;
-    const referralHandle = cleanReferralHandle(findMeta(HANDLE_KEYS)) ?? wcLanding.referralHandle;
+    // `_openfiliate_referral_handle` / `_openfiliate_coupon_code` are what the OpenFiliate WordPress
+    // plugin saves on the order at checkout (referral link, promo box or "Referred by" field).
+    const referralHandle = cleanReferralHandle(findMeta(["_openfiliate_referral_handle", ...HANDLE_KEYS])) ?? wcLanding.referralHandle;
     const candidates: string[] = [];
     const pushCode = (raw: unknown) => {
       if (typeof raw === "string" && raw.trim()) {
@@ -932,7 +938,7 @@ export function parseWooCommerceWebhook(
         if (norm && !candidates.includes(norm)) candidates.push(norm);
       }
     };
-    pushCode(findMeta(["_openfiliate_coupon", "of_coupon_code", "_of_cpn", "of_code", "openfiliate_code"]));
+    pushCode(findMeta(["_openfiliate_coupon_code", "_openfiliate_coupon", "of_coupon_code", "_of_cpn", "of_code", "openfiliate_code"]));
     const couponLines = (payload.coupon_lines as Array<{ code?: string }> | undefined) ?? [];
     for (const cl of couponLines) pushCode(cl.code);
     const lineItems = (payload.line_items as Array<{ sku?: string; product_id?: number | string }> | undefined) ?? [];

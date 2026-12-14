@@ -101,6 +101,8 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
           memo TEXT,
           created_at INTEGER NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_journal_tx_reference
+          ON journal_transactions (reference_id, reference_type, tx_type);
         CREATE TABLE IF NOT EXISTS journal_postings (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           tx_seq INTEGER NOT NULL REFERENCES journal_transactions(seq),
@@ -138,6 +140,27 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
       .toArray()[0];
     if (existing) {
       return { seq: existing.seq, txId: existing.tx_id, duplicate: true };
+    }
+
+    // 1a. The canonical commission accrual (`accrual:<commission id>`, also re-posted as a self-heal
+    // at maturation) must not double-book a commission whose accrual already landed under another
+    // key. Integrations once booked their order commissions under their own keys, so the heal at
+    // maturation added the same amount to pending a second time. Only the canonical key is guarded:
+    // deliberate extra accruals on one commission (e.g. a dispute-won restoration) use other keys.
+    if (
+      input.txType === "accrual" &&
+      input.referenceType === "commission" &&
+      input.idempotencyKey === `accrual:${input.referenceId}`
+    ) {
+      const prior = this.ctx.storage.sql
+        .exec<{ seq: number; tx_id: string }>(
+          "SELECT seq, tx_id FROM journal_transactions WHERE tx_type = 'accrual' AND reference_type = 'commission' AND reference_id = ? ORDER BY seq ASC LIMIT 1",
+          input.referenceId,
+        )
+        .toArray()[0];
+      if (prior) {
+        return { seq: prior.seq, txId: prior.tx_id, duplicate: true };
+      }
     }
 
     // 1b. One terminal outcome per payout lock. Settling and unlocking are mutually exclusive ends

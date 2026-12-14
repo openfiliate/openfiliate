@@ -138,6 +138,24 @@ describe("r36: Stripe parser attribution", () => {
     });
     expect(cancel).toMatchObject({ kind: "subscription_canceled", stripeCustomerId: "cus_Qx2" });
   });
+
+  it("leaves the charge of a one-off invoice to invoice.paid on API versions without charge.invoice (no double credit)", () => {
+    const charge = (description: string, invoice?: string) =>
+      parseStripeWebhook({
+        id: `evt_ch_${description.length}_${invoice ?? "none"}`,
+        type: "charge.succeeded",
+        created: 1765180800,
+        data: {
+          object: { id: "ch_inv1", payment_intent: "pi_inv1", status: "succeeded", paid: true, currency: "usd", amount: 9900, amount_captured: 9900, description, ...(invoice ? { invoice } : {}) },
+        },
+      });
+    // basil+: the charge names no invoice, and invoice.paid (keyed by in_...) credits the payment.
+    expect(charge("Payment for Invoice")).toMatchObject({ kind: "noop" });
+    // Older API versions name the invoice, so the shared id deduplicates and the charge is parsed.
+    expect(charge("Payment for Invoice", "in_inv1")).toMatchObject({ kind: "payment_succeeded", additionalOrderIds: ["ch_inv1", "pi_inv1", "in_inv1"] });
+    // An ordinary one-time charge is still credited.
+    expect(charge("Lifetime license")).toMatchObject({ kind: "payment_succeeded", eventKind: "one_time" });
+  });
 });
 
 describe("r36: Shopify parser attribution", () => {
@@ -207,6 +225,32 @@ describe("r36: Shopify parser attribution", () => {
       "refund_or_dispute",
     );
     expect(cancel).toMatchObject({ externalOrderId: "5123456789", fullRefund: true });
+  });
+
+  // Regression: on a multi-currency store the refund-line amount (shop money, USD) was labelled with the
+  // transaction's presentment currency (EUR), so the clawback was converted as if it were euros.
+  it("labels a refund with the currency its amount was read in", () => {
+    const lines = expectKind(
+      parseShopifyWebhook("refunds/create", {
+        id: 9_002,
+        order_id: 5_123_456_789,
+        refund_line_items: [{ subtotal: "50.00", subtotal_set: { shop_money: { amount: "50.00", currency_code: "USD" } } }],
+        transactions: [{ kind: "refund", status: "success", amount: "46.00", currency: "EUR" }],
+      }),
+      "refund_or_dispute",
+    );
+    expect(lines).toMatchObject({ refundAmountMinor: 5000, refundCurrency: "USD" });
+
+    const txnOnly = expectKind(
+      parseShopifyWebhook("refunds/create", {
+        id: 9_003,
+        order_id: 5_123_456_789,
+        refund_line_items: [],
+        transactions: [{ kind: "refund", status: "success", amount: "46.00", currency: "EUR" }],
+      }),
+      "refund_or_dispute",
+    );
+    expect(txnOnly).toMatchObject({ refundAmountMinor: 4600, refundCurrency: "EUR" });
   });
 });
 

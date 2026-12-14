@@ -569,11 +569,12 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
     const invoiceId = extractStripeId(dataObj.invoice);
     // API 2025-03-31.basil removed `charge.invoice`. A charge that pays a subscription invoice is
     // already handled by `invoice.paid`; counting it here too would pay a second commission.
-    // Stripe labels those charges "Subscription creation/update/cycle".
+    // Stripe labels those charges "Subscription creation/update/cycle", and the charge of a one-off
+    // invoice "Payment for Invoice": with no shared id, both would otherwise be credited.
     if (
       !invoiceId &&
       typeof dataObj.description === "string" &&
-      /^subscription (creation|update|cycle)/i.test(dataObj.description.trim())
+      /^(subscription (creation|update|cycle)|payment for invoice)/i.test(dataObj.description.trim())
     ) {
       return { kind: "noop", provider: "stripe", reason: "subscription_charge_handled_by_invoice_paid" };
     }
