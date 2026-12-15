@@ -17,7 +17,7 @@ Run it with `npx @openfiliate/cli@latest <command>` (no global install needed). 
 
 | Command | What it does | When to use it |
 | --- | --- | --- |
-| `login` | Opens a browser to sign in with OAuth and stores the credentials for this machine (outside the repo). `whoami` shows who is signed in. | First, before anything else. Never ask the user to paste a key into the chat instead. |
+| `login` | Opens a browser to sign in with OAuth (`--device`: a page and a code to approve on any device, used automatically when no browser opens) and stores the credentials for this machine (outside the repo). `whoami` shows who is signed in. | First, before anything else. Never ask the user to paste a key into the chat instead. |
 | `programs list` / `programs use <id>` | Lists programs and sets the default one (or pass `--program <id>`). | When a command says it needs a program. |
 | `init` | Detects the web/server framework (Next.js, Remix, Nuxt, SvelteKit, Astro, React/Vue, Express/Fastify/Hono, Django/Flask/FastAPI, Rails, Laravel, Go, HTML) and payment provider, shows the tracker snippet, server conversion call and webhook check, then writes **test** keys to the env file and an OpenFiliate block to `AGENTS.md`. Flags: `--yes`, `--write` (helper files), `--framework <id>`, `--no-agents-md`, `--no-create-key`. Not for mobile apps. | Once per project. Check the env file is git-ignored afterwards. |
 | `doctor` | Checks the credential, mode, program, publishable key, webhook endpoints and their latest delivery, the program checklist, and the project's env vars and tracking script. Exit code 6 when a check fails. | After every change, and before saying the integration is done. |

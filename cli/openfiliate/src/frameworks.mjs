@@ -665,3 +665,18 @@ export function upsertAgentsBlock(existing, block) {
   if (!text.trim()) return `${block}\n`;
   return `${text.replace(/\s*$/, "")}\n\n${block}\n`;
 }
+
+/**
+ * Claude Code reads AGENTS.md only when the project has no CLAUDE.md; with one, it must import it
+ * (`@AGENTS.md`) for the OpenFiliate block to reach Claude. True when the file already does.
+ */
+export function claudeMdImportsAgents(text) {
+  return /(^|\s)@(\.\/)?AGENTS\.md\b/m.test(String(text || ""));
+}
+
+/** Appends the `@AGENTS.md` import to a CLAUDE.md (unchanged when it is already there). */
+export function addAgentsImport(text) {
+  const t = String(text || "");
+  if (claudeMdImportsAgents(t)) return t;
+  return `${t.replace(/\s*$/, "")}\n\n@AGENTS.md\n`;
+}

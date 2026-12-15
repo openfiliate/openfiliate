@@ -27,6 +27,22 @@
     "class": "public",
     "reason": "marketing / docs / SPA shell / discovery document"
   },
+  "GET /.well-known/ai-catalog.json": {
+    "class": "public",
+    "reason": "AI Catalog for domain-level MCP discovery (lists the server cards); public metadata, no workspace data."
+  },
+  "GET /v1/mcp/server-card": {
+    "class": "public",
+    "reason": "MCP server card (SEP-2127) for the brand server; public metadata, no workspace data."
+  },
+  "GET /mcp/server-card": {
+    "class": "public",
+    "reason": "Alias of /v1/mcp/server-card for the /mcp endpoint; public metadata."
+  },
+  "GET /portal/mcp/server-card": {
+    "class": "public",
+    "reason": "MCP server card (SEP-2127) for the partner server; public metadata, no partner data."
+  },
   "GET /.well-known/skills/:skillName/SKILL.md": {
     "class": "public",
     "reason": "marketing / docs / SPA shell / discovery document"

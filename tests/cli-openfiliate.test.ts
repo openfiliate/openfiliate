@@ -949,6 +949,29 @@ describe("init: AGENTS.md, test key, payment provider", () => {
     expect(JSON.parse(c.out.stdout).agentsMd.action).toBe("unchanged");
   });
 
+  it("adds an @AGENTS.md import to an existing CLAUDE.md (Claude Code skips AGENTS.md otherwise), once", async () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "claude-"));
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { express: "5" } }));
+    fs.writeFileSync(path.join(dir, "CLAUDE.md"), "# Team rules\n\nUse pnpm.\n");
+    const a = makeIo({ cwd: dir });
+    expect(await run(["init", "--yes", "--json"], a.io)).toBe(0);
+    const plan = JSON.parse(a.out.stdout);
+    expect(plan.claudeMd).toEqual({ file: "CLAUDE.md", action: "import" });
+    expect(plan.written.claudeMd).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8")).toBe("# Team rules\n\nUse pnpm.\n\n@AGENTS.md\n");
+    const b = makeIo({ cwd: dir });
+    expect(await run(["init", "--yes", "--json"], b.io)).toBe(0);
+    expect(JSON.parse(b.out.stdout).claudeMd.action).toBe("unchanged");
+    expect(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8").match(/@AGENTS\.md/g)).toHaveLength(1);
+    // No CLAUDE.md: nothing is created (Claude Code reads AGENTS.md directly then).
+    const plain = fs.mkdtempSync(path.join(tmp, "plain-"));
+    fs.writeFileSync(path.join(plain, "package.json"), JSON.stringify({ dependencies: { express: "5" } }));
+    const p2 = makeIo({ cwd: plain });
+    expect(await run(["init", "--yes", "--json"], p2.io)).toBe(0);
+    expect(JSON.parse(p2.out.stdout).claudeMd.action).toBe("skipped");
+    expect(fs.existsSync(path.join(plain, "CLAUDE.md"))).toBe(false);
+  });
+
   it("signed in (test mode): picks up the program, creates a test secret key into the env file without printing it, and spots Stripe", async () => {
     seedProfile({ apiUrl: API, mode: "test", programId: "prg_1", auth: { type: "oauth", accessToken: "of_oat_a", refreshToken: "of_ort_a", expiresAt: Date.now() + 3600_000 } });
     const dir = fs.mkdtempSync(path.join(tmp, "key-"));

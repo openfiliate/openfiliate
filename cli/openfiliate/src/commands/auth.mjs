@@ -15,7 +15,21 @@ import {
 } from "../config.mjs";
 import { canPrompt, choose, readStdin } from "../common.mjs";
 import { apiError, request, rowsOf } from "../http.mjs";
-import { buildAuthorizeUrl, createPkcePair, createState, DEFAULT_SCOPES, discover, exchangeCode, READ_ONLY_SCOPES, revokeToken, startLoopback, tokensToAuth } from "../oauth.mjs";
+import {
+  buildAuthorizeUrl,
+  createPkcePair,
+  createState,
+  DEFAULT_SCOPES,
+  discover,
+  exchangeCode,
+  isRemoteSession,
+  pollDeviceToken,
+  READ_ONLY_SCOPES,
+  revokeToken,
+  startDeviceAuthorization,
+  startLoopback,
+  tokensToAuth,
+} from "../oauth.mjs";
 import { CliError, EXIT, maskSecret, usageError } from "../output.mjs";
 
 /** GET /v1/whoami, or null when the instance does not have it yet (older self-hosted builds). */
@@ -90,6 +104,20 @@ async function loginWithBrowser(c, name, apiUrl, stored) {
   }
   const meta = await discover(io, apiUrl);
   const scopes = flags.scopes ? String(flags.scopes).split(/[\s,]+/).filter(Boolean) : flags["read-only"] ? READ_ONLY_SCOPES : DEFAULT_SCOPES;
+  const deviceAvailable = typeof meta.device_authorization_endpoint === "string";
+  if (flags.device && !deviceAvailable) {
+    throw new CliError(`${new URL(apiUrl).host} does not offer device sign-in`, {
+      exitCode: EXIT.AUTH,
+      code: "device_flow_unavailable",
+      hint: "Run `openfiliate login` on a machine with a browser, or `openfiliate login --api-key -`.",
+    });
+  }
+  // Device sign-in (a code approved on any device) when asked for, when no browser should be opened
+  // here, or on remote machines (SSH, cloud dev environments) where a browser can't reach this machine.
+  if (deviceAvailable && (flags.device || flags["no-browser"] || isRemoteSession(io.env))) {
+    const tokens = await deviceSignIn(c, meta, scopes, { openBrowser: Boolean(flags.device) && !flags["no-browser"] && !isRemoteSession(io.env) });
+    return finishOAuthLogin(c, name, apiUrl, stored, meta, tokens, scopes);
+  }
   const pkce = createPkcePair();
   const state = createState();
   const loop = await startLoopback({ state, timeoutMs: (Number(flags.timeout) || 300) * 1000 });
@@ -103,6 +131,12 @@ async function loginWithBrowser(c, name, apiUrl, stored) {
   });
   let opened = false;
   if (!flags["no-browser"]) opened = await io.openBrowser(url).catch(() => false);
+  if (!opened && deviceAvailable) {
+    // No browser here (a headless machine or an agent sandbox): a code approved on any device works.
+    loop.close();
+    const tokens = await deviceSignIn(c, meta, scopes, { openBrowser: false });
+    return finishOAuthLogin(c, name, apiUrl, stored, meta, tokens, scopes);
+  }
   if (opened) {
     out.info(`Opened your browser to sign in to ${new URL(apiUrl).host}. Approve access there; choose the workspace (and optionally one program).`);
     out.info(`${out.paintErr.dim("If nothing opened, visit:")} ${url}`);
@@ -125,6 +159,42 @@ async function loginWithBrowser(c, name, apiUrl, stored) {
     io.cancelPrompt?.();
   }
   const tokens = await exchangeCode(io, meta, { code, redirectUri: loop.redirectUri, codeVerifier: pkce.codeVerifier });
+  return finishOAuthLogin(c, name, apiUrl, stored, meta, tokens, scopes);
+}
+
+/**
+ * RFC 8628 device sign-in: print the page and code (and, for agents, one JSON line on stderr they can
+ * relay), optionally open the page, then poll until the person approves.
+ */
+async function deviceSignIn(c, meta, scopes, { openBrowser }) {
+  const { io, out } = c;
+  const start = await startDeviceAuthorization(io, meta, { scopes });
+  const minutes = Math.max(1, Math.round(start.expiresIn / 60));
+  io.stderr.write(
+    `To sign in, open this page on any device and enter the code:\n\n  ${start.verificationUri}\n  Code: ${start.userCode}\n\n` +
+      (start.verificationUriComplete ? `Or open ${start.verificationUriComplete}\n` : "") +
+      `Only approve it if you started this sign-in. Waiting for approval (the code expires in ${minutes} minutes)…\n`,
+  );
+  if (out.json || !io.stderr.isTTY) {
+    // One machine-readable line for agents running the CLI: what the person has to do.
+    io.stderr.write(
+      `${JSON.stringify({
+        status: "action_required",
+        reason: "device_sign_in",
+        message: `Ask the user to open ${start.verificationUri} and enter the code ${start.userCode}.`,
+        verification_uri: start.verificationUri,
+        verification_uri_complete: start.verificationUriComplete,
+        user_code: start.userCode,
+        expires_in: start.expiresIn,
+      })}\n`,
+    );
+  }
+  if (openBrowser && start.verificationUriComplete) await io.openBrowser(start.verificationUriComplete).catch(() => false);
+  return pollDeviceToken(io, meta, start);
+}
+
+async function finishOAuthLogin(c, name, apiUrl, stored, meta, tokens, scopes) {
+  const { io, flags, out } = c;
   const auth = {
     ...tokensToAuth(tokens, io.now(), scopes.join(" ")),
     tokenEndpoint: meta.token_endpoint,

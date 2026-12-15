@@ -2,7 +2,7 @@
 name: openfiliate-revops-mcp
 description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.
 license: ELv2
-compatibility: Streamable HTTP MCP (2025-11-25 / 2025-06-18 / 2025-03-26), Claude, Cursor, VS Code, Windsurf, Codex
+compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex
 metadata:
   author: openfiliate
   version: "1.3.0"

@@ -14,7 +14,7 @@ OpenFiliate self-hosted is an affiliate, referral and creator promo-code platfor
 | `packages/durable-objects/` | `ProgramLedgerDO`, `CouponCoordinatorDO`, `LiveStreamDO`. |
 | `packages/integrations/` | Billing and app-store webhook verifiers and normalizers (`NormalizedBillingEvent`), payout provider clients. |
 | `packages/auth/` | Sessions, API keys, roles. |
-| `packages/api-engine/` | Hono routes (`routes.ts`, `extended-routes.ts`, `*-routes.ts`), service layer (`service.ts`), MCP server (`mcp.ts`, `partner-mcp.ts`). |
+| `packages/api-engine/` | Hono routes (`routes.ts`, `extended-routes.ts`, `*-routes.ts`), service layer (`service.ts`), MCP servers (`mcp.ts` brand, `partner-mcp.ts` partner; `mcp-protocol.ts` serves the stateless 2026-07-28 revision next to the `initialize`-based ones). |
 | `packages/ui/`, `packages/web-app/` | React 19 + TanStack Router console (`/app`), partner portal (`/portal`), docs UI. Web-app strings in `packages/web-app/src/locales/`. |
 | `sdks/` | Client SDKs (TypeScript, React Native, Python, Go, PHP, Ruby, Java, .NET, Rust, Swift, Kotlin, Flutter) and the tracking script. See [sdks/README.md](./sdks/README.md). |
 | `cli/openfiliate/` | Developer CLI, npm `@openfiliate/cli`, command `openfiliate`. Plain ESM, no build step. |
@@ -62,7 +62,7 @@ Don't deploy from an agent session. Deploys use real Cloudflare accounts and sec
 1. Add it to the right file in `packages/api-engine/src/` (self-host-only routes go in `apps/self-host/src/index.ts`). Check permissions with the existing RBAC helpers; permission names are in `packages/core/src/rbac.ts`.
 2. Classify it in `tests/fixtures/oss-route-access.json` (`public`, `merchant` or `partner`, with a reason). `tests/r41-access-matrix.test.ts` fails on unclassified routes.
 3. Document `/v1/*` routes in `packages/core/src/openapi-operations.ts` and `/portal/api/*` routes in `openapi-portal-operations.ts` (or list them in `UNDOCUMENTED_ROUTES` with a reason). `tests/agent-surface.test.ts` checks this both ways.
-4. If an MCP tool mirrors it, give the tool the same permission in `MCP_TOOL_REQUIRED_PERMISSION` (`packages/api-engine/src/mcp.ts`).
+4. If an MCP tool mirrors it, give the tool the same permission in `MCP_TOOL_REQUIRED_PERMISSION` (`packages/api-engine/src/mcp.ts`). Tool rules: a `title` and all four annotation hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), an `outputSchema`, failures as `isError` results with `structuredContent.error = { code, message, retryable, nextStep }`, and descriptions that say what the tool does without telling the model to call other tools (cross-tool guidance goes in `MCP_SERVER_INSTRUCTIONS`). `tests/mcp-modern-protocol.test.ts` covers both protocol eras.
 
 **Change the database schema**
 

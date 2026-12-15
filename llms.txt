@@ -6,8 +6,8 @@ Key facts for agents:
 
 - Money is always integer minor units (4900 = $49.00). Ledger postings must balance.
 - Secret keys (`of_sk_...`) are server-only; browser and mobile code use publishable keys (`of_pk_...`).
-- A self-hosted instance serves its own docs index at `/docs/oss/llms.txt`, an OpenAPI spec at `/openapi.json` and an MCP server at `/v1/mcp` (API-key auth, no OAuth).
-- The developer CLI is the npm package `@openfiliate/cli` (command `openfiliate`); use `--url` to target a self-hosted instance.
+- A self-hosted instance serves its own docs index at `/docs/oss/llms.txt`, an OpenAPI spec at `/openapi.json` and an MCP server at `/v1/mcp` (API-key auth, no OAuth). The MCP server speaks protocol 2026-07-28 (stateless, `server/discover`) and 2025-11-25 and earlier after `initialize`; its server card is at `/v1/mcp/server-card` and `/.well-known/ai-catalog.json` lists it.
+- The developer CLI is the npm package `@openfiliate/cli` (command `openfiliate`); use `--url` to target a self-hosted instance. On OpenFiliate Cloud, `login --device` signs in from machines without a browser (a page and a code the person approves anywhere).
 
 ## Docs
 

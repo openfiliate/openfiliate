@@ -22,6 +22,8 @@ import {
   renderAgentsBlock,
   serverFiles,
   upsertAgentsBlock,
+  claudeMdImportsAgents,
+  addAgentsImport,
 } from "../frameworks.mjs";
 import { EXIT, maskSecret, usageError } from "../output.mjs";
 import { pickProgram } from "./auth.mjs";
@@ -174,6 +176,19 @@ export async function init(c) {
   }
   const agentsNext = template && flags["agents-md"] !== false ? upsertAgentsBlock(agentsExisting, renderAgentsBlock(template, { apiUrl, docsUrl: DOCS_URL })) : null;
   const agentsAction = agentsNext === null ? "skipped" : agentsNext === agentsExisting ? "unchanged" : agentsExisting ? "update" : "create";
+  // Claude Code skips AGENTS.md when the project has a CLAUDE.md, unless that file imports it.
+  let claudeFile = null;
+  let claudeExisting = "";
+  for (const rel of ["CLAUDE.md", path.join(".claude", "CLAUDE.md")]) {
+    try {
+      claudeExisting = fs.readFileSync(path.join(dir, rel), "utf8");
+      claudeFile = rel;
+      break;
+    } catch {
+      // not there
+    }
+  }
+  const claudeAction = agentsNext === null || !claudeFile ? "skipped" : claudeMdImportsAgents(claudeExisting) ? "unchanged" : "import";
 
   const plan = {
     directory: dir,
@@ -192,8 +207,9 @@ export async function init(c) {
       note: v.note,
     })),
     agentsMd: { file: "AGENTS.md", action: agentsAction },
+    claudeMd: { file: claudeFile, action: claudeAction },
     files: [...(client ? [client] : []), ...server].map((f) => ({ title: f.title, file: f.file, code: f.code })),
-    written: { env: [], files: [], agentsMd: false, createdKey: null },
+    written: { env: [], files: [], agentsMd: false, claudeMd: false, createdKey: null },
   };
 
   if (!out.json) {
@@ -209,6 +225,10 @@ export async function init(c) {
       out.data("");
       out.data(p.bold(`${step++}. AGENTS.md`) + p.dim(` — ${agentsAction === "unchanged" ? "OpenFiliate block is up to date" : `${agentsAction === "create" ? "create it with" : "add/refresh"} the OpenFiliate block for coding agents`}`));
     }
+    if (claudeAction === "import") {
+      out.data("");
+      out.data(p.bold(`${step++}. ${claudeFile}`) + p.dim(" — add `@AGENTS.md` so Claude Code reads the block (it skips AGENTS.md when a CLAUDE.md exists)"));
+    }
     for (const f of plan.files) {
       out.data("");
       out.data(p.bold(`${step++}. ${f.title}${f.file ? ` → ${f.file}` : ""}`));
@@ -218,13 +238,23 @@ export async function init(c) {
   }
 
   // Env file (and the project's test secret key)
-  const needsWrite = toAdd.length > 0 || agentsAction === "create" || agentsAction === "update";
+  const needsWrite = toAdd.length > 0 || agentsAction === "create" || agentsAction === "update" || claudeAction === "import";
   const approved = !needsWrite
     ? false
     : flags.yes
       ? true
       : canPrompt(c) && !out.json
-        ? await confirm(c, `Write ${[toAdd.length ? `${toAdd.length} env entr${toAdd.length === 1 ? "y" : "ies"} to ${envFileName}` : "", agentsAction === "create" || agentsAction === "update" ? "the AGENTS.md block" : ""].filter(Boolean).join(" and ")}?`, { defaultYes: true })
+        ? await confirm(
+            c,
+            `Write ${[
+              toAdd.length ? `${toAdd.length} env entr${toAdd.length === 1 ? "y" : "ies"} to ${envFileName}` : "",
+              agentsAction === "create" || agentsAction === "update" ? "the AGENTS.md block" : "",
+              claudeAction === "import" ? `the @AGENTS.md import in ${claudeFile}` : "",
+            ]
+              .filter(Boolean)
+              .join(" and ")}?`,
+            { defaultYes: true },
+          )
         : false;
   if (approved && toAdd.length) {
     if (wantKey && toAdd.some((v) => v.name === "OPENFILIATE_SECRET_KEY")) {
@@ -286,6 +316,11 @@ export async function init(c) {
     fs.writeFileSync(agentsPath, agentsNext);
     plan.written.agentsMd = true;
     out.success(`${agentsAction === "create" ? "Created" : "Updated the OpenFiliate block in"} AGENTS.md.`);
+  }
+  if (approved && claudeAction === "import") {
+    fs.writeFileSync(path.join(dir, claudeFile), addAgentsImport(claudeExisting));
+    plan.written.claudeMd = true;
+    out.success(`Added @AGENTS.md to ${claudeFile} so Claude Code reads the OpenFiliate block.`);
   }
 
   // Helper files

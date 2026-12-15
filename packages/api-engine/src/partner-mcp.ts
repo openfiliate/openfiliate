@@ -18,15 +18,44 @@
  *   untrusted data.
  */
 import type { Context, Hono } from "hono";
-import { createId, sha256Hex, signPayloadToken, verifyPayloadToken } from "@openfiliate/core";
+import { createId, OPENFILIATE_PARTNER_MCP_SERVER_VERSION, sha256Hex, signPayloadToken, verifyPayloadToken } from "@openfiliate/core";
 import { requireSigningSecret } from "./auth.js";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
 import { decodeCursor, encodeCursor } from "./pagination.js";
-import { negotiateMcpProtocolVersion, SUPPORTED_MCP_PROTOCOL_VERSIONS, type McpJsonRpcRequest } from "./mcp.js";
+import { negotiateMcpProtocolVersion, type McpJsonRpcRequest } from "./mcp.js";
+import {
+  ALL_MCP_PROTOCOL_VERSIONS,
+  MODERN_MCP_PROTOCOL_VERSIONS,
+  buildMcpDiscoverResult,
+  checkModernMcpRequest,
+  declaredMcpVersion,
+  isModernMcpRequest,
+  modernMcpErrorCode,
+  modernMcpHttpStatus,
+  toModernMcpResponse,
+  type McpCachePolicy,
+  type McpServerIdentity,
+} from "./mcp-protocol.js";
 import type { authenticatePortalAffiliate as AuthenticatePortalAffiliate, PortalAuthClaims } from "./routes.js";
 
 /** The partner MCP endpoint. (`/v1/*` stays brand-only: partner tokens never share a path with brand keys.) */
 export const PARTNER_MCP_PATH = "/portal/mcp";
+
+/** Identity in `initialize`, `server/discover`, result `_meta` and the partner server card. */
+export const PARTNER_MCP_SERVER_INFO: McpServerIdentity = {
+  name: "openfiliate-partner-mcp",
+  title: "OpenFiliate for partners",
+  version: OPENFILIATE_PARTNER_MCP_SERVER_VERSION,
+  websiteUrl: "https://openfiliate.com",
+  icons: [
+    { src: "https://openfiliate.com/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
+    { src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+  ],
+};
+const PARTNER_MCP_CAPABILITIES = { tools: { listChanged: false } };
+/** Lists depend on the grant (read-only grants see fewer tools): private, five minutes. */
+const partnerMcpCachePolicy = (method: string): McpCachePolicy =>
+  method === "server/discover" ? { ttlMs: 3_600_000, cacheScope: "public" } : { ttlMs: method === "resources/read" ? 0 : 300_000, cacheScope: "private" };
 /** Scopes an assistant should ask for (named in the `WWW-Authenticate` challenge and the resource metadata). */
 export const PARTNER_MCP_SCOPES = ["portal:read", "portal:write"] as const;
 export const PARTNER_MCP_CHALLENGE_SCOPE = PARTNER_MCP_SCOPES.join(" ");
@@ -467,7 +496,7 @@ export const PARTNER_MCP_TOOLS = [
     name: "request_payout",
     title: "Request a payout",
     description:
-      "Ask the brand to pay out the payable balance (or `amountMinor` of it) to the payout method ALREADY saved in the partner portal (this server can't change it). The program's rules apply: the amount must reach the payout minimum, one open request at a time, the agreement must be accepted, and without a required verified tax form the request waits for one. Some programs pay at once. Before calling: call get_my_earnings, tell the partner the amount and currency, and get their explicit OK; then pass `confirm: true`. Only the account owner can request payouts. " +
+      "Ask the brand to pay out the payable balance (or `amountMinor` of it) to the payout method ALREADY saved in the partner portal (this server can't change it). The program's rules apply: the amount must reach the payout minimum, one open request at a time, the agreement must be accepted, and without a required verified tax form the request waits for one. Some programs pay at once. Before calling: tell the partner the amount and currency (their payable balance is in get_my_earnings) and get their explicit OK; then pass `confirm: true`. Only the account owner can request payouts. " +
       ERROR_SCHEMA_NOTE,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true, title: "Request a payout" },
     inputSchema: {
@@ -896,16 +925,17 @@ export async function handlePartnerMcpRequest(
       id,
       result: {
         protocolVersion: negotiateMcpProtocolVersion(requested),
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: {
-          name: "openfiliate-partner-mcp",
-          title: "OpenFiliate for partners",
-          version: "1.0.0",
-          websiteUrl: "https://openfiliate.com",
-          icons: [{ src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] }],
-        },
+        capabilities: PARTNER_MCP_CAPABILITIES,
+        serverInfo: PARTNER_MCP_SERVER_INFO,
         instructions: PARTNER_MCP_SERVER_INSTRUCTIONS,
       },
+    };
+  }
+  if (req.method === "server/discover") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: buildMcpDiscoverResult({ server: PARTNER_MCP_SERVER_INFO, capabilities: PARTNER_MCP_CAPABILITIES, instructions: PARTNER_MCP_SERVER_INSTRUCTIONS }),
     };
   }
   if (req.method === "tools/list") {
@@ -930,7 +960,7 @@ export async function handlePartnerMcpRequest(
       const args = argsOf(req.params);
       checkArgs(name, args);
       const data = await runTool(name as PartnerToolName, args, call);
-      const content: Array<{ type: "text"; text: string }> = [{ type: "text", text: JSON.stringify(data, null, 2) }];
+      const content: Array<{ type: "text"; text: string }> = [{ type: "text", text: JSON.stringify(data) }];
       if (UNTRUSTED_TEXT_TOOLS.has(name)) {
         content.push({
           type: "text",
@@ -1247,17 +1277,19 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
   app.options(PARTNER_MCP_PATH, (c) => {
     c.header("Access-Control-Allow-Origin", c.req.header("Origin") || "*");
     c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    c.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version");
+    c.header("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name");
     c.header("Access-Control-Expose-Headers", MCP_CORS_EXPOSE);
     return c.body(null, 204);
   });
 
-  const authenticate = async (c: Context) => {
+  const authenticate = async (c: Context, modern = false) => {
     const origin = new URL(c.req.url).origin;
     c.header("Access-Control-Expose-Headers", MCP_CORS_EXPOSE);
+    // 2026-07-28 retired the -32000…-32019 range for new codes: modern requests get application codes.
+    const authCode = modern ? modernMcpErrorCode(-32001) : -32001;
     const secretRes = requireSigningSecret(deps.getSigningSecret(c.req.raw), c.req.raw);
     if (!secretRes.ok) {
-      return { res: c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: secretRes.message } }, secretRes.status) } as const;
+      return { res: c.json({ jsonrpc: "2.0", id: null, error: { code: authCode, message: secretRes.message } }, secretRes.status) } as const;
     }
     const cred = await verifyPartnerMcpCredential(c.req.raw, secretRes.secret, origin);
     if (!cred.ok) {
@@ -1265,7 +1297,7 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
       // `invalid_token` only when a token was sent and refused.
       if (cred.status === 401) c.header("WWW-Authenticate", challenge(origin, cred.code === "unauthorized" ? "" : ', error="invalid_token"'));
       return {
-        res: c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: cred.message, data: { code: cred.code } } }, cred.status),
+        res: c.json({ jsonrpc: "2.0", id: null, error: { code: authCode, message: cred.message, data: { code: cred.code } } }, cred.status),
       } as const;
     }
     // A self-hosted assistant token the partner disconnected stops at once (tools/list included).
@@ -1277,7 +1309,7 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
       if (problem) {
         c.header("WWW-Authenticate", challenge(origin, ', error="invalid_token"'));
         return {
-          res: c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: problem.message, data: { code: problem.code } } }, problem.status),
+          res: c.json({ jsonrpc: "2.0", id: null, error: { code: authCode, message: problem.message, data: { code: problem.code } } }, problem.status),
         } as const;
       }
     }
@@ -1298,8 +1330,8 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
     }
     return c.json({
       protocolVersion: ver,
-      supportedProtocolVersions: SUPPORTED_MCP_PROTOCOL_VERSIONS,
-      serverInfo: { name: "openfiliate-partner-mcp", version: "1.0.0" },
+      supportedProtocolVersions: ALL_MCP_PROTOCOL_VERSIONS,
+      serverInfo: { name: PARTNER_MCP_SERVER_INFO.name, version: PARTNER_MCP_SERVER_INFO.version },
       transport: "streamable-http",
     });
   });
@@ -1313,12 +1345,6 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
   app.post(PARTNER_MCP_PATH, async (c) => {
     c.header("Access-Control-Expose-Headers", MCP_CORS_EXPOSE);
     const headerVer = c.req.header("MCP-Protocol-Version");
-    if (headerVer && !/^\d{4}-\d{2}-\d{2}$/.test(headerVer.trim())) {
-      return c.json(
-        { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version '${headerVer.slice(0, 40)}'`, data: { supported: [...SUPPORTED_MCP_PROTOCOL_VERSIONS] } } },
-        400,
-      );
-    }
     let raw: unknown;
     try {
       raw = await c.req.json();
@@ -1330,13 +1356,38 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
     if (items.length === 0 || items.length > 20) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: items.length === 0 ? "Invalid empty JSON-RPC batch" : "JSON-RPC batch exceeds 20-request maximum" } }, 400);
     }
-    const a = await authenticate(c);
+    const isRpc = (it: unknown): it is McpJsonRpcRequest =>
+      Boolean(it) && typeof it === "object" && !Array.isArray(it) && typeof (it as { method?: unknown }).method === "string";
+    // Protocol era: the stateless 2026-07-28 revision is validated before anything runs.
+    const modern = items.some((it) => isRpc(it) && isModernMcpRequest(it, headerVer ?? null));
+    const rpcCode = (code: number) => (modern ? modernMcpErrorCode(code) : code);
+    if (modern) {
+      if (isBatch || !isRpc(items[0])) {
+        return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: protocol 2026-07-28 takes one JSON-RPC request per POST (no batches)." } }, 400);
+      }
+      if (items[0].id !== undefined) {
+        const rejected = checkModernMcpRequest(items[0], c.req.raw.headers);
+        if (rejected) return c.json(rejected.body, rejected.status);
+      }
+    } else if (headerVer && !/^\d{4}-\d{2}-\d{2}$/.test(headerVer.trim())) {
+      return c.json(
+        { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version '${headerVer.slice(0, 40)}'`, data: { supported: [...ALL_MCP_PROTOCOL_VERSIONS] } } },
+        400,
+      );
+    }
+    const a = await authenticate(c, modern);
     if ("res" in a) return a.res;
     const { cred, origin } = a;
     const canWrite = partnerTokenCanWrite(cred.claims);
-    const sessId = c.req.header("Mcp-Session-Id") || createId("ses");
-    c.header("Mcp-Session-Id", sessId);
-    if (headerVer) c.header("MCP-Protocol-Version", negotiateMcpProtocolVersion(headerVer));
+    if (modern) {
+      // Stateless: no session id; a notification is simply accepted.
+      if (isRpc(items[0]) && items[0].id === undefined) return c.body(null, 202);
+      c.header("MCP-Protocol-Version", (isRpc(items[0]) ? declaredMcpVersion(items[0]) : null) ?? headerVer ?? MODERN_MCP_PROTOCOL_VERSIONS[0]);
+    } else {
+      const sessId = c.req.header("Mcp-Session-Id") || createId("ses");
+      c.header("Mcp-Session-Id", sessId);
+      if (headerVer) c.header("MCP-Protocol-Version", negotiateMcpProtocolVersion(headerVer));
+    }
 
     const forwardHeaders = (): Headers => {
       const h = new Headers({ Authorization: `Bearer ${cred.token}`, Accept: "application/json" });
@@ -1368,7 +1419,11 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
         const err = {
           jsonrpc: "2.0",
           id: rpc.id ?? null,
-          error: { code: -32003, message: "This connection is read-only. Reconnect the assistant and allow write access (portal:write) to use this tool." },
+          error: {
+            code: rpcCode(-32003),
+            message: "This connection is read-only. Reconnect the assistant and allow write access (portal:write) to use this tool.",
+            data: { code: "insufficient_scope", requiredScope: "portal:write" },
+          },
         };
         if (!isBatch) {
           c.header("WWW-Authenticate", challenge(origin, ', error="insufficient_scope"'));
@@ -1379,6 +1434,10 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
       }
       try {
         const out = await handlePartnerMcpRequest(rpc, call, { canWrite });
+        if (modern) {
+          const modernOut = toModernMcpResponse(rpc.method, out, PARTNER_MCP_SERVER_INFO, partnerMcpCachePolicy, rpc.params);
+          return c.json(modernOut, modernMcpHttpStatus(modernOut));
+        }
         if (rpc.id !== undefined) results.push(out);
       } catch (err) {
         if (err instanceof PartnerMcpAuthError) {
@@ -1390,7 +1449,7 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
                 jsonrpc: "2.0",
                 id: rpc.id ?? null,
                 error: {
-                  code: -32001,
+                  code: rpcCode(-32001),
                   message:
                     "Two-factor sign-in is on for this partner account, and this assistant token was created without it. Reconnect: create a new token in the partner portal (signed in with your authenticator code) and replace this one.",
                   data: { code: err.code },
@@ -1401,7 +1460,7 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
           }
           c.header("WWW-Authenticate", challenge(origin, ', error="invalid_token"'));
           return c.json(
-            { jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32001, message: `${err.message} ${NEXT_STEPS[err.code] ?? "Sign in again."}`.trim(), data: { code: err.code } } },
+            { jsonrpc: "2.0", id: rpc.id ?? null, error: { code: rpcCode(-32001), message: `${err.message} ${NEXT_STEPS[err.code] ?? "Sign in again."}`.trim(), data: { code: err.code } } },
             401,
           );
         }

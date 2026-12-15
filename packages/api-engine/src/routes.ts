@@ -24,6 +24,10 @@ import {
   buildAgentSkillsDiscoveryIndex,
   buildClawbackLines,
   buildMcpServerCardJson,
+  buildPartnerMcpServerCardJson,
+  buildAiCatalogJson,
+  MCP_SERVER_CARD_MEDIA_TYPE,
+  AI_CATALOG_MEDIA_TYPE,
   buildPayoutLockLines,
   buildPayoutSettleLines,
   buildPayoutUnlockLines,
@@ -148,13 +152,24 @@ import {
 import { OF_SCRIPT_MINIFIED } from "@openfiliate/tracking-script";
 import {
   MCP_DEFAULT_CHALLENGE_SCOPE,
+  MCP_SERVER_INFO,
   handleMcpRequest,
+  mcpCachePolicy,
   MUTATING_MCP_TOOLS,
   negotiateMcpProtocolVersion,
   resolveMcpRequiredPermissions,
-  SUPPORTED_MCP_PROTOCOL_VERSIONS,
   type McpJsonRpcRequest,
 } from "./mcp.js";
+import {
+  ALL_MCP_PROTOCOL_VERSIONS,
+  MODERN_MCP_PROTOCOL_VERSIONS,
+  checkModernMcpRequest,
+  declaredMcpVersion,
+  isModernMcpRequest,
+  modernMcpErrorCode,
+  modernMcpHttpStatus,
+  toModernMcpResponse,
+} from "./mcp-protocol.js";
 import { validateProgramSettings, validationErrorBody } from "./validation.js";
 import { createProgram, type CreateProgramInput } from "./program-create.js";
 import { isSafeOutboundWebhookUrl, OpenFiliateService, renderPayoutReceiptHelper, type EngineBindings } from "./service.js";
@@ -248,6 +263,12 @@ export interface CreateEngineOptions {
     setupDisabledCode?: string;
     setupDisabledMessage?: string;
   };
+  /**
+   * Hosts with an OAuth authorization server: the RFC 9728 protected-resource metadata URL for the
+   * REST API on this request's host (or null), named in `WWW-Authenticate` on 401/403 so OAuth
+   * clients and agents can discover how to sign in. Self-hosted installs (API keys only) omit it.
+   */
+  restResourceMetadataUrl?: (requestUrl: URL) => string | null;
   /** Optional publishable key (`of_pk_*`) resolver */
   resolvePublishableKey?: (
     pubKey: string,
@@ -639,6 +660,41 @@ export async function authenticatePortalAffiliate(
 /** Every API error code is documented here (anchor = the code). */
 export const PUBLIC_ERRORS_DOC_URL = "https://docs.openfiliate.com/errors";
 
+/** Error codes that mean "this credential lacks a scope" (engine keys and Cloud OAuth tokens). */
+export const REST_SCOPE_ERROR_CODES = new Set(["insufficient_api_key_scope", "forbidden_insufficient_scope", "insufficient_scope"]);
+
+/** The permission a scope refusal names in quotes (`… the 'affiliates:write' scope …`), if any. */
+export function requiredScopeFromMessage(message: string): string | null {
+  const m = /'([a-z_]+:[a-z_]+)'/.exec(message);
+  return m ? m[1]! : null;
+}
+
+/**
+ * The `WWW-Authenticate` challenge for a REST error (RFC 6750 §3): every 401 gets one, with
+ * `error="invalid_token"` only when credentials were sent; a scope refusal (403) gets
+ * `error="insufficient_scope"` and the scope to ask for. `resource_metadata` (RFC 9728) is added
+ * where the host runs an OAuth authorization server. Returns null when no challenge applies.
+ */
+export function buildRestAuthChallenge(opts: {
+  status: number;
+  code: string;
+  sentCredentials: boolean;
+  requiredScope: string | null;
+  resourceMetadataUrl: string | null;
+}): string | null {
+  const params: string[] = ['realm="OpenFiliate API"'];
+  if (opts.status === 401) {
+    if (opts.sentCredentials) params.push('error="invalid_token"');
+  } else if (opts.status === 403 && REST_SCOPE_ERROR_CODES.has(opts.code)) {
+    params.push('error="insufficient_scope"');
+    if (opts.requiredScope && /^[a-z_]+:[a-z_]+$/.test(opts.requiredScope)) params.push(`scope="${opts.requiredScope}"`);
+  } else {
+    return null;
+  }
+  if (opts.resourceMetadataUrl && /^https?:\/\/[^\s"]+$/.test(opts.resourceMetadataUrl)) params.push(`resource_metadata="${opts.resourceMetadataUrl}"`);
+  return `Bearer ${params.join(", ")}`;
+}
+
 /**
  * Browser guard for public SDK endpoints (`/v1/sdk/*`): a secret key (or OAuth token) sent from a
  * web page has already leaked to everyone who can open that page, so refuse it with a fix hint.
@@ -766,30 +822,49 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const res = c.res;
     if (res.status === 101) return; // WebSocket upgrade: leave the handshake untouched
     let body: Record<string, unknown> | null = null;
+    let challenge: string | null = null;
+    const reqUrl = new URL(c.req.url);
     // Error bodies are enriched on the public REST API (`/v1/*`); every route gets the header.
     if (
       res.status >= 400 &&
-      new URL(c.req.url).pathname.startsWith("/v1/") &&
+      reqUrl.pathname.startsWith("/v1/") &&
       (res.headers.get("Content-Type") ?? "").includes("application/json")
     ) {
       const parsed = (await res.clone().json().catch(() => null)) as Record<string, unknown> | null;
       const err = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.error : null;
       if (err && typeof err === "object" && !Array.isArray(err) && typeof (err as { code?: unknown }).code === "string") {
         const e = err as Record<string, unknown>;
+        // Scope refusals name the missing scope in a field, not only in prose, so an agent can ask for it.
+        const requiredScope = REST_SCOPE_ERROR_CODES.has(String(e.code)) && typeof e.required_scope !== "string" ? requiredScopeFromMessage(String(e.message ?? "")) : null;
         body = {
           ...parsed,
           error: {
             ...e,
+            ...(requiredScope ? { required_scope: requiredScope } : {}),
             doc_url: typeof e.doc_url === "string" ? e.doc_url : `${PUBLIC_ERRORS_DOC_URL}#${encodeURIComponent(String(e.code))}`,
             request_id: typeof e.request_id === "string" ? e.request_id : requestId,
           },
         };
+        // RFC 6750 §3 / RFC 9728 §5.1: a 401 always carries a challenge (pointing OAuth clients at the
+        // resource metadata where the host has an authorization server), and a scope refusal says
+        // which scope to ask for. The MCP endpoints set their own challenges.
+        if (!res.headers.get("WWW-Authenticate") && !/^\/v1\/mcp(\/|$)/.test(reqUrl.pathname)) {
+          const scope = (body.error as { required_scope?: unknown }).required_scope;
+          challenge = buildRestAuthChallenge({
+            status: res.status,
+            code: String(e.code),
+            sentCredentials: Boolean(c.req.header("Authorization")),
+            requiredScope: typeof scope === "string" ? scope : null,
+            resourceMetadataUrl: options.restResourceMetadataUrl?.(reqUrl) ?? null,
+          });
+        }
       }
     }
     if (body) {
       const headers = new Headers(res.headers);
       headers.delete("Content-Length");
       headers.set("X-Request-Id", requestId);
+      if (challenge) headers.set("WWW-Authenticate", challenge);
       c.res = new Response(JSON.stringify(body), { status: res.status, statusText: res.statusText, headers });
       return;
     }
@@ -963,6 +1038,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         "Accept",
         "Mcp-Session-Id",
         "MCP-Protocol-Version",
+        "Mcp-Method",
+        "Mcp-Name",
         "Last-Event-ID",
       ],
       exposeHeaders: [
@@ -973,6 +1050,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         "MCP-Protocol-Version",
         "Idempotent-Replayed",
         "Retry-After",
+        "RateLimit",
+        "RateLimit-Policy",
         "RateLimit-Limit",
         "RateLimit-Remaining",
         "RateLimit-Reset",
@@ -10982,21 +11061,26 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     });
   }
 
-  for (const cardPath of ["/.well-known/mcp/server-card.json", "/.well-known/mcp.json"] as const) {
-    app.get(cardPath, (c) => {
-      const origin = new URL(c.req.url).origin;
-      c.header("Access-Control-Allow-Origin", "*");
-      c.header("Cache-Control", "public, max-age=1800");
-      return c.json(
-        buildMcpServerCardJson({
-          apiOrigin: origin,
-          docsOrigin: `${origin}/docs`,
-          trackingOrigin: origin,
-          shortOrigin: origin,
-        }),
-      );
+  // MCP discovery before connecting (SEP-2127): a server card at `<mcp-url>/server-card` for each
+  // server, listed by the domain's AI Catalog. The older `/.well-known/mcp*.json` paths serve the
+  // brand server's card too, for clients that learned them earlier.
+  const discoveryCtx = (origin: string) => ({ apiOrigin: origin, docsOrigin: `${origin}/docs`, trackingOrigin: origin, shortOrigin: origin });
+  const serveDiscoveryJson = (body: Record<string, unknown>, mediaType: string) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: {
+        "Content-Type": `${mediaType}; charset=utf-8`,
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "public, max-age=1800",
+      },
     });
+  for (const cardPath of ["/v1/mcp/server-card", "/mcp/server-card", "/.well-known/mcp/server-card.json", "/.well-known/mcp.json"] as const) {
+    app.get(cardPath, (c) => serveDiscoveryJson(buildMcpServerCardJson(discoveryCtx(new URL(c.req.url).origin)), MCP_SERVER_CARD_MEDIA_TYPE));
   }
+  app.get("/portal/mcp/server-card", (c) =>
+    serveDiscoveryJson(buildPartnerMcpServerCardJson(discoveryCtx(new URL(c.req.url).origin)), MCP_SERVER_CARD_MEDIA_TYPE),
+  );
+  app.get("/.well-known/ai-catalog.json", (c) => serveDiscoveryJson(buildAiCatalogJson(discoveryCtx(new URL(c.req.url).origin)), AI_CATALOG_MEDIA_TYPE));
 
   for (const mcpPath of ["/mcp", "/v1/mcp"] as const) {
     app.options(mcpPath, (c) => {
@@ -11004,7 +11088,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
       c.header(
         "Access-Control-Allow-Headers",
-        "Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, X-OpenFiliate-Org, X-OpenFiliate-Env",
+        "Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, X-OpenFiliate-Org, X-OpenFiliate-Env",
       );
       c.header("Access-Control-Expose-Headers", mcpCorsExposeHeaders);
       return c.body(null, 204);
@@ -11056,8 +11140,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       }
       return c.json({
         protocolVersion: negotiatedVer,
-        supportedProtocolVersions: SUPPORTED_MCP_PROTOCOL_VERSIONS,
-        serverInfo: { name: "openfiliate-mcp", version: "2.2.0" },
+        supportedProtocolVersions: ALL_MCP_PROTOCOL_VERSIONS,
+        serverInfo: { name: MCP_SERVER_INFO.name, version: MCP_SERVER_INFO.version },
         transport: "streamable-http",
         sessionId: sessId,
       });
@@ -11158,6 +11242,24 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         );
       }
 
+      // Protocol era (see mcp-protocol.ts): the stateless 2026-07-28 revision is validated here,
+      // before anything runs; legacy (initialize-based) traffic is served exactly as before.
+      const headerVersion = c.req.header("MCP-Protocol-Version") ?? null;
+      const modern = rpcItems.some((r) => isModernMcpRequest(r, headerVersion));
+      const rpcCode = (code: number) => (modern ? modernMcpErrorCode(code) : code);
+      if (modern) {
+        if (isBatch || invalidItemErrors.length > 0) {
+          return c.json(
+            { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: protocol 2026-07-28 takes one JSON-RPC request per POST (no batches)." } },
+            400,
+          );
+        }
+        if (rpcItems[0]!.id !== undefined) {
+          const rejected = checkModernMcpRequest(rpcItems[0]!, c.req.raw.headers);
+          if (rejected) return c.json(rejected.body, rejected.status);
+        }
+      }
+
       const authRes = await authenticateMerchantRequest({
         request: c.req.raw,
         db,
@@ -11174,7 +11276,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           );
         }
         return c.json(
-          { jsonrpc: "2.0", id: rpcItems[0]?.id ?? null, error: { code: -32001, message: authRes.message } },
+          { jsonrpc: "2.0", id: rpcItems[0]?.id ?? null, error: { code: rpcCode(-32001), message: authRes.message } },
           authRes.status,
         );
       }
@@ -11188,28 +11290,38 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         restrictedProgramId: authRes.actor.programId ?? null,
       };
 
-      const sessId = c.req.header("Mcp-Session-Id") || createId("ses");
       const reqHeaderVer = c.req.header("MCP-Protocol-Version");
-      // MCP transport spec: a malformed protocol version header is rejected with 400. (Newer,
-      // well-formed date versions are negotiated down to the newest version this server speaks.)
-      if (reqHeaderVer && !/^\d{4}-\d{2}-\d{2}$/.test(reqHeaderVer.trim())) {
-        return c.json(
-          {
-            jsonrpc: "2.0",
-            id: null,
-            error: {
-              code: -32600,
-              message: `Unsupported MCP-Protocol-Version '${reqHeaderVer.slice(0, 40)}'`,
-              data: { supported: [...SUPPORTED_MCP_PROTOCOL_VERSIONS] },
+      if (modern) {
+        // Stateless: no session id is minted or echoed.
+        if (rpcItems[0]!.id === undefined) return c.body(null, 202);
+        c.header("MCP-Protocol-Version", declaredMcpVersion(rpcItems[0]!) ?? reqHeaderVer ?? MODERN_MCP_PROTOCOL_VERSIONS[0]);
+      } else {
+        const sessId = c.req.header("Mcp-Session-Id") || createId("ses");
+        // MCP transport spec: a malformed protocol version header is rejected with 400. (Newer,
+        // well-formed date versions are negotiated down to the newest version this server speaks.)
+        if (reqHeaderVer && !/^\d{4}-\d{2}-\d{2}$/.test(reqHeaderVer.trim())) {
+          return c.json(
+            {
+              jsonrpc: "2.0",
+              id: null,
+              error: {
+                code: -32600,
+                message: `Unsupported MCP-Protocol-Version '${reqHeaderVer.slice(0, 40)}'`,
+                data: { supported: [...ALL_MCP_PROTOCOL_VERSIONS] },
+              },
             },
-          },
-          400,
-        );
+            400,
+          );
+        }
+        c.header("Mcp-Session-Id", sessId);
+        if (reqHeaderVer) {
+          c.header("MCP-Protocol-Version", negotiateMcpProtocolVersion(reqHeaderVer));
+        }
       }
-      c.header("Mcp-Session-Id", sessId);
-      if (reqHeaderVer) {
-        c.header("MCP-Protocol-Version", negotiateMcpProtocolVersion(reqHeaderVer));
-      }
+      // Step-up (MCP authorization, RFC 6750 insufficient_scope): name the permission that is
+      // missing so an OAuth client can ask the user for it and retry.
+      const stepUpChallenge = (scope: string) =>
+        `Bearer error="insufficient_scope", scope="${scope}", resource_metadata="${origin}/.well-known/oauth-protected-resource${mcpPath === "/mcp" ? "/mcp" : ""}", error_description="This call needs the ${scope} permission"`;
 
       const results: Array<Record<string, unknown>> = [...invalidItemErrors];
       let checkedMutateQuota = false;
@@ -11224,9 +11336,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           const errPayload = {
             jsonrpc: "2.0",
             id: rpcReq.id ?? null,
-            error: { code: -32003, message: `Forbidden: this key or token doesn't have the '${missingPerm}' permission this call needs. Reconnect with a token (or key) that includes '${missingPerm}', or ask a workspace owner to do it.` },
+            error: {
+              code: rpcCode(-32003),
+              message: `Forbidden: this key or token doesn't have the '${missingPerm}' permission this call needs. Reconnect with a token (or key) that includes '${missingPerm}', or ask a workspace owner to do it.`,
+              data: { code: "insufficient_scope", requiredScope: missingPerm },
+            },
           };
           if (!isBatch) {
+            c.header("WWW-Authenticate", stepUpChallenge(missingPerm));
             return c.json(errPayload, 403);
           }
           results.push(errPayload);
@@ -11244,7 +11361,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             const quotaErr = {
               jsonrpc: "2.0",
               id: rpcReq.id ?? null,
-              error: { code: -32002, message: mutateQuotaReason },
+              error: { code: rpcCode(-32002), message: mutateQuotaReason },
             };
             if (!isBatch) {
               return c.json(quotaErr, 403);
@@ -11265,7 +11382,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 {
                   jsonrpc: "2.0",
                   id: rpcReq.id ?? null,
-                  error: { code: -32003, message: `OAuth token or key is restricted to program '${authRes.actor.programId}'` },
+                  error: { code: rpcCode(-32003), message: `OAuth token or key is restricted to program '${authRes.actor.programId}'` },
                 },
                 403,
               );
@@ -11273,7 +11390,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             results.push({
               jsonrpc: "2.0",
               id: rpcReq.id ?? null,
-              error: { code: -32003, message: `OAuth token or key is restricted to program '${authRes.actor.programId}'` },
+              error: { code: rpcCode(-32003), message: `OAuth token or key is restricted to program '${authRes.actor.programId}'` },
             });
             continue;
           }
@@ -11282,6 +11399,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           request: c.req.raw,
           validateShortLinkDestination: options.validateShortLinkDestination,
         });
+        if (modern) {
+          const modernRes = toModernMcpResponse(rpcReq.method, rpcRes, MCP_SERVER_INFO, mcpCachePolicy, rpcReq.params);
+          return c.json(modernRes, modernMcpHttpStatus(modernRes));
+        }
         if (rpcReq.id !== undefined) {
           results.push(rpcRes);
         }

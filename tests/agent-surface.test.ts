@@ -29,7 +29,7 @@ import { buildMcpServerCardJson, OPENFILIATE_AGENT_SKILLS, PLAYGROUND_ENDPOINT_P
 import { buildOpenFiliateOpenApiSpec } from "../packages/core/src/openapi-spec.js";
 import { UNDOCUMENTED_ROUTES } from "../packages/core/src/openapi-operations.js";
 import { resolveRequiredPermission } from "../packages/api-engine/src/extended-routes.js";
-import { handleMcpRequest, MCP_TOOL_REQUIRED_PERMISSION, MUTATING_MCP_TOOLS } from "../packages/api-engine/src/mcp.js";
+import { handleMcpRequest, MCP_SERVER_INFO, MCP_TOOL_REQUIRED_PERMISSION, MUTATING_MCP_TOOLS } from "../packages/api-engine/src/mcp.js";
 import { CouponCoordinatorDO } from "../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
 import { createDoSqlCtx, createMemoryD1, routesOf } from "./helpers/access-matrix.js";
@@ -37,7 +37,7 @@ import { createDoSqlCtx, createMemoryD1, routesOf } from "./helpers/access-matri
 type Spec = { paths: Record<string, Record<string, Record<string, any>>>; tags: Array<{ name: string }>; components: Record<string, any> };
 const METHODS = ["get", "post", "put", "patch", "delete"];
 /** Routes that never go through the /v1 permission middleware (they authenticate themselves). */
-const SELF_AUTHENTICATED = /^\/v1\/(mcp$|auth\/|sdk\/|ingest\/|webhooks\/payouts\/)/;
+const SELF_AUTHENTICATED = /^\/v1\/(mcp$|mcp\/server-card$|auth\/|sdk\/|ingest\/|webhooks\/payouts\/)/;
 
 const toSpecPath = (honoPath: string) => honoPath.replace(/:([A-Za-z0-9_]+)(\{[^}]*\})?/g, "{$1}");
 
@@ -227,7 +227,16 @@ describe("MCP tools map to real permissions", () => {
     };
     for (const [tool, [m, p]] of Object.entries(rest)) expect(`${tool}: ${MCP_TOOL_REQUIRED_PERMISSION[tool]}`).toBe(`${tool}: ${resolveRequiredPermission(m, p)}`);
     expect(tools.length).toBe(24);
-    expect((buildMcpServerCardJson() as { capabilities: { tools: { count: number } } }).capabilities.tools.count).toBe(tools.length);
+    // The server card (SEP-2127) describes identity and transport only; tools are listed at runtime.
+    const card = buildMcpServerCardJson() as Record<string, any>;
+    expect(card).toMatchObject({ name: "com.openfiliate/openfiliate", version: MCP_SERVER_INFO.version });
+    expect(JSON.stringify(card)).not.toContain('"tools"');
+    // The MCP Registry entry (server.json, published with mcp-publisher) says the same as the card.
+    const registry = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")) as Record<string, any>;
+    expect(registry.$schema).toBe("https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json");
+    for (const k of ["name", "version", "title", "description", "websiteUrl", "repository", "icons"]) expect(registry[k], k).toEqual(card[k]);
+    expect(registry.remotes).toEqual([{ type: "streamable-http", url: card.remotes[0].url }]);
+    expect(registry.description.length).toBeLessThanOrEqual(100);
     expect((PLAYGROUND_ENDPOINT_PRESETS.find((p) => p.id === "mcp-tools-list")!.simulatedResponse.body.result as { toolsCount: number }).toolsCount).toBe(tools.length);
     const spec = buildOpenFiliateOpenApiSpec() as unknown as Spec;
     expect(spec.paths["/v1/mcp"]!.post!.summary).toContain(`(${tools.length} tools)`);

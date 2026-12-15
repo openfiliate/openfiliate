@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.openfiliate/openfiliate",
+  "title": "OpenFiliate",
+  "description": "Run affiliate, referral and creator programs: partners, codes, sales, ledger and payouts.",
+  "version": "2.3.0",
+  "websiteUrl": "https://openfiliate.com",
+  "repository": {
+    "url": "https://github.com/openfiliate/openfiliate",
+    "source": "github",
+    "subfolder": "packages/api-engine"
+  },
+  "icons": [
+    { "src": "https://openfiliate.com/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] },
+    { "src": "https://openfiliate.com/favicon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.openfiliate.com/v1/mcp"
+    }
+  ]
+}

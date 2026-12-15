@@ -1530,7 +1530,8 @@ jobs:
         heading: "Connect an assistant (OAuth sign-in)",
         paragraphs: [
           "The MCP server is at `{{API_ORIGIN}}/v1/mcp` (Streamable HTTP). On OpenFiliate Cloud, assistants sign in with OAuth: add the URL, a browser window opens, you sign in to OpenFiliate and approve the access the assistant asks for. No key is copied into a config file, and the assistant can never do more than your role allows. Revoke access any time under **Settings** → **Developers** → **Apps with access to your workspace**.",
-          "Assistants that discover OAuth find it through `{{API_ORIGIN}}/.well-known/oauth-protected-resource`. Sign-in uses PKCE (`S256`) and dynamic client registration, so there is no client secret to manage.",
+          "Assistants that discover OAuth find it through `{{API_ORIGIN}}/.well-known/oauth-protected-resource`. Sign-in uses PKCE (`S256`) with a client ID metadata document or dynamic client registration, so there is no client secret to manage. If a tool needs more access than the assistant was given, the server answers 403 with `WWW-Authenticate: Bearer error=\"insufficient_scope\"` and the scope to ask for.",
+          "The server speaks MCP `2026-07-28` (stateless: clients start with `server/discover`) and, after `initialize`, the earlier `2025-11-25`, `2025-06-18` and `2025-03-26` revisions. Directories and clients can read its server card at `{{API_ORIGIN}}/v1/mcp/server-card` before connecting; `{{API_ORIGIN}}/.well-known/ai-catalog.json` lists it with the partner server.",
         ],
         steps: [
           "**Claude Desktop / claude.ai:** **Settings** → **Connectors** → **Add custom connector**, paste `{{API_ORIGIN}}/v1/mcp`, then **Connect** and sign in.",
@@ -2283,6 +2284,8 @@ export function renderDocGuideMarkdown(
   guideId: DocGuideId,
   ctx?: DocInterpolationContext,
   locale?: string | null,
+  /** `indexPointer: false` leaves out the line pointing at llms.txt (llms-full.txt joins every page). */
+  opts?: { indexPointer?: boolean },
 ): string {
   const loc = normalizeLocale(locale);
   const guide = getDocGuideById(guideId, loc);
@@ -2301,6 +2304,8 @@ export function renderDocGuideMarkdown(
     `markdown_url: "${mdUrl}"`,
     "---",
     "",
+    // Agents that land on one page learn where the rest is (the same pointer Mintlify-style docs use).
+    ...(opts?.indexPointer === false ? [] : [`> Documentation index: ${docsOrigin}/llms.txt (every page, with a one-line summary each)`, ""]),
     `# ${guide.title}`,
     "",
     `> ${interpolateDocTokens(guide.summary, ctx)}`,
@@ -2372,14 +2377,15 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     `- The SDK packages (npm, PyPI, Go and others) are not published yet. In the browser use the script tag (\`<script async src="${trackingOrigin}/of.js" data-key="of_pk_test_…"></script>\`); on servers call the REST API over HTTPS (\`POST ${apiOrigin}/v1/conversions\` with \`Authorization: Bearer of_sk_…\`).`,
     "- Never put a secret key (`of_sk_…`) in browser or mobile code. Amounts are integer minor units (`4900` = $49.00). Send an `Idempotency-Key` with every sale so retries are not counted twice.",
     `- Errors are \`{ "error": { "code", "message" } }\`; every code with its fix: ${docsOrigin}${locPrefix}/errors.md. Scopes each route needs: ${docsOrigin}${locPrefix}/scopes.md.`,
-    `- Remote MCP server: ${apiOrigin}/v1/mcp (OAuth sign-in on OpenFiliate Cloud; see ${docsOrigin}${locPrefix}/ai.md).`,
+    `- Remote MCP server: ${apiOrigin}/v1/mcp (OAuth sign-in on OpenFiliate Cloud; see ${docsOrigin}${locPrefix}/ai.md). It speaks MCP 2026-07-28 (stateless; start with \`server/discover\`) and, after \`initialize\`, 2025-11-25 and earlier. A missing permission returns 403 with \`WWW-Authenticate: Bearer error="insufficient_scope", scope="…"\`.`,
     `- Partner MCP server (for affiliates and creators, acting as the partner, never the brand): ${apiOrigin}/portal/mcp. Partners sign in with their partner account (scopes \`portal:read\` / \`portal:write\`); brand keys are refused there. See ${docsOrigin}${locPrefix}/ai.md#partner-mcp.`,
     `- Developers and coding agents: follow ${docsOrigin}${locPrefix}/developer-quickstart.md. Otherwise start with ${docsOrigin}${locPrefix}/quickstart.md. Add \`.md\` to any page URL, or send \`Accept: text/markdown\`, to get Markdown.`,
     "",
     "## CLI and MCP setup",
     "",
-    "- `npx @openfiliate/cli@latest login`: sign in with OAuth in the browser (no key to paste).",
-    "- `npx @openfiliate/cli@latest init`: detect the stack, pick a program, write test keys to the env file and an OpenFiliate block to AGENTS.md.",
+    "- `npx @openfiliate/cli@latest login`: sign in with OAuth in the browser (no key to paste). No browser on this machine (SSH, containers, an agent's remote sandbox)? `login --device` prints a page and a code; the person opens the page on any device, enters the code and approves. Agents get it as one JSON line on stderr (`\"status\":\"action_required\"`) to show the user. Never ask the user to paste a key into the chat.",
+    "- `npx @openfiliate/cli@latest <command> --json`: one JSON document on stdout; errors as JSON on stderr with `code`, `hint`, `request_id`. Exit codes: 0 ok, 2 usage, 3 auth, 4 API refused, 5 network, 6 a check failed, 130 cancelled. It never prompts without a terminal.",
+    "- `npx @openfiliate/cli@latest init`: detect the stack, pick a program, write test keys to the env file and an OpenFiliate block to AGENTS.md (and an `@AGENTS.md` import into an existing CLAUDE.md, which Claude Code needs to read it).",
     "- `npx @openfiliate/cli@latest doctor`: check keys, tracking script, webhooks and test mode; run it before calling an integration done.",
     "- `npx @openfiliate/cli@latest webhooks trigger`: send a signed test event to your webhook endpoint.",
     `- \`npx @openfiliate/cli@latest mcp install\`: add ${apiOrigin}/v1/mcp to Claude Code, Cursor, VS Code, Windsurf or Codex. By hand in Claude Code: \`claude mcp add --transport http openfiliate ${apiOrigin}/v1/mcp\`, then \`/mcp\` to sign in.`,
@@ -2394,7 +2400,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "- Self-hosted vs Cloud and the license in plain words: [openfiliate.com/open-source](https://openfiliate.com/open-source)",
     `- OpenAPI 3.1 specification: [openapi.json](${docsOrigin}/openapi.json)`,
     `- Agent skills index: [/.well-known/agent-skills/index.json](${docsOrigin}/.well-known/agent-skills/index.json)`,
-    `- MCP server card: [/.well-known/mcp/server-card.json](${docsOrigin}/.well-known/mcp/server-card.json)`,
+    `- MCP server cards (SEP-2127): [brand server](${apiOrigin}/v1/mcp/server-card), [partner server](${apiOrigin}/portal/mcp/server-card); both listed in [/.well-known/ai-catalog.json](${apiOrigin}/.well-known/ai-catalog.json). API catalog (RFC 9727): [/.well-known/api-catalog](${apiOrigin}/.well-known/api-catalog)`,
     `- Tracking script: ${trackingOrigin}/of.js`,
     "",
     "## Agent Skills (SKILL.md)",
@@ -2439,6 +2445,6 @@ export function renderLlmsFullTxt(ctx?: DocInterpolationContext, locale?: string
     "",
   ].join("\n");
 
-  const body = DOC_GUIDES_CATALOG.map((g) => renderDocGuideMarkdown(g.id, ctx, loc)).join("\n\n---\n\n");
+  const body = DOC_GUIDES_CATALOG.map((g) => renderDocGuideMarkdown(g.id, ctx, loc, { indexPointer: false })).join("\n\n---\n\n");
   return `${header}${body}`;
 }

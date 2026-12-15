@@ -746,6 +746,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     // Public SDK edge ingest, inbound billing/payout webhook receivers, and /v1/mcp (which enforces tool-level RBAC + OAuth 2.1 headers)
     if (
       path === "/v1/mcp" ||
+      (path === "/v1/mcp/server-card" && c.req.method === "GET") || // public discovery document (SEP-2127)
       path.startsWith("/v1/auth/") ||
       path.startsWith("/v1/sdk/") ||
       path.startsWith("/v1/ingest/") ||

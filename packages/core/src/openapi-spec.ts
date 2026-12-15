@@ -1650,11 +1650,13 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           operationId: "invokeMcpJsonRpc",
           summary: "Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (24 tools)",
           description:
-            "Each JSON-RPC item is checked on its own: `tools/list` shows only the tools the credential may call, and a `tools/call` needs that tool's permission (e.g. `send_partner_message` needs `affiliates:write`). A tool that runs and fails returns `isError: true` with `structuredContent.error = { code, message, retryable }`.",
+            "Speaks MCP 2026-07-28 (stateless: every request carries `params._meta[\"io.modelcontextprotocol/protocolVersion\"]` and `clientCapabilities`, with matching `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers; start with `server/discover`) and, after an `initialize` handshake, 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05. Each JSON-RPC item is checked on its own: `tools/list` shows only the tools the credential may call, and a `tools/call` needs that tool's permission (e.g. `send_partner_message` needs `affiliates:write`). A tool that runs and fails returns `isError: true` with `structuredContent.error = { code, message, retryable, nextStep }`. A missing permission is answered with 403 and `WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"<permission>\"` so OAuth clients can ask for it.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
           responses: {
-            "200": { description: "JSON-RPC 2.0 response with strict per-tool RBAC enforcement" },
-            "403": { description: "JSON-RPC error -32003: the credential lacks the permission this call needs" },
+            "200": { description: "JSON-RPC 2.0 response with strict per-tool RBAC enforcement (2026-07-28 results add `resultType`, `_meta[\"io.modelcontextprotocol/serverInfo\"]` and, on list/read results, `ttlMs` + `cacheScope`)" },
+            "400": { description: "2026-07-28 request rejected before it ran: `-32020` headers don't match the body, `-32022` unsupported version (`error.data.supported` lists the versions), `-32602` missing `_meta` fields" },
+            "403": { description: "The credential lacks the permission this call needs: JSON-RPC error -32003 (2026-07-28: -31003) with `error.data.requiredScope`, plus a step-up `WWW-Authenticate` challenge" },
+            "404": { description: "2026-07-28: the method does not exist in that revision (`-32601`), e.g. `ping`" },
           },
         },
         get: {
@@ -1670,6 +1672,17 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           summary: "End the MCP session named in `Mcp-Session-Id`",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: [] }],
           responses: { "200": { description: "`{ terminated: true, sessionId }`" }, "401": { description: "Missing or invalid key/token" } },
+        },
+      },
+      "/v1/mcp/server-card": {
+        get: {
+          tags: ["OAuth 2.1 & Remote MCP"],
+          operationId: "getMcpServerCard",
+          summary: "MCP Server Card (SEP-2127) for the brand MCP server: identity, transport and protocol versions",
+          description:
+            "Public, `application/mcp-server-card+json`. Lists no tools (they are listed at runtime). The partner server's card is at `/portal/mcp/server-card`; `/.well-known/ai-catalog.json` lists both.",
+          security: [],
+          responses: { "200": { description: "Server card" } },
         },
       },
       "/portal/mcp": {
@@ -1730,7 +1743,7 @@ function withRateLimitResponses(spec: Record<string, unknown>): void {
       schema: { type: "string" },
     },
     RateLimit: {
-      description: 'Remaining quota and seconds until it resets, e.g. `"api_mutation";r=12;t=31`.',
+      description: 'Available quota (`a`) and the seconds it applies for (`w`), e.g. `"api_mutation";a=12;w=31` (draft-ietf-httpapi-ratelimit-headers-12; `r`/`t` repeat them for older clients).',
       schema: { type: "string" },
     },
     RetryAfter: { description: "Seconds to wait before retrying.", schema: { type: "integer", minimum: 0 } },

@@ -101,7 +101,9 @@ export const COMMAND_HELP = {
 
 Usage
   openfiliate login                       Browser sign-in to OpenFiliate Cloud (OAuth + PKCE)
-  openfiliate login --no-browser          Print the URL instead of opening a browser
+  openfiliate login --device              Sign in with a code approved on any device (SSH, containers,
+                                          AI agents in remote sandboxes); automatic when no browser opens
+  openfiliate login --no-browser          Never open a browser here (uses --device when the server has it)
   openfiliate login --api-key -           Read a secret key from stdin (CI, self-hosted)
   openfiliate login --url https://affiliates.example.com --api-key -
 
@@ -114,12 +116,17 @@ Flags
   --live               Start the profile in live mode (default: test)
   --timeout SECONDS    How long to wait for the browser (default 300)
 
+With --device the CLI prints a page (https://app.openfiliate.com/device) and a code such as
+BCDF-GHJK; open the page on any device, enter the code and approve. Agents get the same details as
+one JSON line on stderr ({"status":"action_required","reason":"device_sign_in",...}) to relay.
+
 You choose the workspace (and optionally a single program) on the approval screen. Tokens are
 stored in ~/.config/openfiliate/config.json (0600) and refreshed automatically; they are never printed.
 In CI, skip login and set OPENFILIATE_API_KEY.
 
 Examples
   $ openfiliate login
+  $ openfiliate login --device
   $ openfiliate login --profile staging --workspace org_123
   $ echo "$OPENFILIATE_SECRET_KEY" | openfiliate login --api-key -`,
   logout: `openfiliate logout — revoke and remove stored credentials

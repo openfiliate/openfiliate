@@ -15,8 +15,10 @@ import {
   type RbacPermission,
   type TenantContext,
   isFreemailDomain,
+  OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
 } from "@openfiliate/core";
 import type { OpenFiliateService } from "./service.js";
+import { LEGACY_MCP_PROTOCOL_VERSIONS, buildMcpDiscoverResult, type McpCachePolicy, type McpServerIdentity } from "./mcp-protocol.js";
 import { checkAuthRateLimit, hasActorPermission, type AuthenticatedActor } from "./auth.js";
 import { createContest, CONTEST_METRICS } from "./contest-routes.js";
 import { listUnreadPartnerMessages, loadMessagePartner, sendBrandMessage, unreadMessagesFromPartner } from "./partner-message-routes.js";
@@ -31,12 +33,47 @@ export interface McpJsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-export const SUPPORTED_MCP_PROTOCOL_VERSIONS = [
-  "2025-11-25",
-  "2025-06-18",
-  "2025-03-26",
-  "2024-11-05",
-] as const;
+/**
+ * Handshake-based protocol versions an `initialize` request can negotiate. The stateless revision
+ * (2026-07-28) is served alongside them without a handshake: see `mcp-protocol.ts`.
+ */
+export const SUPPORTED_MCP_PROTOCOL_VERSIONS = LEGACY_MCP_PROTOCOL_VERSIONS;
+
+/** Server identity, the same in `initialize`, `server/discover`, result `_meta` and the server card. */
+export const MCP_SERVER_INFO: McpServerIdentity = {
+  name: "openfiliate-mcp",
+  title: "OpenFiliate",
+  version: MCP_SERVER_VERSION,
+  websiteUrl: "https://openfiliate.com",
+  icons: [
+    { src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+    { src: "https://openfiliate.com/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
+  ],
+};
+
+export const MCP_SERVER_CAPABILITIES = {
+  tools: { listChanged: false },
+  resources: { subscribe: false, listChanged: false },
+  prompts: { listChanged: false },
+  completions: {},
+};
+
+/**
+ * How long a modern client may reuse a list/read result. Lists depend on the credential's
+ * permissions (private); playbooks and docs are the same for everyone (public); workspace data is
+ * always re-read (ttl 0).
+ */
+export function mcpCachePolicy(method: string, params?: Record<string, unknown>): McpCachePolicy {
+  if (method === "server/discover") return { ttlMs: 3_600_000, cacheScope: "public" };
+  if (method === "resources/read") {
+    const uri = String(params?.uri ?? "");
+    if (uri.startsWith("skill://") || uri.startsWith("openfiliate://docs/") || uri === PROGRAM_PULSE_UI_URI) {
+      return { ttlMs: 3_600_000, cacheScope: "public" };
+    }
+    return { ttlMs: 0, cacheScope: "private" };
+  }
+  return { ttlMs: 300_000, cacheScope: "private" };
+}
 
 export function negotiateMcpProtocolVersion(requested?: string | null): string {
   const clean = (requested ?? "").trim();
@@ -126,6 +163,7 @@ export function resolveMcpRequiredPermissions(req: McpJsonRpcRequest): RbacPermi
   if (
     method === "ping" ||
     method === "initialize" ||
+    method === "server/discover" ||
     method.startsWith("notifications/") ||
     method === "tools/list" ||
     method === "resources/list" ||
@@ -598,7 +636,7 @@ const MCP_TOOLS = [
     name: "grant_manual_bonus",
     title: "Grant Manual Partner Bonus",
     description:
-      "Credits real money to a partner's commission balance (audited double-entry posting). Two-step: call first with dryRun: true (the default) to get a preview and a confirmToken, show the preview to the user, then call again with the SAME arguments, dryRun: false and that confirmToken. Always pass a stable idempotencyKey so a retry after a timeout cannot pay twice. Use search_partners first to find the affiliateId.",
+      "Credits real money to a partner's commission balance (audited double-entry posting). Two-step: call first with dryRun: true (the default) to get a preview and a confirmToken, show the preview to the user, then call again with the SAME arguments, dryRun: false and that confirmToken. Always pass a stable idempotencyKey so a retry after a timeout cannot pay twice. The affiliateId is a partner id as returned by search_partners.",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false, title: "Grant Manual Partner Bonus" },
     inputSchema: {
       type: "object",
@@ -822,7 +860,7 @@ const MCP_TOOLS = [
     name: "send_partner_message",
     title: "Send a Message to a Partner",
     description:
-      "Send a message from the brand to one partner. It appears in the partner's portal thread and is emailed to them, and it marks that partner's earlier messages as read. Show the user the exact text and get their go-ahead first. Use search_partners to find the affiliateId.",
+      "Send a message from the brand to one partner. It appears in the partner's portal thread and is emailed to them, and it marks that partner's earlier messages as read. Show the user the exact text and get their go-ahead first. The affiliateId is a partner id as returned by search_partners.",
     annotations: { ...WRITE_ANNOTATIONS, openWorldHint: true, title: "Send a Message to a Partner" },
     inputSchema: {
       type: "object",
@@ -1459,24 +1497,19 @@ export async function handleMcpRequest(
       id,
       result: {
         protocolVersion: negotiateMcpProtocolVersion(requestedVersion),
-        capabilities: {
-          tools: { listChanged: false },
-          resources: { subscribe: false, listChanged: false },
-          prompts: { listChanged: false },
-          completions: {},
-        },
-        serverInfo: {
-          name: "openfiliate-mcp",
-          title: "OpenFiliate Partner & Creator Attribution MCP",
-          version: "2.2.0",
-          websiteUrl: "https://openfiliate.com",
-          icons: [
-            { src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
-            { src: "https://openfiliate.com/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
-          ],
-        },
+        capabilities: MCP_SERVER_CAPABILITIES,
+        serverInfo: MCP_SERVER_INFO,
         instructions: MCP_SERVER_INSTRUCTIONS,
       },
+    };
+  }
+
+  // Stateless protocol (2026-07-28): version, capabilities and identity up front.
+  if (req.method === "server/discover") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: buildMcpDiscoverResult({ server: MCP_SERVER_INFO, capabilities: MCP_SERVER_CAPABILITIES, instructions: MCP_SERVER_INSTRUCTIONS }),
     };
   }
 
@@ -1570,7 +1603,7 @@ export async function handleMcpRequest(
         jsonrpc: "2.0",
         id,
         result: {
-          contents: [{ uri, mimeType: "application/json", text: JSON.stringify(catalog, null, 2) }],
+          contents: [{ uri, mimeType: "application/json", text: JSON.stringify(catalog) }],
         },
       };
     }
@@ -1658,7 +1691,7 @@ export async function handleMcpRequest(
         return {
           jsonrpc: "2.0",
           id,
-          result: { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(status, null, 2) }] },
+          result: { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(status) }] },
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Could not build the integration status.";
@@ -1700,7 +1733,7 @@ export async function handleMcpRequest(
             {
               uri,
               mimeType: "application/json",
-              text: JSON.stringify({ programId: progSeg, envMode: ctx.envMode, channels: rev.results }, null, 2),
+              text: JSON.stringify({ programId: progSeg, envMode: ctx.envMode, channels: rev.results }),
             },
           ],
         },
@@ -1720,7 +1753,7 @@ export async function handleMcpRequest(
         jsonrpc: "2.0",
         id,
         result: {
-          contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ orgId: ctx.orgId, programs: progs }, null, 2) }],
+          contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ orgId: ctx.orgId, programs: progs }) }],
         },
       };
     }
@@ -1787,8 +1820,6 @@ export async function handleMcpRequest(
                   pendingPayoutRequests,
                   pendingDeals,
                 },
-                null,
-                2,
               ),
             },
           ],
@@ -1816,7 +1847,7 @@ export async function handleMcpRequest(
         jsonrpc: "2.0",
         id,
         result: {
-          contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ leaderboard: top }, null, 2) }],
+          contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ leaderboard: top }) }],
         },
       };
     }
@@ -3064,7 +3095,7 @@ export async function handleMcpRequest(
       ]);
       // The serialized structured result stays the FIRST text block (clients parse it as JSON);
       // the untrusted-data notice follows it.
-      const contentBlocks: Array<{ type: "text"; text: string }> = [{ type: "text", text: JSON.stringify(data, null, 2) }];
+      const contentBlocks: Array<{ type: "text"; text: string }> = [{ type: "text", text: JSON.stringify(data) }];
       if (UNTRUSTED_TEXT_TOOLS.has(toolName)) {
         contentBlocks.push({
           type: "text",

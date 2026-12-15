@@ -95,7 +95,7 @@ export async function discover(io, apiUrl) {
   if (!meta || typeof meta.authorization_endpoint !== "string" || typeof meta.token_endpoint !== "string") {
     throw new CliError("The OAuth server metadata is missing the authorize or token endpoint", { exitCode: EXIT.AUTH, code: "oauth_unavailable" });
   }
-  for (const key of ["authorization_endpoint", "token_endpoint", "revocation_endpoint", "userinfo_endpoint"]) {
+  for (const key of ["authorization_endpoint", "token_endpoint", "revocation_endpoint", "userinfo_endpoint", "device_authorization_endpoint"]) {
     if (!meta[key]) continue;
     const u = new URL(meta[key]);
     assertSecureUrl(u.toString());
@@ -292,4 +292,99 @@ export async function revokeToken(io, revocationEndpoint, token) {
   } catch {
     return false;
   }
+}
+
+export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+
+/**
+ * Machines where a browser on the same machine can't reach a loopback port: SSH sessions, cloud
+ * dev environments and remote agent sandboxes. `login` uses device sign-in there (RFC 8628).
+ */
+export function isRemoteSession(env) {
+  return Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.CODESPACES === "true" || env.GITPOD_WORKSPACE_ID || env.REMOTE_CONTAINERS === "true" || env.CLOUD_SHELL === "true");
+}
+
+/** RFC 8628 §3.1-3.2: ask for a device code and the code the person enters at `verification_uri`. */
+export async function startDeviceAuthorization(io, meta, { scopes }) {
+  let res;
+  try {
+    res = await io.fetch(meta.device_authorization_endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: scopes.join(" "), ...(meta.resource ? { resource: meta.resource } : {}) }).toString(),
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (err) {
+    throw new CliError(`Could not start device sign-in (${err && err.message ? err.message : "network error"})`, { exitCode: EXIT.NETWORK, code: "network_error" });
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || typeof body.device_code !== "string" || typeof body.user_code !== "string" || typeof body.verification_uri !== "string") {
+    throw new CliError(`Device sign-in failed: ${body.error_description || body.error || `HTTP ${res.status}`}`, {
+      exitCode: EXIT.AUTH,
+      code: body.error || "device_authorization_failed",
+      status: res.status,
+    });
+  }
+  // The person is sent to these pages: they must be on the API's own host, over HTTPS.
+  for (const key of ["verification_uri", "verification_uri_complete"]) {
+    if (!body[key]) continue;
+    const u = new URL(body[key]);
+    assertSecureUrl(u.toString());
+    if (u.host !== new URL(meta.token_endpoint).host) {
+      throw new CliError(`Device sign-in ${key} points to another host (${u.host})`, { exitCode: EXIT.AUTH, code: "oauth_untrusted_endpoint" });
+    }
+  }
+  return {
+    deviceCode: body.device_code,
+    userCode: body.user_code,
+    verificationUri: body.verification_uri,
+    verificationUriComplete: typeof body.verification_uri_complete === "string" ? body.verification_uri_complete : null,
+    expiresIn: Math.max(30, Number(body.expires_in) || 600),
+    interval: Math.max(1, Number(body.interval) || 5),
+  };
+}
+
+/**
+ * RFC 8628 §3.4-3.5: poll the token endpoint until the person approves, declines, or the code
+ * expires. `slow_down` adds 5 seconds to the interval, as the RFC requires.
+ */
+export async function pollDeviceToken(io, meta, start) {
+  const sleepMs = (ms) => (io.sleep ? io.sleep(ms) : new Promise((r) => setTimeout(r, ms)));
+  const deadline = io.now() + start.expiresIn * 1000;
+  let interval = start.interval;
+  while (io.now() < deadline) {
+    await sleepMs(interval * 1000);
+    if (io.aborted && io.aborted()) throw new CliError("Sign-in cancelled", { exitCode: EXIT.CANCELLED, code: "cancelled" });
+    let res;
+    try {
+      res = await io.fetch(meta.token_endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({ grant_type: DEVICE_GRANT_TYPE, device_code: start.deviceCode, client_id: OAUTH_CLIENT_ID }).toString(),
+        redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      continue; // a dropped poll is retried at the next interval
+    }
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.access_token) return body;
+    if (body.error === "authorization_pending") continue;
+    if (body.error === "slow_down") {
+      interval = Math.max(interval + 5, Number(body.interval) || 0);
+      continue;
+    }
+    if (body.error === "access_denied") throw new CliError("Sign-in was declined in the browser", { exitCode: EXIT.CANCELLED, code: "access_denied" });
+    if (body.error === "expired_token") {
+      throw new CliError("The sign-in code expired before it was approved", { exitCode: EXIT.AUTH, code: "expired_token", hint: "Run `openfiliate login --device` again." });
+    }
+    throw new CliError(`Device sign-in failed: ${body.error_description || body.error || `HTTP ${res.status}`}`, {
+      exitCode: EXIT.AUTH,
+      code: body.error || `http_${res.status}`,
+      status: res.status,
+      hint: "Run `openfiliate login --device` again.",
+    });
+  }
+  throw new CliError("The sign-in code expired before it was approved", { exitCode: EXIT.AUTH, code: "expired_token", hint: "Run `openfiliate login --device` again." });
 }

@@ -42,7 +42,7 @@ function agentGroundRules(c: ReturnType<typeof resolveCtx>): string {
   const selfHosted = c.apiOrigin !== CLOUD_API_ORIGIN;
   return `## Ground rules (read first)
 
-- **Sign in with the CLI, not pasted keys**: ${selfHosted ? `\`npx @openfiliate/cli@latest login --url ${c.apiOrigin} --api-key -\` (the user pastes a scoped test key on stdin; instances have no OAuth) stores credentials for this machine, outside the repo.` : "`npx @openfiliate/cli@latest login` opens a browser and signs in to OpenFiliate Cloud with OAuth; nothing is copied into code or chat."} \`npx @openfiliate/cli@latest doctor\` checks the setup. No CLI available? Ask the user to create a **test** secret key under **Settings** → **Developers** and put it in the server's environment as \`OPENFILIATE_SECRET_KEY\`. Never ask them to paste a key into the conversation.
+- **Sign in with the CLI, not pasted keys**: ${selfHosted ? `\`npx @openfiliate/cli@latest login --url ${c.apiOrigin} --api-key -\` (the user pastes a scoped test key on stdin; instances have no OAuth) stores credentials for this machine, outside the repo.` : "`npx @openfiliate/cli@latest login` opens a browser and signs in to OpenFiliate Cloud with OAuth; nothing is copied into code or chat. Where no browser can open (SSH, containers, a remote agent sandbox) it switches to device sign-in by itself (or pass `--device`): it prints a page and a code, plus one JSON line on stderr (`\"status\":\"action_required\"`) — show the user that page and code, and wait while they approve."} \`npx @openfiliate/cli@latest doctor\` checks the setup. No CLI available? Ask the user to create a **test** secret key under **Settings** → **Developers** and put it in the server's environment as \`OPENFILIATE_SECRET_KEY\`. Never ask them to paste a key into the conversation.
 - **Test mode first**: test keys (\`of_pk_test_…\`, \`of_sk_test_…\`) keep data apart from live data and never pay anyone. Switch to live keys only when the user asks.
 - **Secret keys stay on the server**: browser and mobile code may use only a publishable key (\`of_pk_…\`). Never put \`of_sk_…\` in client code, \`NEXT_PUBLIC_*\`/\`VITE_*\` variables, the repo, or logs.
 - **Money is integer minor units** (\`4900\` = $49.00). **Every sale carries an \`Idempotency-Key\`** (the upstream order or invoice id) so retries never count twice.
@@ -82,7 +82,7 @@ ${agentGroundRules(c)}
 ## 1. Sign in and initialize
 
 \`\`\`bash
-npx @openfiliate/cli@latest login     # ${c.apiOrigin !== CLOUD_API_ORIGIN ? `self-hosted: add --url ${c.apiOrigin} --api-key - (test key on stdin)` : "browser sign-in (OAuth)"}; credentials stay on this machine, not in the repo
+npx @openfiliate/cli@latest login     # ${c.apiOrigin !== CLOUD_API_ORIGIN ? `self-hosted: add --url ${c.apiOrigin} --api-key - (test key on stdin)` : "browser sign-in (OAuth); --device on machines without a browser"}; credentials stay on this machine, not in the repo
 npx @openfiliate/cli@latest init      # web/server framework + payment provider; shows snippets, writes test keys and AGENTS.md notes on approval
 npx @openfiliate/cli@latest doctor    # checks credential, mode, program, keys, tracking script and webhooks; exit code 6 = a check failed
 \`\`\`
@@ -184,7 +184,7 @@ Run it with \`npx @openfiliate/cli@latest <command>\` (no global install needed)
 
 | Command | What it does | When to use it |
 | --- | --- | --- |
-| \`login\` | ${selfHosted ? `Signs in to your instance with a key (\`login --url ${c.apiOrigin} --api-key -\`, key on stdin)` : "Opens a browser to sign in with OAuth"} and stores the credentials for this machine (outside the repo). \`whoami\` shows who is signed in. | First, before anything else. Never ask the user to paste a key into the chat instead. |
+| \`login\` | ${selfHosted ? `Signs in to your instance with a key (\`login --url ${c.apiOrigin} --api-key -\`, key on stdin)` : "Opens a browser to sign in with OAuth (\`--device\`: a page and a code to approve on any device, used automatically when no browser opens)"} and stores the credentials for this machine (outside the repo). \`whoami\` shows who is signed in. | First, before anything else. Never ask the user to paste a key into the chat instead. |
 | \`programs list\` / \`programs use <id>\` | Lists programs and sets the default one (or pass \`--program <id>\`). | When a command says it needs a program. |
 | \`init\` | Detects the web/server framework (Next.js, Remix, Nuxt, SvelteKit, Astro, React/Vue, Express/Fastify/Hono, Django/Flask/FastAPI, Rails, Laravel, Go, HTML) and payment provider, shows the tracker snippet, server conversion call and webhook check, then writes **test** keys to the env file and an OpenFiliate block to \`AGENTS.md\`. Flags: \`--yes\`, \`--write\` (helper files), \`--framework <id>\`, \`--no-agents-md\`, \`--no-create-key\`. Not for mobile apps. | Once per project. Check the env file is git-ignored afterwards. |
 | \`doctor\` | Checks the credential, mode, program, publishable key, webhook endpoints and their latest delivery, the program checklist, and the project's env vars and tracking script. Exit code 6 when a check fails. | After every change, and before saying the integration is done. |
@@ -555,7 +555,7 @@ Program-wide network postback: \`PUT ${c.apiOrigin}/v1/programs/{programId}/guar
     description:
       "Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.",
     version: "1.3.0",
-    compatibility: "Streamable HTTP MCP (2025-11-25 / 2025-06-18 / 2025-03-26), Claude, Cursor, VS Code, Windsurf, Codex",
+    compatibility: "Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex",
     tags: ["mcp", "revops", "fraud", "ledger", "payouts", "oauth2"],
     renderSkillMarkdown: (rawCtx) => {
       const c = resolveCtx(rawCtx);
@@ -564,7 +564,7 @@ Program-wide network postback: \`PUT ${c.apiOrigin}/v1/programs/{programId}/guar
 name: openfiliate-revops-mcp
 description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.
 license: ELv2
-compatibility: Streamable HTTP MCP (2025-11-25 / 2025-06-18 / 2025-03-26), Claude, Cursor, VS Code, Windsurf, Codex
+compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex
 metadata:
   author: openfiliate
   version: "1.3.0"
@@ -653,65 +653,124 @@ export async function buildAgentSkillsDiscoveryIndex(
   };
 }
 
+/** MCP server versions: the same in `initialize`, `server/discover`, result `_meta` and the server cards. */
+export const OPENFILIATE_MCP_SERVER_VERSION = "2.3.0";
+export const OPENFILIATE_PARTNER_MCP_SERVER_VERSION = "1.1.0";
+/** Every MCP protocol revision the servers answer (newest first): 2026-07-28 statelessly, older ones after `initialize`. */
+export const OPENFILIATE_MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+/** SEP-2127 server card schema and media types (pre-connection discovery). */
+export const MCP_SERVER_CARD_SCHEMA_URL = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
+export const MCP_SERVER_CARD_MEDIA_TYPE = "application/mcp-server-card+json";
+export const AI_CATALOG_MEDIA_TYPE = "application/ai-catalog+json";
+
+/**
+ * The reverse-DNS namespace a server card names its servers under. OpenFiliate Cloud hosts use the
+ * verified `com.openfiliate` namespace; a self-hosted instance uses its own hostname reversed
+ * (`affiliates.example.com` → `com.example.affiliates`), never OpenFiliate's.
+ */
+export function mcpServerNamespace(apiOrigin: string): string {
+  let host = "localhost";
+  try {
+    host = new URL(apiOrigin).hostname.toLowerCase();
+  } catch {
+    // keep the default
+  }
+  if (host === "openfiliate.com" || host.endsWith(".openfiliate.com")) return "com.openfiliate";
+  const labels = host.split(".").filter((l) => /^[a-z0-9-]+$/.test(l));
+  return labels.length ? labels.reverse().join(".") : "localhost";
+}
+
+const MCP_ICONS = [
+  { src: "https://openfiliate.com/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
+  { src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+];
+
+/**
+ * MCP Server Card (SEP-2127) for the brand server at `/v1/mcp`: identity, transport and protocol
+ * versions only (tools are listed at runtime). Served at `/v1/mcp/server-card`, listed in
+ * `/.well-known/ai-catalog.json`, and kept consistent with `server/discover`.
+ */
 export function buildMcpServerCardJson(ctx?: DocInterpolationContext): Record<string, unknown> {
   const c = resolveCtx(ctx);
+  const isCloud = c.apiOrigin === CLOUD_API_ORIGIN;
   return {
-    $schema: "https://modelcontextprotocol.io/schemas/server-card/1.0/schema.json",
-    name: "io.openfiliate/mcp",
-    serverInfo: {
-      name: "openfiliate-mcp",
-      title: "OpenFiliate Partner & Creator Attribution MCP",
-      version: "2.2.0",
-      websiteUrl: "https://openfiliate.com",
-      documentationUrl: `${c.docsOrigin}/ai`,
-      icons: [
-        { src: "https://openfiliate.com/favicon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
-        { src: "https://openfiliate.com/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
-      ],
-    },
-    transport: {
-      type: "streamable-http",
-      url: `${c.apiOrigin}/v1/mcp`,
-      supportedProtocolVersions: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
-    },
-    authentication: {
-      type: "oauth2",
-      oauthProtectedResourceMetadataUrl: `${c.apiOrigin}/.well-known/oauth-protected-resource`,
-      authorizationServerMetadataUrl: `${c.apiOrigin}/.well-known/oauth-authorization-server`,
-      dynamicClientRegistrationUrl: `${c.apiOrigin}/control/oauth/register`,
-      pkceRequired: true,
-      codeChallengeMethodsSupported: ["S256"],
-      bearerHeaderSupported: true,
-      apiKeyPrefix: "of_sk_",
-    },
-    capabilities: {
-      tools: { count: 24, structuredContent: true, outputSchema: true, annotations: true },
-      resources: {
-        staticUris: [
-          "openfiliate://programs",
-          "openfiliate://review-queue",
-          "openfiliate://leaderboard",
-          "skill://index.json",
-          "ui://openfiliate/program-pulse.html",
-        ],
-        uriTemplates: [
-          "skill://{skillName}/SKILL.md",
-          "openfiliate://programs/{programId}/metrics",
-          "openfiliate://docs/{guideSlug}",
+    $schema: MCP_SERVER_CARD_SCHEMA_URL,
+    name: `${mcpServerNamespace(c.apiOrigin)}/openfiliate`,
+    version: OPENFILIATE_MCP_SERVER_VERSION,
+    title: "OpenFiliate",
+    description: "Run affiliate, referral and creator programs: partners, codes, sales, ledger and payouts.",
+    websiteUrl: isCloud ? "https://openfiliate.com" : c.apiOrigin,
+    repository: { url: "https://github.com/openfiliate/openfiliate", source: "github", subfolder: "packages/api-engine" },
+    icons: MCP_ICONS,
+    remotes: [
+      {
+        type: "streamable-http",
+        url: `${c.apiOrigin}/v1/mcp`,
+        supportedProtocolVersions: [...OPENFILIATE_MCP_PROTOCOL_VERSIONS],
+        headers: [
+          {
+            name: "Authorization",
+            description: isCloud
+              ? "Optional: Bearer <secret key (of_sk_...)>. Without it, sign in with OAuth (recommended)."
+              : "Bearer <secret key (of_sk_...)> from Settings > Developers.",
+            isRequired: !isCloud,
+            isSecret: true,
+            placeholder: "Bearer of_sk_test_...",
+          },
         ],
       },
-      prompts: {
-        names: [
-          "weekly-partner-revops-brief",
-          "fraud-risk-triage",
-          "creator-recruitment-outreach",
-          "integration-doctor-checklist",
-        ],
+    ],
+    _meta: {
+      "com.openfiliate/discovery": {
+        documentation: `${c.docsOrigin}/ai`,
+        llmsTxt: `${c.docsOrigin}/llms.txt`,
+        openApi: `${c.apiOrigin}/openapi.json`,
+        agentSkills: `${c.docsOrigin}/.well-known/agent-skills/index.json`,
+        authorization: isCloud ? "oauth2" : "api_key",
+        ...(isCloud ? { oauthProtectedResourceMetadata: `${c.apiOrigin}/.well-known/oauth-protected-resource/v1/mcp` } : {}),
+        partnerServerCard: `${c.apiOrigin}/portal/mcp/server-card`,
       },
-      completions: true,
     },
-    agentSkillsDiscoveryUrl: `${c.docsOrigin}/.well-known/agent-skills/index.json`,
-    llmsTxtUrl: `${c.docsOrigin}/llms.txt`,
-    openApiUrl: `${c.docsOrigin}/openapi.json`,
+  };
+}
+
+/** MCP Server Card for the partner server at `/portal/mcp` (affiliates and creators acting as themselves). */
+export function buildPartnerMcpServerCardJson(ctx?: DocInterpolationContext): Record<string, unknown> {
+  const c = resolveCtx(ctx);
+  const isCloud = c.apiOrigin === CLOUD_API_ORIGIN;
+  return {
+    $schema: MCP_SERVER_CARD_SCHEMA_URL,
+    name: `${mcpServerNamespace(c.apiOrigin)}/partners`,
+    version: OPENFILIATE_PARTNER_MCP_SERVER_VERSION,
+    title: "OpenFiliate for partners",
+    description: "For affiliates and creators: your links, earnings, commissions, payouts and brand messages.",
+    websiteUrl: isCloud ? "https://openfiliate.com" : c.apiOrigin,
+    repository: { url: "https://github.com/openfiliate/openfiliate", source: "github", subfolder: "packages/api-engine" },
+    icons: MCP_ICONS,
+    remotes: [{ type: "streamable-http", url: `${c.apiOrigin}/portal/mcp`, supportedProtocolVersions: [...OPENFILIATE_MCP_PROTOCOL_VERSIONS] }],
+    _meta: {
+      "com.openfiliate/discovery": {
+        documentation: `${c.docsOrigin}/ai#partner-mcp`,
+        authorization: isCloud ? "oauth2" : "partner_token",
+        ...(isCloud ? { oauthProtectedResourceMetadata: `${c.apiOrigin}/.well-known/oauth-protected-resource/portal/mcp` } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * AI Catalog (`/.well-known/ai-catalog.json`) for domain-level discovery: one entry per MCP server
+ * card. Identifiers use the domain-anchored form `urn:air:{publisher}:mcp:{name}`.
+ */
+export function buildAiCatalogJson(ctx?: DocInterpolationContext): Record<string, unknown> {
+  const c = resolveCtx(ctx);
+  const ns = mcpServerNamespace(c.apiOrigin);
+  const publisher = ns.split(".").reverse().join(".");
+  return {
+    specVersion: "1.0",
+    entries: [
+      { identifier: `urn:air:${publisher}:mcp:openfiliate`, type: MCP_SERVER_CARD_MEDIA_TYPE, url: `${c.apiOrigin}/v1/mcp/server-card` },
+      { identifier: `urn:air:${publisher}:mcp:partners`, type: MCP_SERVER_CARD_MEDIA_TYPE, url: `${c.apiOrigin}/portal/mcp/server-card` },
+    ],
   };
 }

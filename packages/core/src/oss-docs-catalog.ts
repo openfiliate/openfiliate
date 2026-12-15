@@ -1085,6 +1085,8 @@ export function renderOssDocGuideMarkdown(
   guideId: OssDocGuideId | string,
   ctx?: DocInterpolationContext,
   locale?: string | null,
+  /** `indexPointer: false` leaves out the line pointing at llms.txt (llms-full.txt joins every page). */
+  opts?: { indexPointer?: boolean },
 ): string {
   const loc = normalizeLocale(locale);
   const locPrefix = loc === "en" ? "" : `/${loc}`;
@@ -1102,6 +1104,7 @@ export function renderOssDocGuideMarkdown(
     `license: "ELv2 (Server) / MIT (SDKs)"`,
     "---",
     "",
+    ...(opts?.indexPointer === false ? [] : [`> Documentation index: ${docsOrigin}${locPrefix}${ossPrefix}/llms.txt (every self-hosting page, with a one-line summary each)`, ""]),
     `# ${guide.title}`,
     "",
     `> ${interpolateDocTokens(guide.summary, ctx)}`,
@@ -1190,7 +1193,7 @@ export function renderOssLlmsTxt(ctx?: DocInterpolationContext, locale?: string 
 export function renderOssLlmsFullTxt(ctx?: DocInterpolationContext, locale?: string | null): string {
   const loc = normalizeLocale(locale);
   const header = renderOssLlmsTxt(ctx, loc);
-  const body = OSS_DOC_GUIDES_CATALOG.map((g) => renderOssDocGuideMarkdown(g.id, ctx, loc)).join(
+  const body = OSS_DOC_GUIDES_CATALOG.map((g) => renderOssDocGuideMarkdown(g.id, ctx, loc, { indexPointer: false })).join(
     "\n\n---\n\n",
   );
   return `${header}\n---\n\n${body}`;

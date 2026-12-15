@@ -37,6 +37,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
       heading: "1. Sign in from the terminal",
       paragraphs: [
         "Run the login command in your project folder. A browser window opens; sign in to OpenFiliate and approve access. The CLI keeps the sign-in for this computer only, outside your project.",
+        "No browser on this machine (SSH, a container, or an AI agent working in a remote sandbox)? The CLI shows a page and a short code instead: open the page on any device, enter the code and approve. `--device` asks for this directly. Only approve a code you started yourself.",
       ],
       codeTabs: [
         {
@@ -44,6 +45,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
           label: "Terminal",
           filename: "terminal",
           code: `npx @openfiliate/cli@latest login
+# no browser here (SSH, containers, remote agents): npx @openfiliate/cli@latest login --device
 # self-hosted: npx @openfiliate/cli@latest login --url https://affiliates.example.com --api-key -`,
         },
       ],
@@ -56,7 +58,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
       ],
       bullets: [
         "**Test keys** in your env file: the publishable key under the name your framework exposes to the browser (for example `NEXT_PUBLIC_OPENFILIATE_KEY`), plus `OPENFILIATE_SECRET_KEY` and `OPENFILIATE_PROGRAM_ID` for the server only. Make sure the file is in `.gitignore`.",
-        "**An OpenFiliate block in `AGENTS.md`** so Codex, Cursor, Copilot, Windsurf and Claude Code follow the same rules: test mode first, secret keys only on the server, minor units, an `Idempotency-Key` on every sale, and signed webhooks.",
+        "**An OpenFiliate block in `AGENTS.md`** so Codex, Cursor, Copilot, Windsurf and Claude Code follow the same rules: test mode first, secret keys only on the server, minor units, an `Idempotency-Key` on every sale, and signed webhooks. If the project has a `CLAUDE.md`, `init` also adds an `@AGENTS.md` line to it, because Claude Code reads `AGENTS.md` only through that import.",
         "**Next steps for your stack**: where the tracking script goes, and whether your payment provider records sales for you (Stripe, Paddle, Lemon Squeezy, Polar, Shopify, WooCommerce, RevenueCat, Adapty, App Store and Google Play do) or your server sends them.",
       ],
       codeTabs: [
