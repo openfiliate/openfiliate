@@ -65,7 +65,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "Wann Self-Hosting vs. OpenFiliate Cloud sinnvoll ist",
-          body: "Wähle Self-Hosted, wenn strenge Vorgaben zur Datenresidenz verlangen, dass jede D1-Zeile und jedes Durable-Object-Ledger in deinem eigenen Cloudflare-Konto verbleibt. Wähle OpenFiliate Cloud, wenn du 1-Klick-OAuth-Apps, konsolidierte Einzelrechnungs-Auszahlungen, Custom Domains über Cloudflare for SaaS und null Day-2-Wartungsaufwand wünschst.",
+          body: "Wähle Self-Hosted, wenn strenge Vorgaben zur Datenresidenz verlangen, dass jede D1-Zeile und jedes Durable-Object-Ledger in deinem eigenen Cloudflare-Konto verbleibt. Wähle OpenFiliate Cloud, wenn du die Stripe- und Shopify-Apps, konsolidierte Einzelrechnungs-Auszahlungen, Custom Domains über Cloudflare for SaaS und null Day-2-Wartungsaufwand wünschst.",
         },
       ],
       sections: {
@@ -119,7 +119,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               [
                 "Billing- & RevOps-Integrationen",
                 "Signierte Webhooks (`whsec_...`) & API-Keys",
-                "16 offizielle 1-Klick-OAuth-Apps (Stripe App, Shopify, Slack, Discord, Raycast…)",
+                "Dazu die Stripe-App, die Shopify-App und das WordPress-Plugin, verbunden über die Cloud-Konsole (Store-Einträge in Prüfung)",
               ],
               [
                 "Eigene Domains & White-Label-SSL",
@@ -134,7 +134,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               [
                 "Backups, Upgrades & SLA",
                 "Selbstverwaltet über Wrangler D1 Time Travel",
-                "Verwaltete Zero-Downtime-Upgrades & 99,99 % globales Edge-SLA",
+                "Verwaltete Zero-Downtime-Upgrades; 99,99 % Verfügbarkeit nur im Enterprise-Vertrag garantiert",
               ],
             ],
           },
@@ -543,7 +543,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "Verifizierte 2-Befehl-Migration über `create-openfiliate`",
           paragraphs: [
-            "Wenn dein Team mit Self-Hosted-OSS startet und später konsolidierte Einzelrechnungs-Auszahlungen, 1-Klick-OAuth-Apps oder den Creator-Marktplatz nutzen möchte, gelingt die Migration verlustfrei, ohne auch nur einen einzigen `referral_handle` oder Promo-`code` eines Creators zu ändern:",
+            "Wenn dein Team mit Self-Hosted-OSS startet und später konsolidierte Einzelrechnungs-Auszahlungen, die Stripe- und Shopify-Apps oder den Creator-Marktplatz nutzen möchte, gelingt die Migration verlustfrei, ohne auch nur einen einzigen `referral_handle` oder Promo-`code` eines Creators zu ändern:",
           ],
           bullets: [
             "**Sicherheitsgrenze beim Import gewahrt**: OpenFiliate Cloud prüft die `checksum` des Bundles, importiert Programme, Affiliates, Empfehlungs-Slugs, Coupon-Codes und Ledger-Eröffnungssalden idempotent und entfernt bewusst rohe `password_hash`-Felder, damit importierte Affiliate-Datensätze niemals globale Creator Passports übernehmen können.",

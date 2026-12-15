@@ -1,5 +1,6 @@
 import {
   hmacSha256Hex,
+  majorInputToMinorUnits,
   majorToMinorUnits,
   normalizeCouponCode,
   normalizeProcessorMinorToIsoMinor,
@@ -849,23 +850,29 @@ export function parseWooCommerceWebhook(
   const customerExternalId =
     customerId > 0 ? `wc_${customerId}` : buyerEmail ? `wc_guest_${buyerEmail.toLowerCase()}` : `wc_ord_${orderId}`;
 
+  // WooCommerce sends amounts as decimal strings ("19.99"): each is read exactly into minor units and
+  // all arithmetic below is on integers.
+  const toMinor = (raw: unknown): number => {
+    if (raw == null || raw === "") return 0;
+    const minor = majorInputToMinorUnits(typeof raw === "number" ? raw : String(raw), currency);
+    return Number.isSafeInteger(minor) ? minor : 0;
+  };
   const refunds = (payload.refunds as Array<{ id?: number | string; total?: string | number }> | undefined) ?? [];
-  const explicitRefundAmt = payload.refund_amount != null ? Math.abs(Number(payload.refund_amount)) : 0;
-  const hasPartialRefunds = refunds.length > 0 || explicitRefundAmt > 0;
+  const explicitRefundMinor = Math.abs(toMinor(payload.refund_amount));
+  const hasPartialRefunds = refunds.length > 0 || explicitRefundMinor > 0;
   if (
     topic === "order.refunded" ||
     status === "refunded" ||
     status === "cancelled" ||
     (hasPartialRefunds && (topic === "order.updated" || topic.includes("refund")))
   ) {
-    const refundTotalMajor =
-      refunds.length > 0 ? refunds.reduce((sum, r) => sum + Math.abs(Number(r.total ?? 0)), 0) : explicitRefundAmt;
-    const shippingMajor = Math.max(0, Number(payload.shipping_total ?? 0) + Number(payload.shipping_tax ?? 0));
-    const orderTotalMajor = Math.max(0, Number(payload.total ?? 0));
-    const netOrderTotalMajor = Math.max(0, orderTotalMajor - shippingMajor);
-    const cappedRefundMajor =
-      refundTotalMajor > 0 ? Math.min(netOrderTotalMajor || refundTotalMajor, refundTotalMajor) : netOrderTotalMajor;
-    const refundedMinor = majorToMinorUnits(cappedRefundMajor, currency);
+    const refundTotalMinor =
+      refunds.length > 0 ? refunds.reduce((sum, r) => sum + Math.abs(toMinor(r.total)), 0) : explicitRefundMinor;
+    const shippingMinor = Math.max(0, toMinor(payload.shipping_total) + toMinor(payload.shipping_tax));
+    const orderTotalMinor = Math.max(0, toMinor(payload.total));
+    const netOrderTotalMinor = Math.max(0, orderTotalMinor - shippingMinor);
+    const refundedMinor =
+      refundTotalMinor > 0 ? Math.min(netOrderTotalMinor || refundTotalMinor, refundTotalMinor) : netOrderTotalMinor;
     // WooCommerce lists refunds newest first; use the highest refund id so each new partial refund
     // gets its own event id (the last array item is the OLDEST, which made later refunds look like duplicates).
     const latestRefundId = (() => {
@@ -876,7 +883,7 @@ export function parseWooCommerceWebhook(
     const isFull =
       status === "cancelled" ||
       status === "refunded" ||
-      (netOrderTotalMajor > 0 && cappedRefundMajor >= netOrderTotalMajor);
+      (netOrderTotalMinor > 0 && refundedMinor >= netOrderTotalMinor);
     return {
       kind: "refund_or_dispute",
       provider: "woocommerce",
@@ -905,15 +912,18 @@ export function parseWooCommerceWebhook(
     if ((status === "processing" || topic === "order.processing") && isOfflineMethod && !hasPaidDate) {
       return { kind: "noop", provider: "woocommerce", reason: "awaiting_offline_payment_settlement" };
     }
-    const totalMajor = Math.max(0, Number(payload.total ?? 0));
-    const shippingMajor = Math.max(0, Number(payload.shipping_total ?? 0) + Number(payload.shipping_tax ?? 0));
-    const taxMajor = Math.max(0, Number(payload.total_tax ?? 0) - Number(payload.shipping_tax ?? 0));
-    const grossExclShippingMinor = majorToMinorUnits(Math.max(0, totalMajor - shippingMajor), currency);
-    const taxMinor = majorToMinorUnits(taxMajor, currency);
+    const totalMinor = Math.max(0, toMinor(payload.total));
+    const shippingMinor = Math.max(0, toMinor(payload.shipping_total) + toMinor(payload.shipping_tax));
+    const taxMinor = Math.max(0, toMinor(payload.total_tax) - toMinor(payload.shipping_tax));
+    const grossExclShippingMinor = Math.max(0, totalMinor - shippingMinor);
     if (grossExclShippingMinor <= 0) {
       return { kind: "noop", provider: "woocommerce", reason: "zero_order_total" };
     }
     const metaData = (payload.meta_data as Array<{ key?: string; value?: unknown }> | undefined) ?? [];
+    // WooCommerce Subscriptions marks a renewal order with the subscription it renews.
+    const isRenewal = metaData.some(
+      (m) => m.key === "_subscription_renewal" && m.value != null && String(m.value).trim() !== "" && String(m.value).trim() !== "0",
+    );
     const findMeta = (keys: string[]): string | null => {
       for (const m of metaData) {
         if (m.key && keys.includes(m.key) && typeof m.value === "string" && m.value.trim()) {
@@ -953,7 +963,7 @@ export function parseWooCommerceWebhook(
       externalEventId: `wc_paid_${orderId}`,
       externalOrderId: orderId,
       channel: "web",
-      eventKind: "one_time",
+      eventKind: isRenewal ? "renewal" : "one_time",
       customerExternalId,
       buyerEmail,
       clickId,

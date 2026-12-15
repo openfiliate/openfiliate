@@ -65,7 +65,7 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "如何选择私有自托管与 OpenFiliate Cloud",
-          body: "当严格的数据驻留合规要求每一行 D1 数据与 Durable Object 账本都必须保存在您自己的 Cloudflare 账户内时，请选择自托管版；如果您希望获得一键 OAuth 集成应用、合并单张发票全球统付、Cloudflare for SaaS 自动化自定义域名以及零日常运维体验，请选择 OpenFiliate Cloud。",
+          body: "当严格的数据驻留合规要求每一行 D1 数据与 Durable Object 账本都必须保存在您自己的 Cloudflare 账户内时，请选择自托管版；如果您希望获得Stripe 和 Shopify 应用、合并单张发票全球统付、Cloudflare for SaaS 自动化自定义域名以及零日常运维体验，请选择 OpenFiliate Cloud。",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["远程 MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 与 `llms.txt`", "✅ 在您自有域名下完整内置", "✅ 完整内置 + 托管式 OAuth 2.1 动态客户端注册（DCR）"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 加密税务金库与 1099-NEC 导出", "✅ 完整内置", "✅ 完整内置 + 跨品牌税务资料复用"],
               ["合作伙伴佣金打款", "BYOK 自有密钥直连 API（Stripe/Wise/PayPal/USDC）+ 批量打款 CSV", "BYOK 直连（$0 手续费）+ 单张发票合并统付（Consolidated Payouts）"],
-              ["计费系统与 RevOps 生态集成", "签名 Webhook（`whsec_...`）与 API 密钥", "16 款官方一键 OAuth 应用（Stripe App、Shopify、Slack、Discord、Raycast…）"],
+              ["计费系统与 RevOps 生态集成", "签名 Webhook（`whsec_...`）与 API 密钥", "另有 Stripe 应用、Shopify 应用和 WordPress 插件，从 Cloud 控制台连接（应用商店上架审核中）"],
               ["自定义域名与白标 SSL 证书", "在您自己的 Cloudflare 站点 / Worker 路由上配置", "基于 Cloudflare for SaaS 自动签发 CNAME + 自定义 SPF/DKIM 发信域名"],
               ["达人通行证（Creator Passport）与公开招募广场", "每次部署对应单一品牌 `/portal` 门户", "跨品牌达人通行证（`/passport`）与经核验 EPC 品牌招募广场"],
-              ["数据备份、版本升级与 SLA 保障", "通过 Wrangler D1 Time-Travel 自主运维管理", "全托管零停机平滑升级与 99.99% 全球边缘 SLA"],
+              ["数据备份、版本升级与 SLA 保障", "通过 Wrangler D1 Time-Travel 自主运维管理", "全托管零停机升级；99.99% 可用性仅在 Enterprise 合同中保证"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "通过 `create-openfiliate` 两步命令完成经校验迁移",
           paragraphs: [
-            "如果您的团队最初使用开源自托管版起步，后续随着业务增长希望启用单张发票合并全球统付、一键 OAuth 生态集成或公开达人招募广场，您可以零损耗地完成数据迁移，无需更改任何一位达人的推广标识 `referral_handle` 或专属优惠码 `code`：",
+            "如果您的团队最初使用开源自托管版起步，后续随着业务增长希望启用单张发票合并全球统付、Stripe 和 Shopify 应用或公开达人招募广场，您可以零损耗地完成数据迁移，无需更改任何一位达人的推广标识 `referral_handle` 或专属优惠码 `code`：",
           ],
           bullets: [
             "**导入阶段严格守护安全边界**：OpenFiliate Cloud 会校验快照包的 SHA-256 `checksum`，以幂等方式导入推广计划、合作伙伴档案、推广短链标识、优惠码以及账本期初余额，并主动剥离原始 `password_hash` 字段，杜绝导入记录劫持全局达人通行证（Creator Passport）的任何风险。",

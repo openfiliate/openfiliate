@@ -334,46 +334,66 @@ export const PROVIDER_GUIDES = [
       {
         "id": "connect",
         "heading": "Install and connect",
-        "paragraphs": [],
+        "paragraphs": [
+          "The **OpenFiliate** WordPress plugin (slug `openfiliate`) sends paid orders from WooCommerce, Easy Digital Downloads and MemberPress to OpenFiliate so the right partner earns a commission, and sends refunds so commissions are reduced. It works with WooCommerce High-Performance Order Storage (HPOS), the Cart and Checkout blocks, the classic checkout and WooCommerce Subscriptions renewals.",
+          "When the plugin is listed in the WordPress.org plugin directory, install it from **Plugins** → **Add New** by searching for \"OpenFiliate\". Until then, OpenFiliate Cloud users download it from the console: **Integrations** → **WordPress & WooCommerce** → **Download the plugin**."
+        ],
         "steps": [
-          "Install the **OpenFiliate** plugin from WordPress → Plugins → Add New, activate it and click **Connect**. You approve access once; the plugin sets up the order webhooks and adds the tracking script.",
-          "Without the plugin: in WooCommerce → Settings → Advanced → Webhooks, add webhooks for **Order created**, **Order updated** and **Order deleted/refunded** pointing to the receiving address from Console → Integrations → WooCommerce, and paste the webhook secret into the console. OpenFiliate checks `X-WC-Webhook-Signature` (HMAC-SHA256 of the raw body, base64).",
-          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
+          "Install and activate the plugin: search for \"OpenFiliate\" under **Plugins** → **Add New**, or upload the downloaded file under **Plugins** → **Add New** → **Upload Plugin**, then install and activate it.",
+          "Go to **Settings** → **OpenFiliate** and click **Connect with OpenFiliate**. Sign in to OpenFiliate and approve access; you are sent back to WordPress. Connecting uses OAuth 2.0 with PKCE, so there are no API keys to copy.",
+          "Optional: click **Link WooCommerce** so OpenFiliate can create your partners' promo codes as WooCommerce coupons.",
+          "If you haven't yet, set your program's commission under **Programs** → program settings → **Reward**. A sale that no commission rule covers earns nothing.",
+          "Check it: place and pay for an order through a partner's link. It appears under **Orders** with the partner's commission, and in the WooCommerce orders list under **Referred by**. If it was only a test, cancel the commission in the order's OpenFiliate box or refund the order.",
+          "Without the plugin (for example on a self-hosted instance): in WooCommerce → **Settings** → **Advanced** → **Webhooks**, add webhooks for **Order created** and **Order updated** pointing to the receiving address from **Integrations** → WooCommerce, and paste the webhook secret into the console. OpenFiliate checks `X-WC-Webhook-Signature` (HMAC-SHA256 of the raw body, base64). The referral then comes from the order's coupon code or from WooCommerce's order attribution (the page the shopper landed on)."
         ]
       },
       {
         "id": "referral",
         "heading": "How the referral reaches the order",
         "paragraphs": [
-          "The plugin copies the visitor's click and promo code (`of_click_id`, `of_coupon_code`) into the order's meta at checkout, including block checkout and HPOS stores. Partner codes also work as WooCommerce coupons, kept in sync both ways.",
-          "Use the `[openfiliate_partner_portal]` shortcode on any page to show partners their links, codes and earnings, signed in with their WordPress account."
+          "The plugin adds the OpenFiliate tracking script to your site. At checkout it saves the visitor's click and promo code on the order, in the block and classic checkout and on HPOS stores. A shopper who arrives with `?promo=CODE` gets that partner's code applied to the cart. An optional checkout field, \"Referred by a creator or friend?\", lets shoppers say who sent them.",
+          "After you click **Link WooCommerce**, promo codes you create for partners in OpenFiliate are created as WooCommerce coupons. Orders are matched to partners by the coupon's text. In WordPress you can also give individual products a different commission, or none.",
+          "Blocks and shortcodes: a promo code box (`[openfiliate_coupon_widget]`), a partner sign-up form (`[openfiliate_affiliate_registration]`) and the partner portal (`[openfiliate_partner_portal]`). Partners also get a **Partner Rewards** page in WooCommerce **My Account**, where they can turn their earnings into store credit. The plugin's translations come from translate.wordpress.org."
         ]
       },
       {
         "id": "events",
         "heading": "What OpenFiliate records",
-        "paragraphs": [],
+        "paragraphs": [
+          "Only paid orders are reported: a pending, on-hold or failed order, or a subscription renewal whose payment failed, is not a sale. The plugin sends paid orders in the background with WooCommerce's Action Scheduler, so checkout never waits for OpenFiliate, and tries again later if OpenFiliate can't be reached.",
+          "No rule, no commission: an order that no commission rule covers credits nothing. There is no hidden default rate, so set your program's default rate under **Programs** → program settings → **Reward**."
+        ],
         "bullets": [
-          "Refunds and chargebacks (refunded orders) take the commission back automatically: in full, or pro rata for a partial refund.",
+          "A new commission is pending for your program's hold period (the refund wait), then becomes payable. A refund or cancellation during the hold reduces or cancels the pending commission. After the hold, the amount is taken back from the partner's balance, which can go negative and is recovered from later earnings. See [Payouts](guide:payouts).",
+          "A refund reduces the commission: in full, or pro rata for a partial refund. Cancelling a paid order cancels its commission. Refunds in Easy Digital Downloads and MemberPress reduce the commission too.",
+          "In the WooCommerce orders list, the **Referred by** column shows the partner. Each order has an OpenFiliate box where store managers can see, change, approve or cancel the partner commission.",
           "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded."
         ],
         "table": {
           "headers": [
-            "WooCommerce event",
+            "What happens",
             "Recorded as"
           ],
           "rows": [
             [
-              "`order.processing`, `order.completed`",
+              "A WooCommerce order is paid (processing or completed)",
               "Sale (once per order)"
             ],
             [
-              "WooCommerce Subscriptions renewal orders",
+              "A WooCommerce Subscriptions renewal order is paid",
               "Renewal for the same partner"
             ],
             [
-              "`order.refunded`, or an order updated to refunded",
-              "Refund (commission taken back)"
+              "A referred Easy Digital Downloads purchase or MemberPress payment",
+              "Sale (MemberPress renewals as renewals)"
+            ],
+            [
+              "An order is refunded, fully or partly",
+              "Refund (commission reduced)"
+            ],
+            [
+              "A paid order is cancelled",
+              "Commission cancelled"
             ]
           ]
         }

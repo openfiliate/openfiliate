@@ -65,7 +65,7 @@ export const ES_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "Cuándo autoalojar vs. cuándo usar OpenFiliate Cloud",
-          body: "Elige Autoalojado cuando normativas estrictas de residencia de datos exijan que cada fila de D1 y cada libro mayor en Durable Objects vivan dentro de tu propia cuenta de Cloudflare. Elige OpenFiliate Cloud cuando quieras aplicaciones OAuth en 1 clic, pagos consolidados en una sola factura, dominios personalizados con Cloudflare for SaaS y cero mantenimiento en el Día 2.",
+          body: "Elige Autoalojado cuando normativas estrictas de residencia de datos exijan que cada fila de D1 y cada libro mayor en Durable Objects vivan dentro de tu propia cuenta de Cloudflare. Elige OpenFiliate Cloud cuando quieras las apps de Stripe y Shopify, pagos consolidados en una sola factura, dominios personalizados con Cloudflare for SaaS y cero mantenimiento en el Día 2.",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const ES_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["MCP remoto v2.2 (`/v1/mcp`), OpenAPI 3.1 y `llms.txt`", "✅ Incluido en tu propio dominio", "✅ Incluido + OAuth 2.1 DCR alojado"],
               ["Bóveda fiscal AES-256-GCM W-9 / W-8BEN / DAC7 y exportación 1099-NEC", "✅ Incluido", "✅ Incluido + reutilización entre marcas"],
               ["Pagos a socios", "APIs directas BYOK (Stripe/Wise/PayPal/USDC) + CSVs de pago masivo", "BYOK directo ($0 comisión) + Pagos consolidados en factura única"],
-              ["Integraciones de facturación y RevOps", "Webhooks firmados (`whsec_...`) y claves API", "16 apps oficiales OAuth en 1 clic (Stripe App, Shopify, Slack, Discord, Raycast…)"],
+              ["Integraciones de facturación y RevOps", "Webhooks firmados (`whsec_...`) y claves API", "Además, la app de Stripe, la app de Shopify y el plugin de WordPress, conectados desde la consola de Cloud (fichas en las tiendas en revisión)"],
               ["Dominios personalizados y SSL marca blanca", "Configuración en tu propia zona / rutas Worker de Cloudflare", "CNAME automatizado con Cloudflare for SaaS + dominios de envío SPF/DKIM propios"],
               ["Creator Passport y Marketplace público de socios", "`/portal` de marca única por despliegue", "Creator Passport multimarca (`/passport`) y Marketplace con EPC verificado"],
-              ["Copias de seguridad, actualizaciones y SLA", "Autogestionado mediante Wrangler D1 Time-Travel", "Actualizaciones gestionadas sin tiempo de inactividad y SLA global del 99.99 %"],
+              ["Copias de seguridad, actualizaciones y SLA", "Autogestionado mediante Wrangler D1 Time-Travel", "Actualizaciones gestionadas sin tiempo de inactividad; 99,99 % de disponibilidad garantizado solo en el contrato Enterprise"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const ES_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "Migración verificada en 2 comandos mediante `create-openfiliate`",
           paragraphs: [
-            "Si tu equipo comienza en OSS autoalojado y más adelante desea Pagos Consolidados en Factura Única, aplicaciones OAuth en 1 clic o el Marketplace de Creadores, puedes migrar sin pérdidas sin cambiar ni un solo `referral_handle` ni ningún `code` promocional de tus creadores:",
+            "Si tu equipo comienza en OSS autoalojado y más adelante desea Pagos Consolidados en Factura Única, las apps de Stripe y Shopify o el Marketplace de Creadores, puedes migrar sin pérdidas sin cambiar ni un solo `referral_handle` ni ningún `code` promocional de tus creadores:",
           ],
           bullets: [
             "**Frontera de seguridad preservada al importar**: OpenFiliate Cloud verifica el `checksum` del paquete, importa de forma idempotente programas, afiliados, slugs de referido, códigos de cupón y saldos iniciales del libro mayor, y elimina deliberadamente los campos `password_hash` en bruto para que ningún registro importado pueda secuestrar cuentas globales de Creator Passport.",

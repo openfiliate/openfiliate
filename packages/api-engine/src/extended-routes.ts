@@ -4862,9 +4862,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // =========================================================================
   async function formatPublicProgram(db: D1Database, program: ProgramRow) {
     const rule = await db
-      .prepare("SELECT initial_rate_bps, recurrence_mode FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' LIMIT 1")
+      .prepare("SELECT initial_rate_bps, recurrence_mode, calc_type FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' LIMIT 1")
       .bind(program.id)
-      .first<{ initial_rate_bps: number; recurrence_mode: string }>();
+      .first<{ initial_rate_bps: number; recurrence_mode: string; calc_type: string | null }>();
     const branding = JSON.parse(program.branding_json || "{}") as { primaryColor?: string; heroHeadline?: string };
     return {
       id: program.id,
@@ -4875,7 +4875,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       minPayoutMinor: program.min_payout_minor,
       autoApprove: program.auto_approve_affiliates === 1,
       mlmEnabled: program.mlm_enabled === 1,
-      defaultRatePct: (rule?.initial_rate_bps ?? 2000) / 100,
+      // Only a rate the program actually has: no default rule (or a flat one) advertises no percentage.
+      defaultRatePct: rule && rule.calc_type !== "flat" ? (rule.initial_rate_bps ?? 0) / 100 : null,
       recurrenceMode: rule?.recurrence_mode ?? "recurring_lifetime",
       heroHeadline: branding.heroHeadline ?? `Partner with ${program.name} & earn recurring commissions`,
       theme: generateBrandThemeTokens(branding.primaryColor ?? "#5b6f00"),

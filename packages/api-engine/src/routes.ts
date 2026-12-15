@@ -3817,23 +3817,30 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const referralUrl = `${program.primary_landing_url}${program.primary_landing_url.includes("?") ? "&" : "?"}via=${aff.referral_handle}`;
     const shortUrl = `${origin}/r/${shortLink?.short_slug ?? aff.referral_handle}`;
     const branding = JSON.parse(program.branding_json || "{}") as { primaryColor?: string };
-    const commissionLabel =
-      defRule?.calc_type === "flat"
+    // Only what the program actually offers: no default rule advertises no reward, no buyer discount none.
+    const commissionLabel: string | null = !defRule
+      ? null
+      : defRule.calc_type === "flat"
         ? `${formatMinorCurrency(defRule.flat_amount_minor, program.currency)} per referral`
-        : `${((defRule?.initial_rate_bps ?? 2000) / 100).toFixed(0)}% commission`;
+        : `${((defRule.initial_rate_bps ?? 0) / 100).toFixed(0)}% commission`;
 
     const escWidget = (s: string) =>
       s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     const safeBrandClr = generateBrandThemeTokens(branding.primaryColor ?? "#5b6f00").primaryHex;
     const primaryClr = escWidget(safeBrandClr);
-    const friendDisc = coupon?.buyer_discount_label ?? guard?.buyer_discount_label ?? "Partner Offer";
+    const friendDisc: string | null = coupon?.buyer_discount_label || guard?.buyer_discount_label || null;
+    const friendLine = friendDisc
+      ? `Friends get ${escWidget(friendDisc)}${coupon?.code ? ` with code <code>${escWidget(coupon.code)}</code>` : ""}.`
+      : coupon?.code
+        ? `Friends can use code <code>${escWidget(coupon.code)}</code>.`
+        : "";
     const portalSsoUrl = ssoToken ? `${origin}/portal?sso=${encodeURIComponent(ssoToken)}` : `${origin}/portal`;
     const lockedMinor = bal.lockedMinor ?? 0;
     const totalEarnedMinor = bal.pendingMinor + bal.payableMinor + lockedMinor + bal.lifetimePaidMinor;
     const footerSummary = canMintPortalSso
       ? `${clicksRow?.cnt ?? 0} clicks • ${refCountRow?.cnt ?? 0} referrals • ${escWidget(formatMinorCurrency(totalEarnedMinor, program.currency))} earned`
       : `Share your personal link to invite friends`;
-    const cardHtml = `<style>:host{display:block}.c{font:13.5px 'Plus Jakarta Sans',system-ui,sans-serif;background:#fcfcf8;border:1px solid #e5e5de;border-radius:16px;padding:18px;color:#292929}.s{color:#686862;font-size:12.5px;margin:4px 0 12px}.r{display:flex;gap:8px;margin-bottom:12px}input{flex:1;padding:8px 10px;border:1px solid #e5e5de;border-radius:10px;background:#fff;font-size:12.5px;color:#292929}button{padding:8px 14px;border-radius:999px;border:0;background:${primaryClr};color:#fff;font-weight:600;font-size:12.5px;cursor:pointer}.f{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#686862}a{color:${primaryClr};font-weight:600;text-decoration:none}</style><div class="c"><strong>Refer friends to ${escWidget(program.name)} — earn ${escWidget(commissionLabel)}</strong><div class="s">Friends get ${escWidget(friendDisc)}${coupon?.code ? ` with code <code>${escWidget(coupon.code)}</code>` : ""}.</div><div class="r"><input readonly value="${escWidget(shortUrl)}"><button type="button" data-of-copy="${escWidget(shortUrl)}">Copy Link</button></div><div class="f"><span>${footerSummary}</span><a href="${escWidget(portalSsoUrl)}" target="_blank" rel="noopener noreferrer">Payouts & Portal →</a></div></div>`;
+    const cardHtml = `<style>:host{display:block}.c{font:13.5px 'Plus Jakarta Sans',system-ui,sans-serif;background:#fcfcf8;border:1px solid #e5e5de;border-radius:16px;padding:18px;color:#292929}.s{color:#686862;font-size:12.5px;margin:4px 0 12px}.r{display:flex;gap:8px;margin-bottom:12px}input{flex:1;padding:8px 10px;border:1px solid #e5e5de;border-radius:10px;background:#fff;font-size:12.5px;color:#292929}button{padding:8px 14px;border-radius:999px;border:0;background:${primaryClr};color:#fff;font-weight:600;font-size:12.5px;cursor:pointer}.f{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#686862}a{color:${primaryClr};font-weight:600;text-decoration:none}</style><div class="c"><strong>Refer friends to ${escWidget(program.name)}${commissionLabel ? ` — earn ${escWidget(commissionLabel)}` : ""}</strong>${friendLine ? `<div class="s">${friendLine}</div>` : ""}<div class="r"><input readonly value="${escWidget(shortUrl)}"><button type="button" data-of-copy="${escWidget(shortUrl)}">Copy Link</button></div><div class="f"><span>${footerSummary}</span><a href="${escWidget(portalSsoUrl)}" target="_blank" rel="noopener noreferrer">Payouts & Portal →</a></div></div>`;
 
     return c.json({
       verified: canMintPortalSso,

@@ -65,7 +65,7 @@ export const FR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "Quand choisir l’auto-hébergement vs. OpenFiliate Cloud",
-          body: "Choisissez l’édition Auto-hébergée lorsque des exigences strictes de souveraineté des données imposent que chaque ligne D1 et chaque grand livre Durable Object résident dans votre propre compte Cloudflare. Choisissez OpenFiliate Cloud lorsque vous souhaitez des applications OAuth en 1 clic, des paiements consolidés sur facture unique, des domaines personnalisés Cloudflare for SaaS et zéro maintenance au quotidien.",
+          body: "Choisissez l’édition Auto-hébergée lorsque des exigences strictes de souveraineté des données imposent que chaque ligne D1 et chaque grand livre Durable Object résident dans votre propre compte Cloudflare. Choisissez OpenFiliate Cloud lorsque vous souhaitez des applications Stripe et Shopify, des paiements consolidés sur facture unique, des domaines personnalisés Cloudflare for SaaS et zéro maintenance au quotidien.",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const FR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["MCP distant v2.2 (`/v1/mcp`), OpenAPI 3.1 et `llms.txt`", "✅ Inclus sur votre propre domaine", "✅ Inclus + OAuth 2.1 DCR hébergé"],
               ["Coffre-fort fiscal AES-256-GCM W-9 / W-8BEN / DAC7 et exports 1099-NEC", "✅ Inclus", "✅ Inclus + réutilisation inter-marques"],
               ["Paiements partenaires", "API directes BYOK (Stripe/Wise/PayPal/USDC) + CSV de paiement groupé", "BYOK direct (0 $ de frais) + Paiements consolidés sur facture unique"],
-              ["Intégrations facturation et RevOps", "Webhooks signés (`whsec_...`) et clés API", "16 apps OAuth officielles en 1 clic (Stripe App, Shopify, Slack, Discord, Raycast…)"],
+              ["Intégrations facturation et RevOps", "Webhooks signés (`whsec_...`) et clés API", "En plus, l'application Stripe, l'application Shopify et l'extension WordPress, connectées depuis la console Cloud (fiches des boutiques en cours de validation)"],
               ["Domaines personnalisés et SSL marque blanche", "Configuration sur votre propre zone / routes Worker Cloudflare", "CNAME automatisé Cloudflare for SaaS + domaines d’envoi SPF/DKIM personnalisés"],
               ["Creator Passport et Marketplace publique de partenaires", "`/portal` mono-marque par déploiement", "Creator Passport inter-marques (`/passport`) et Marketplace EPC vérifié"],
-              ["Sauvegardes, mises à jour et SLA", "Auto-géré via Wrangler D1 Time-Travel", "Mises à jour gérées sans interruption et SLA Edge mondial de 99,99 %"],
+              ["Sauvegardes, mises à jour et SLA", "Auto-géré via Wrangler D1 Time-Travel", "Mises à jour gérées sans interruption ; disponibilité de 99,99 % garantie uniquement dans le contrat Enterprise"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const FR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "Migration vérifiée en 2 commandes via `create-openfiliate`",
           paragraphs: [
-            "Si votre équipe démarre sur l’édition OSS auto-hébergée et souhaite ultérieurement bénéficier des Paiements Consolidés sur Facture Unique, des applications OAuth en 1 clic ou de la Marketplace de Créateurs, migrez sans aucune perte et sans modifier un seul `referral_handle` ni aucun `code` promotionnel de vos créateurs :",
+            "Si votre équipe démarre sur l’édition OSS auto-hébergée et souhaite ultérieurement bénéficier des Paiements Consolidés sur Facture Unique, des applications Stripe et Shopify ou de la Marketplace de Créateurs, migrez sans aucune perte et sans modifier un seul `referral_handle` ni aucun `code` promotionnel de vos créateurs :",
           ],
           bullets: [
             "**Frontière de sécurité préservée à l’importation** : OpenFiliate Cloud vérifie le `checksum` du bundle, importe de manière idempotente les programmes, affiliés, slugs de parrainage, codes promo et soldes d’ouverture du grand livre, et supprime volontairement les champs bruts `password_hash` afin qu’aucune fiche affilié importée ne puisse détourner un Creator Passport global.",

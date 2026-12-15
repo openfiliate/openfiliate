@@ -422,7 +422,7 @@ export async function POST(request: Request) {
         paragraphs: [],
         steps: [
           "Paste the tracking code on your site. It adds the referral to Stripe Payment Links and pricing tables by itself.",
-          "Connect Stripe: **Integrations** → Stripe → **Connect** (self-hosted: add the webhook address and its signing secret, see [Stripe](guide:billing)).",
+          "Connect Stripe: **Integrations** → Stripe → **Connect with Stripe**, then sign in to Stripe and approve access (self-hosted: add the webhook address and its signing secret, see [Stripe](guide:billing)).",
           "If your server creates Checkout Sessions, put the `_of_clk` and `_of_cpn` cookie values in `metadata.of_click_id` and `metadata.of_coupon_code`.",
           "Pay with a Stripe test card while Stripe is in test mode: Stripe test payments are recorded in OpenFiliate test mode. You should see the sale under **Orders** (in test mode).",
         ],
@@ -432,9 +432,9 @@ export async function POST(request: Request) {
         heading: "Your stack: Shopify",
         paragraphs: [],
         steps: [
-          "**Integrations** → Shopify: enter your store address (`yourstore.myshopify.com`), choose **Connect** and approve the app in Shopify. Order webhooks and the tracking pixel are set up for you; no code is needed.",
-          "Give your test partner a promo code and choose **Add to Shopify** so the code works at checkout.",
-          "Open your store with `?via=<handle>`, or use the code, and pay with Shopify's test gateway. Test-gateway orders are recorded in test mode.",
+          "**Integrations** → Shopify: enter your store address (`yourstore.myshopify.com`), choose **Connect** and approve the app in Shopify. The order, refund and cancellation webhooks and the tracking pixel are set up for you; no code is needed.",
+          "Open your store with `?via=<handle>` of your test partner and pay with Shopify's test gateway. Test-gateway orders are recorded in test mode.",
+          "To try a promo code instead, create a discount code with the same text in Shopify. Live partner codes are created in Shopify for you; test-mode codes are not.",
           "You should see the sale under **Orders** (in test mode). Details: [Shopify](guide:shopify).",
         ],
       },
@@ -1010,7 +1010,7 @@ if (res.valid) {
         table: {
           headers: ["You take payments with", "How to connect"],
           rows: [
-            ["[Stripe](guide:billing)", "One-click connect"],
+            ["[Stripe](guide:billing)", "Connect with Stripe (self-hosted: paste a webhook secret)"],
             ["[Shopify](guide:shopify)", "Install the Shopify app"],
             ["[WordPress & WooCommerce](guide:woocommerce)", "Install the WordPress plugin"],
             ["[Polar](guide:polar)", "One-click connect"],
@@ -1044,15 +1044,15 @@ if (res.valid) {
     title: "Stripe",
     shortTitle: "Stripe",
     summary:
-      "Connect Stripe in one click: checkouts, subscription renewals and promotion codes are credited to partners, and refunds, credit notes and disputes are handled for you.",
+      "Connect Stripe from the console: checkouts, subscription renewals and promotion codes are credited to partners, and refunds, credit notes and disputes take the commission back.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     sections: [
       {
         id: "stripe-checkout-and-webhooks",
-        heading: "Connecting Stripe & Passing Attribution Metadata",
+        heading: "Connect Stripe and pass the referral",
         paragraphs: [
-          "Connect Stripe from **Integrations** → Stripe → **Connect** (on a self-hosted instance, add the webhook address and paste its signing secret `whsec_…` under **Settings** → **Developers**). OpenFiliate listens to `checkout.session.completed`, `invoice.paid`, `charge.refunded`, `credit_note.created`, and `charge.dispute.closed`.",
+          "On OpenFiliate Cloud, go to **Integrations** → Stripe → **Connect with Stripe**, sign in to Stripe and approve access. There is no webhook to set up. On a self-hosted instance, add the webhook address and paste its signing secret `whsec_…` under **Settings** → **Developers**. OpenFiliate reads Stripe's payment events, including `checkout.session.completed`, `invoice.paid`, `charge.refunded`, `credit_note.created` and `charge.dispute.closed`.",
           "If you use Stripe Payment Links or `<stripe-pricing-table>`, `of.js` injects `client_reference_id` automatically. If you create Checkout Sessions on your server, read the `_of_clk` (click ID) and `_of_cpn` (promo code) cookies and pass them as `of_click_id` and `of_coupon_code` in `metadata` and `subscription_data.metadata`. No OpenFiliate package is needed:",
         ],
         codeTabs: [
@@ -1181,18 +1181,31 @@ session = Stripe::Checkout::Session.create(
       },
       {
         id: "refunds-credit-notes-disputes",
-        heading: "Partial Refunds, Credit Notes & Dispute Reinstatement",
+        heading: "Commissions, refunds, credit notes and disputes",
         paragraphs: [
-          "Every Stripe conversion excludes `total_tax_amounts` so partners are paid on net pre-tax revenue. When a `charge.refunded` or `credit_note.created` event arrives (e.g. 40% partial refund), OpenFiliate computes the refunded share and posts a refund clawback for the same share of the commission.",
-          "If a chargeback (`charge.dispute.created` / `lost`) later resolves in your favor (`charge.dispute.closed` with `status: \"won\"`), OpenFiliate automatically reinstates the previously clawed-back commission without double-counting.",
+          "No rule, no commission: a payment that no commission rule covers credits nothing. There is no hidden default rate, so set your program's default rate under **Programs** → program settings → **Reward**.",
+          "Commissions are calculated without tax (`total_tax_amounts` is left out). A new commission is pending for your program's hold period (the refund wait), then becomes payable. Stripe test-mode payments are recorded in test mode and never pay out.",
+          "When a `charge.refunded` or `credit_note.created` event arrives, for example a 40% partial refund, OpenFiliate takes back the same share of the commission (a refund clawback). During the hold this reduces or cancels the pending commission. After the hold it is taken from the partner's balance, which can go negative and is recovered from later earnings. See [Payouts](guide:payouts).",
+          "A dispute (`charge.dispute.created`) takes the commission back like a refund. If the dispute closes in your favor (`charge.dispute.closed` with `status: \"won\"`), the commission is restored, without counting it twice.",
         ],
       },
       {
         id: "stripe-dashboard-app",
-        heading: "The OpenFiliate App in Your Stripe Dashboard",
+        heading: "The OpenFiliate app in your Stripe Dashboard",
         paragraphs: [
-          "Install the official OpenFiliate Stripe App (`com.openfiliate.partner-attribution`) to inspect partner attribution, mint 2-way `stripe.promotionCodes`, adjust recurring commission caps, and approve or void commissions directly inside Stripe Customer, Invoice, and Subscription detail drawers.",
+          "On OpenFiliate Cloud, the OpenFiliate app for the Stripe Dashboard (`com.openfiliate.partner-attribution`) shows partners and commissions next to your Stripe data. When the app is available in the Stripe App Marketplace, install it from there on the Stripe account you connected to OpenFiliate. It is optional: connecting Stripe is what records sales.",
+          "Version 1.6.0 also lets OpenFiliate pay partners from your Stripe balance (see [Payouts](guide:payouts)). You always start payouts from the OpenFiliate console, never from the Stripe app.",
         ],
+        table: {
+          headers: ["Stripe page", "What you see and can do"],
+          rows: [
+            ["Home", "An overview of your program: revenue from referrals in the last 30 days, active partners, commissions on hold and commissions ready to pay. A review queue lets you approve or reject commissions, or approve the oldest 10 at once with **Approve oldest 10**."],
+            ["Customer", "The referring partner, with their link and promo codes. Assign or remove the partner, give the partner a bonus, create a Stripe promo code for the partner, or add credit to the customer's balance."],
+            ["Invoice", "The invoice's commission. Approve or reject it, or credit this invoice and future renewals to a partner."],
+            ["Subscription", "The commission on renewals and how many renewals were counted. Give a renewal bonus or assign a partner."],
+            ["Payment", "The payment's commission. Approve or reject it, change the amount, or credit the payment to a partner."],
+          ],
+        },
       },
     ],
   },
@@ -1205,20 +1218,38 @@ session = Stripe::Checkout::Session.create(
     shortTitle: "Shopify & POS",
     summary:
       "Connect your Shopify store to credit orders from partner links and codes, take back commissions on refunds, and add OpenFiliate to checkout, the thank-you page, customer accounts and POS.",
-    readingMinutes: 5,
+    readingMinutes: 6,
     surfaces: ["cloud", "oss"],
     sections: [
       {
         id: "install-and-connect",
         heading: "Install and connect",
         paragraphs: [
-          "On OpenFiliate Cloud the Shopify app installs from the console; you don't need to add any code to your theme. Self-hosted instances connect Shopify through a webhook instead (see [Pointing webhooks at your instance]({{DOCS_ORIGIN}}/oss/webhooks-sdks)).",
+          "The OpenFiliate Shopify app (**OpenFiliate Affiliate Program**) credits orders from partner links and promo codes to your partners, takes commissions back on refunds and cancellations, and adds optional blocks to your store. You don't add any code to your theme.",
+          "On OpenFiliate Cloud, connect your store from the console with the steps below. When the app is listed in the Shopify App Store, you can also install it from there: Shopify installs it and opens it inside your Shopify admin, and your OpenFiliate plan (Free, Growth, Scale or Enterprise) is billed through Shopify. Self-hosted instances connect Shopify through a webhook instead (see [Pointing webhooks at your instance]({{DOCS_ORIGIN}}/oss/webhooks-sdks)).",
         ],
         steps: [
           "In the console, go to **Integrations** → Shopify, enter your store address (`yourstore.myshopify.com`) and choose **Connect**.",
-          "Shopify opens: review the permissions and install the app. You return to the console with the store connected.",
-          "Connecting sets up the order, refund and privacy webhooks and the **OpenFiliate referral tracking** pixel for you. Optional: in Shopify go to **Online Store** → **Themes** → **Customize** → **App embeds** and turn on the OpenFiliate tracking embed to show partners' discount banner on your storefront.",
-          "Create promo codes for partners under **Partners** → **Promo codes** and choose **Add to Shopify**, or keep using codes you made in Shopify: orders are matched by the code's text.",
+          "Shopify opens: review the permissions and install the app. You return to the console with the store connected. The app reads your orders but never edits them, so it doesn't ask for permission to change them (no `write_orders` scope).",
+          "Connecting sets up the order (`orders/paid`), refund (`refunds/create`), cancellation (`orders/cancelled`) and privacy webhooks and the **OpenFiliate referral tracking** web pixel for you. Your partners' live promo codes are created in Shopify as discount codes.",
+          "If you haven't yet, set your program's commission under **Programs** → program settings → **Reward**. A sale that no commission rule covers earns nothing.",
+        ],
+      },
+      {
+        id: "orders-and-codes",
+        heading: "How orders and codes are credited",
+        paragraphs: [
+          "The **OpenFiliate referral tracking** web pixel records partner clicks (`?via=<handle>`) and codes (`?promo=CODE`) by itself, without theme edits. It runs only for shoppers who allowed analytics and marketing tracking. The **OpenFiliate tracking** theme app embed is optional: it shows a welcome banner and copies the click and code into the cart. Turn it on in Shopify under **Online Store** → **Themes** → **Customize** → **App embeds**.",
+          "Partner discounts are ordinary Shopify discount codes. Promo codes you create for partners in OpenFiliate (**Partners** → **Promo codes**) are created in Shopify for you, and shoppers enter them at checkout as usual. Orders are matched to partners by the code's text. If your store already has its own discount with the same code, choose another code: OpenFiliate never takes over or changes discounts you made yourself. Test-mode codes are never created in Shopify.",
+          "Commissions are calculated on the order subtotal after discounts, without tax, shipping or gift-card tender. No rule, no commission: a sale that no commission rule covers credits nothing. There is no hidden default rate, so set your program's default rate under **Programs** → program settings → **Reward**.",
+        ],
+      },
+      {
+        id: "refunds-and-holds",
+        heading: "Refunds, cancellations and pending commissions",
+        paragraphs: [
+          "A new commission is pending for your program's hold period (the refund wait), then becomes payable. A refund or cancellation in Shopify during the hold reduces or cancels the pending commission. After the hold, the amount is taken back from the partner's balance, which can go negative and is recovered from later earnings. See [Payouts](guide:payouts).",
+          "Orders paid through Shopify's test gateway are recorded in test mode and never pay out.",
         ],
       },
       {
@@ -1226,31 +1257,28 @@ session = Stripe::Checkout::Session.create(
         heading: "Check that it works",
         steps: [
           "Switch the console to **Test** and add a test partner (see [Test mode](guide:test-mode)).",
-          "Open your store with `?via=<handle>` of that partner, or use their code at checkout.",
+          "Open your store with `?via=<handle>` of that partner. To try a code instead, create a discount code with the same text in Shopify, because test-mode codes are not created there for you.",
           "Pay with Shopify's test gateway (in a development store, or with test mode turned on in Shopify payments). Orders paid through the test gateway are recorded in OpenFiliate test mode.",
-          "The order appears under **Orders** with the partner's commission. Refund it in Shopify and the commission is taken back.",
+          "The order appears under **Orders** with the partner's commission. Refund or cancel it in Shopify and the commission is reduced or cancelled.",
         ],
-        paragraphs: [
-          "Commissions are calculated on the order subtotal after discounts, without tax, shipping or gift-card tender. If you installed from Shopify, your OpenFiliate plan is billed on your Shopify invoice.",
-        ],
+        paragraphs: [],
       },
       {
         id: "shopify-eight-surfaces",
-        heading: "What the app adds to Shopify (9 extensions)",
+        heading: "What the app adds to Shopify (8 extensions)",
         paragraphs: [
-          "The app ships nine extensions. Pixel, webhooks and the discount function work as soon as you connect; add the blocks you want in the Shopify editors.",
+          "The app (OpenFiliate Cloud) has eight extensions. The web pixel works as soon as you connect; add the other blocks you want in Shopify's editors.",
         ],
         table: {
           headers: ["Extension", "Where", "What it does"],
           rows: [
-            ["OpenFiliate referral tracking", "Web pixel", "Records partner clicks and codes through checkout, without theme edits."],
-            ["OpenFiliate creator discount", "Discount function", "Gives shoppers who arrive through a creator's link that creator's discount."],
+            ["OpenFiliate referral tracking", "Web pixel", "Records partner clicks and codes through checkout, without theme edits, for shoppers who allowed analytics and marketing tracking."],
+            ["OpenFiliate storefront", "Theme app embed and block", "The optional **OpenFiliate tracking** embed (welcome banner; copies the click and code into the cart) and a creator storefront block."],
             ["OpenFiliate creator code at checkout", "Checkout block", "Lets shoppers enter or confirm a creator code at checkout."],
-            ["OpenFiliate refer a friend", "Thank-you and order-status pages", "Invites buyers to join your program and share their own link."],
-            ["OpenFiliate referral rewards", "Customer accounts", "A referral card on the customer's Orders page; partners can use earnings as store credit."],
-            ["OpenFiliate order referral", "Admin order page", "Shows the referring partner, code and commission on each order."],
+            ["OpenFiliate refer a friend", "Thank-you and order-status pages", "Invites buyers to join your program and share their own link. It can also ask shoppers who referred them."],
+            ["OpenFiliate referral rewards", "Customer accounts", "A referral card on the customer's Orders page; partners can turn their earnings into store credit."],
+            ["OpenFiliate order referral", "Admin order details", "Shows the referring partner, code and commission on the order."],
             ["OpenFiliate creator code", "Shopify POS", "Lets staff credit an in-store sale to a partner's code."],
-            ["OpenFiliate storefront", "Theme app embed and block", "The tracking embed (welcome banner) and a creator storefront block."],
             ["Shopify Flow", "Flow triggers and action", "Triggers \"Partner joined\" and \"Referred order paid\"; action \"Give an OpenFiliate partner a bonus\"."],
           ],
         },

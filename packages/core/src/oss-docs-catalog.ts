@@ -160,7 +160,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
       {
         kind: "info",
         title: "When to Self-Host vs. Use OpenFiliate Cloud",
-        body: "Choose Self-Hosted when strict data-residency mandates require every D1 row and Durable Object ledger to live inside your own Cloudflare account. Choose OpenFiliate Cloud when you want 1-Click OAuth apps, Consolidated single-invoice payouts, Cloudflare for SaaS custom domains, and zero Day-2 maintenance.",
+        body: "Choose Self-Hosted when strict data-residency mandates require every D1 row and Durable Object ledger to live inside your own Cloudflare account. Choose OpenFiliate Cloud when you want the Stripe and Shopify apps, Consolidated single-invoice payouts, Cloudflare for SaaS custom domains, and zero Day-2 maintenance.",
       },
     ],
     sections: [
@@ -180,10 +180,10 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
             ["Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 & `llms.txt`", "✅ Included on your own domain", "✅ Included + Hosted OAuth 2.1 DCR"],
             ["W-9 / W-8BEN / DAC7 AES-256-GCM Tax Vault & 1099-NEC Exports", "✅ Included", "✅ Included + Cross-Brand Reuse"],
             ["Partner Payouts", "BYOK Direct APIs (Stripe/Wise/PayPal/USDC) + Mass-Pay CSVs", "BYOK Direct ($0 fee) + Consolidated Single-Invoice Payouts"],
-            ["Billing & RevOps Integrations", "Signed Webhooks (`whsec_...`) & API Keys", "16 Official 1-Click OAuth Apps (Stripe App, Shopify, Slack, Discord, Raycast…)"],
+            ["Billing & RevOps Integrations", "Signed Webhooks (`whsec_...`) & API Keys", "Also the Stripe app, the Shopify app and the WordPress plugin, connected from the Cloud console (store listings in review)"],
             ["Custom Domains & White-Label SSL", "Configure on your own Cloudflare Zone / Worker Routes", "Automated Cloudflare for SaaS CNAME + Custom SPF/DKIM Sender Domains"],
             ["Creator Passport & Public Partner Marketplace", "Single-brand `/portal` per deployment", "Cross-brand Creator Passport (`/passport`) & Verified EPC Marketplace"],
-            ["Backups, Upgrades & SLA", "Self-managed via Wrangler D1 Time-Travel", "Managed zero-downtime upgrades & 99.99% Global Edge SLA"],
+            ["Backups, Upgrades & SLA", "Self-managed via Wrangler D1 Time-Travel", "Managed zero-downtime upgrades; 99.99% uptime guaranteed in the Enterprise contract only"],
           ],
         },
       },

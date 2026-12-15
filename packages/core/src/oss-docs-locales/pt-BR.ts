@@ -65,7 +65,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "Quando Auto-Hospedar vs. Usar o OpenFiliate Cloud",
-          body: "Escolha o modo Auto-Hospedado quando exigências estritas de residência de dados determinarem que cada registro no D1 e cada ledger em Durable Object permaneçam dentro da sua própria conta Cloudflare. Escolha o OpenFiliate Cloud quando desejar apps OAuth em 1 Clique, repasses consolidados em fatura única, domínios personalizados via Cloudflare for SaaS e zero manutenção de Dia 2.",
+          body: "Escolha o modo Auto-Hospedado quando exigências estritas de residência de dados determinarem que cada registro no D1 e cada ledger em Durable Object permaneçam dentro da sua própria conta Cloudflare. Escolha o OpenFiliate Cloud quando desejar os apps do Stripe e da Shopify, repasses consolidados em fatura única, domínios personalizados via Cloudflare for SaaS e zero manutenção de Dia 2.",
         },
       ],
       sections: {
@@ -119,7 +119,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               [
                 "Integrações de Billing e RevOps",
                 "Webhooks Assinados (`whsec_...`) e Chaves de API",
-                "16 Apps OAuth Oficiais em 1 Clique (Stripe App, Shopify, Slack, Discord, Raycast…)",
+                "Além do app do Stripe, do app da Shopify e do plugin do WordPress, conectados pelo console do Cloud (listagens nas lojas em análise)",
               ],
               [
                 "Domínios Personalizados e SSL White-Label",
@@ -134,7 +134,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               [
                 "Backups, Upgrades e SLA",
                 "Autogerenciado via Wrangler D1 Time-Travel",
-                "Upgrades gerenciados sem indisponibilidade e SLA Global Edge de 99,99%",
+                "Upgrades gerenciados sem indisponibilidade; 99,99% de disponibilidade garantidos apenas no contrato Enterprise",
               ],
             ],
           },
@@ -543,7 +543,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "Migração Verificada em 2 Comandos via `create-openfiliate`",
           paragraphs: [
-            "Se a sua equipe começar no OSS Auto-Hospedado e mais tarde quiser Repasses Consolidados em Fatura Única, apps OAuth em 1 Clique ou o Marketplace de Criadores, migre sem perdas sem alterar um único `referral_handle` ou `code` promocional de criador:",
+            "Se a sua equipe começar no OSS Auto-Hospedado e mais tarde quiser Repasses Consolidados em Fatura Única, os apps do Stripe e da Shopify ou o Marketplace de Criadores, migre sem perdas sem alterar um único `referral_handle` ou `code` promocional de criador:",
           ],
           bullets: [
             "**Fronteira de Segurança Preservada na Importação**: O OpenFiliate Cloud verifica o `checksum` do pacote, importa programas, afiliados, slugs de indicação, códigos de cupom e saldos iniciais do ledger de forma idempotente, e remove intencionalmente campos brutos de `password_hash` para que registros importados de afiliados jamais possam sequestrar Creator Passports globais.",

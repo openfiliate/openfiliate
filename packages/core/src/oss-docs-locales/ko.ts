@@ -65,7 +65,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "셀프 호스팅 vs. OpenFiliate Cloud 선택 기준",
-          body: "엄격한 데이터 레지던시 규정으로 인해 모든 D1 행과 Durable Object 원장이 자체 Cloudflare 계정 내부에 상주해야 한다면 셀프 호스팅을 선택하세요. 원클릭 OAuth 앱, 통합 단일 인보이스 정산, Cloudflare for SaaS 커스텀 도메인, 그리고 Day-2 유지보수 제로를 원한다면 OpenFiliate Cloud를 선택하세요.",
+          body: "엄격한 데이터 레지던시 규정으로 인해 모든 D1 행과 Durable Object 원장이 자체 Cloudflare 계정 내부에 상주해야 한다면 셀프 호스팅을 선택하세요. Stripe·Shopify 앱, 통합 단일 인보이스 정산, Cloudflare for SaaS 커스텀 도메인, 그리고 Day-2 유지보수 제로를 원한다면 OpenFiliate Cloud를 선택하세요.",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["원격 MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 및 `llms.txt`", "✅ 자체 도메인에서 기본 포함", "✅ 기본 포함 + 호스팅형 OAuth 2.1 DCR"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 세무 금고 및 1099-NEC 내보내기", "✅ 기본 포함", "✅ 기본 포함 + 브랜드 간 재사용"],
               ["파트너 정산 지급", "BYOK 직접 API (Stripe/Wise/PayPal/USDC) + 대량 지급 CSV", "BYOK 직접 지급 (수수료 $0) + 통합 단일 인보이스 정산"],
-              ["결제 및 RevOps 연동", "서명된 웹훅 (`whsec_...`) 및 API 키", "16개 공식 원클릭 OAuth 앱 (Stripe App, Shopify, Slack, Discord, Raycast…)"],
+              ["결제 및 RevOps 연동", "서명된 웹훅 (`whsec_...`) 및 API 키", "Stripe 앱, Shopify 앱, WordPress 플러그인도 제공 (Cloud 콘솔에서 연결, 스토어 등록 심사 중)"],
               ["커스텀 도메인 및 화이트라벨 SSL", "자체 Cloudflare Zone / Worker 라우트에서 직접 구성", "자동화된 Cloudflare for SaaS CNAME + 커스텀 SPF/DKIM 발신 도메인"],
               ["크리에이터 패스포트 및 공개 파트너 마켓플레이스", "배포당 단일 브랜드 `/portal` 제공", "브랜드 통합 크리에이터 패스포트 (`/passport`) 및 검증된 EPC 마켓플레이스"],
-              ["백업, 업그레이드 및 SLA", "Wrangler D1 Time-Travel로 자체 관리", "무중단 관리형 업그레이드 및 99.99% 글로벌 엣지 SLA"],
+              ["백업, 업그레이드 및 SLA", "Wrangler D1 Time-Travel로 자체 관리", "무중단 관리형 업그레이드, 99.99% 가동률 보장은 Enterprise 계약에서만 제공"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "`create-openfiliate`를 통한 2단계 검증 마이그레이션",
           paragraphs: [
-            "셀프 호스팅 OSS로 시작한 팀이 추후 통합 단일 인보이스 정산, 원클릭 OAuth 앱 또는 크리에이터 마켓플레이스를 사용하고자 할 때, 단 한 명의 크리에이터 `referral_handle`이나 프로모션 `code`도 변경하지 않고 무손실로 마이그레이션할 수 있습니다:",
+            "셀프 호스팅 OSS로 시작한 팀이 추후 통합 단일 인보이스 정산, Stripe·Shopify 앱 또는 크리에이터 마켓플레이스를 사용하고자 할 때, 단 한 명의 크리에이터 `referral_handle`이나 프로모션 `code`도 변경하지 않고 무손실로 마이그레이션할 수 있습니다:",
           ],
           bullets: [
             "**가져오기 시 보안 경계 보존**: OpenFiliate Cloud는 번들의 `checksum`을 검증하고 프로그램, 파트너, 추천 슬러그, 쿠폰 코드 및 원장 기초 잔액을 멱등성 있게 가져오며, 가져온 파트너 레코드가 글로벌 크리에이터 패스포트를 절대 탈취할 수 없도록 원시 `password_hash` 필드를 의도적으로 제거합니다.",

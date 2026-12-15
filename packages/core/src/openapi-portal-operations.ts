@@ -56,7 +56,7 @@ export const PORTAL_COMPONENT_SCHEMAS: Record<string, Schema> = {
       minPayoutMinor: int(),
       autoApprove: bool("Applications are approved automatically (unless the applicant has a risk signal)."),
       mlmEnabled: bool("Partners can recruit sub-partners (`recruiterHandle` on join)."),
-      defaultRatePct: { type: "number", description: "Default commission percent (20 when no rule is set)." },
+      defaultRatePct: nullable("number", "The program's default commission percent; null when it has no default rule or a flat one."),
       recurrenceMode: str(),
       heroHeadline: str(),
       theme: obj({}, [], { description: "Brand color tokens (primaryHex, onPrimaryHex, …).", additionalProperties: true }),

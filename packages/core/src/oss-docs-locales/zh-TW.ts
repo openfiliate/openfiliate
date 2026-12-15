@@ -65,7 +65,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "何時該選擇私有自架 vs. OpenFiliate Cloud",
-          body: "當嚴格的資料落地法規要求每一筆 D1 資料列與 Durable Object 帳本都必須留在您自己的 Cloudflare 帳戶內時，請選擇私有自架版；若您希望享有 1-Click OAuth 串接應用、單一發票合併全球撥款、Cloudflare for SaaS 自動自訂網域以及零日常維運負擔，請選擇 OpenFiliate Cloud。",
+          body: "當嚴格的資料落地法規要求每一筆 D1 資料列與 Durable Object 帳本都必須留在您自己的 Cloudflare 帳戶內時，請選擇私有自架版；若您希望享有 Stripe 和 Shopify 應用程式、單一發票合併全球撥款、Cloudflare for SaaS 自動自訂網域以及零日常維運負擔，請選擇 OpenFiliate Cloud。",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["遠端 MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 與 `llms.txt`", "✅ 於您自有網域下完整內建", "✅ 完整內建 + 託管式 OAuth 2.1 動態用戶端註冊（DCR）"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 加密稅務金庫與 1099-NEC 匯出", "✅ 完整內建", "✅ 完整內建 + 跨品牌稅務檔案複用"],
               ["合作夥伴獎金撥款", "BYOK 自備金鑰直連 API（Stripe/Wise/PayPal/USDC）+ 批次匯款 CSV", "BYOK 直連（$0 手續費）+ 單一發票合併撥款（Consolidated Payouts）"],
-              ["帳務金流與 RevOps 整合", "數位簽章 Webhook（`whsec_...`）與 API 金鑰", "16 款官方一鍵 OAuth 擴充應用（Stripe App、Shopify、Slack、Discord、Raycast…）"],
+              ["帳務金流與 RevOps 整合", "數位簽章 Webhook（`whsec_...`）與 API 金鑰", "另有 Stripe 應用程式、Shopify 應用程式和 WordPress 外掛，從 Cloud 主控台連接（商店上架審核中）"],
               ["自訂網域與白標 SSL 憑證", "於您自己的 Cloudflare Zone / Worker 路由上設定", "透過 Cloudflare for SaaS 自動配置 CNAME + 自訂 SPF/DKIM 寄件網域"],
               ["創作者護照（Creator Passport）與公開招募市集", "每次部署對應單一品牌 `/portal` 入口網站", "跨品牌創作者護照（`/passport`）與經查核 EPC 公開品牌市集"],
-              ["資料備份、版本升級與 SLA 保證", "透過 Wrangler D1 Time-Travel 自主維運管理", "全託管零停機無縫升級與 99.99% 全球邊緣 SLA"],
+              ["資料備份、版本升級與 SLA 保證", "透過 Wrangler D1 Time-Travel 自主維運管理", "全託管零停機升級；99.99% 可用性僅於 Enterprise 合約中保證"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "透過 `create-openfiliate` 兩道指令完成驗證遷移",
           paragraphs: [
-            "若您的團隊初期以開源自架版起步，日後希望升級使用單一發票合併全球撥款、1-Click OAuth 擴充應用或公開創作者招募市集，無須異動任何一位創作者的 `referral_handle` 推薦代碼或專屬優惠碼 `code` 即可無損移轉：",
+            "若您的團隊初期以開源自架版起步，日後希望升級使用單一發票合併全球撥款、Stripe 和 Shopify 應用程式或公開創作者招募市集，無須異動任何一位創作者的 `referral_handle` 推薦代碼或專屬優惠碼 `code` 即可無損移轉：",
           ],
           bullets: [
             "**匯入時嚴格維持資安邊界**：OpenFiliate Cloud 會驗證快照包的 `checksum` 校驗碼，以冪等方式匯入推廣計畫、合作夥伴、推薦短網址代號、折扣碼與帳本期初餘額，並刻意剔除原始 `password_hash` 欄位，確保匯入紀錄絕無法劫持全域創作者護照（Creator Passport）。",

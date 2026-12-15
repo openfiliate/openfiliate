@@ -65,7 +65,7 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
       callouts: [
         {
           title: "セルフホスト版と OpenFiliate Cloud の選び方",
-          body: "厳格なデータレジデンシー要件により、すべての D1 レコードと Durable Object 台帳を自社の Cloudflare アカウント内に保持する必要がある場合はセルフホスト版を選択してください。ワンクリック OAuth アプリ、請求書一本化による一括送金、Cloudflare for SaaS による自動カスタムドメイン、および Day-2 運用保守ゼロを求める場合は OpenFiliate Cloud が最適です。",
+          body: "厳格なデータレジデンシー要件により、すべての D1 レコードと Durable Object 台帳を自社の Cloudflare アカウント内に保持する必要がある場合はセルフホスト版を選択してください。Stripe・Shopify アプリ、請求書一本化による一括送金、Cloudflare for SaaS による自動カスタムドメイン、および Day-2 運用保守ゼロを求める場合は OpenFiliate Cloud が最適です。",
         },
       ],
       sections: {
@@ -84,10 +84,10 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["リモート MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 & `llms.txt`", "✅ 自社ドメイン上で標準提供", "✅ 標準提供 + ホスト型 OAuth 2.1 動的クライアント登録（DCR）"],
               ["W-9 / W-8BEN / DAC7 対応 AES-256-GCM 税務ボールト & 1099-NEC 出力", "✅ 標準搭載", "✅ 標準搭載 + ブランド横断での税務情報再利用"],
               ["パートナー報酬支払い", "BYOK 直接 API 送金（Stripe/Wise/PayPal/USDC）+ 一括送金 CSV", "BYOK 直接送金（手数料 $0）+ 単一請求書による一括代行送金"],
-              ["決済基盤・RevOps 連携", "署名付き Webhook（`whsec_...`）& API キー", "公式 16 種のワンクリック OAuth アプリ（Stripe App、Shopify、Slack、Discord、Raycast…）"],
+              ["決済基盤・RevOps 連携", "署名付き Webhook（`whsec_...`）& API キー", "Stripe アプリ、Shopify アプリ、WordPress プラグインも利用可能（Cloud コンソールから接続。ストア掲載は審査中）"],
               ["独自ドメイン & ホワイトラベル SSL", "自社の Cloudflare Zone / Worker ルートで設定", "Cloudflare for SaaS 自動 CNAME + 独自 SPF/DKIM 送信元ドメイン"],
               ["Creator Passport & 公開パートナーマーケットプレイス", "デプロイごとに単一ブランドの `/portal` を提供", "ブランド横断 Creator Passport（`/passport`）& 実証済み EPC マーケットプレイス"],
-              ["バックアップ・アップグレード・SLA", "Wrangler D1 Time-Travel による自社管理", "マネージド無停止アップグレード & 99.99% グローバルエッジ SLA"],
+              ["バックアップ・アップグレード・SLA", "Wrangler D1 Time-Travel による自社管理", "マネージド無停止アップグレード。99.99% の稼働率保証は Enterprise 契約のみ"],
             ],
           },
         },
@@ -381,7 +381,7 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "export-and-import-cloud": {
           heading: "`create-openfiliate` の 2 コマンドによる検証付きマイグレーション",
           paragraphs: [
-            "まずはセルフホスト OSS 版で運用を開始し、将来的に請求書一本化による一括送金、ワンクリック OAuth アプリ、または公開クリエイターマーケットプレイスの利用が必要になった場合も、クリエイターの `referral_handle` やプロモコード `code` を 1 文字も変更することなく無損失で移行できます：",
+            "まずはセルフホスト OSS 版で運用を開始し、将来的に請求書一本化による一括送金、Stripe・Shopify アプリ、または公開クリエイターマーケットプレイスの利用が必要になった場合も、クリエイターの `referral_handle` やプロモコード `code` を 1 文字も変更することなく無損失で移行できます：",
           ],
           bullets: [
             "**インポート時の厳格なセキュリティ境界**：OpenFiliate Cloud はバンドルの SHA-256 `checksum` を検証し、プログラム、パートナー、紹介スラッグ、クーポンコード、および台帳の期首残高を冪等にインポートする一方、生の `password_hash` フィールドは意図的に破棄するため、インポートされたレコードがグローバルな Creator Passport を乗っ取ることは不可能です。",
