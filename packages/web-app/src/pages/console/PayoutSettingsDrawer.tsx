@@ -22,6 +22,8 @@ export interface PayoutConfigData {
   program_id: string;
   execution_mode: PayoutExecutionMode;
   schedule_frequency: PayoutScheduleFrequency;
+  /** Monthly payouts: day of the month (1-28); null = the 1st. */
+  schedule_day_of_month?: number | null;
   require_verified_tax_form: number;
   auto_settle_threshold_minor: number;
   wise_profile_id?: string | null;
@@ -106,6 +108,7 @@ export function PayoutSettingsDrawer({
   const [choice, setChoice] = useState<PayChoice>(() => choiceFromConfig(cfg, allowPlatformPay));
   const [savedChoice, setSavedChoice] = useState<PayChoice>(() => choiceFromConfig(cfg, allowPlatformPay));
   const [schedule, setSchedule] = useState<PayoutScheduleFrequency>(cfg?.schedule_frequency ?? "monthly_1st");
+  const [payDay, setPayDay] = useState<number>(cfg?.schedule_day_of_month ?? 1);
   const [minMinor, setMinMinor] = useState<number>(cfg?.auto_settle_threshold_minor ?? program.min_payout_minor ?? 5000);
   const [requireTax, setRequireTax] = useState<boolean>(cfg ? cfg.require_verified_tax_form !== 0 : true);
   const [stripeKey, setStripeKey] = useState("");
@@ -127,6 +130,7 @@ export function PayoutSettingsDrawer({
     setChoice(choiceFromConfig(cfg, allowPlatformPay));
     setSavedChoice(choiceFromConfig(cfg, allowPlatformPay));
     setSchedule(cfg?.schedule_frequency ?? "monthly_1st");
+    setPayDay(cfg?.schedule_day_of_month ?? 1);
     setMinMinor(typeof cfg?.auto_settle_threshold_minor === "number" ? cfg.auto_settle_threshold_minor : (program.min_payout_minor ?? 5000));
     setRequireTax(cfg ? cfg.require_verified_tax_form !== 0 : true);
     setWiseProfileId(cfg?.wise_profile_id ?? "");
@@ -218,6 +222,7 @@ export function PayoutSettingsDrawer({
           body: JSON.stringify({
             executionMode,
             scheduleFrequency: schedule,
+            ...(schedule === "monthly_1st" ? { scheduleDayOfMonth: payDay } : {}),
             requireVerifiedTaxForm: requireTax,
             autoSettleThresholdMinor: Math.max(minFloorMinor, Math.round(minMinor)),
             stripeSecretKey: stripeKey.trim() || undefined,
@@ -556,11 +561,36 @@ export function PayoutSettingsDrawer({
               value={schedule}
               onChange={(e) => setSchedule(e.target.value as PayoutScheduleFrequency)}
             >
-              <option value="monthly_1st">{t("payoutsUi.scheduleMonthly", undefined, "Monthly, on the 1st")}</option>
+              <option value="monthly_1st">{t("payoutsUi.scheduleMonthlyAny", undefined, "Monthly")}</option>
               <option value="weekly">{t("payoutsUi.scheduleWeekly", undefined, "Every week")}</option>
               <option value="instant_on_request">{t("payoutsUi.scheduleOnRequest", undefined, "When a partner asks to cash out")}</option>
               <option value="manual">{t("payoutsUi.scheduleManual", undefined, "Only when I click Pay")}</option>
             </select>
+            {schedule === "monthly_1st" && (
+              <div className="of-row" style={{ gap: 6, marginTop: 6, alignItems: "center" }}>
+                <label className="of-muted" style={{ fontSize: 12.5 }} htmlFor={fid("payday")}>
+                  {t("payoutsUi.payDayLabel", undefined, "Day of the month")}
+                </label>
+                <select
+                  id={fid("payday")}
+                  className="of-select"
+                  style={{ width: 80 }}
+                  disabled={!canEdit}
+                  value={payDay}
+                  onChange={(e) => setPayDay(Number(e.target.value))}
+                  aria-describedby={fid("payday-help")}
+                >
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <span id={fid("payday-help")} className="ofp-hint" style={{ margin: 0 }}>
+                  {t("payoutsUi.payDayHelp", undefined, "1–28, so it falls in every month. Times are UTC.")}
+                </span>
+              </div>
+            )}
           </div>
           <div className="of-field">
             <label className="of-label" htmlFor={fid("minimum")}>

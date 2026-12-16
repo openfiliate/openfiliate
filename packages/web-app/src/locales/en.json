@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "Approved {{invoice}}. The payment is processing; its status updates in Payout history.",
     "statusCanceled": "Canceled",
     "confirmWriteOffAmount": "Forgive {{name}}'s negative balance of {{amount}} (money they owe from refunds)? This can't be undone.",
-    "commissionBonus": "Bonus"
+    "commissionBonus": "Bonus",
+    "tierRulesSaved": "Saved the rules for {{name}}.",
+    "tierRulesFailed": "Couldn't save the tier's rules.",
+    "tierWindowInvalid": "Use a whole number of days from 0 to 3650, or leave it blank.",
+    "tierRulesCustom": "Commission rules: custom for this tier",
+    "tierRulesDefault": "Commission rules: same as the program",
+    "tierSameAsProgram": "Same as the program",
+    "tierWindowHelp": "Blank = same as the program. 0 = no limit for this tier."
   },
   "portal": {
     "verifyEmailBanner": "Confirm your email address to unlock program switching and your Creator Passport.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "Bank or transfer reference",
     "manualReferencePlaceholder": "e.g. Wise transfer #12345",
     "exportingAll": "Preparing CSV…",
-    "exportFailed": "Couldn't export the transactions. Try again."
+    "exportFailed": "Couldn't export the transactions. Try again.",
+    "scheduleMonthlyAny": "Monthly",
+    "payDayLabel": "Day of the month",
+    "payDayHelp": "1–28, so it falls in every month. Times are UTC."
   },
   "automationsUi": {
     "whenApproved": "a partner is approved",

@@ -19,8 +19,8 @@ import {
   calculateCommissions,
   calculateMultiItemCommissions,
   refundReducesCommission,
-  type OneTimePurchasePolicy,
-  type RefundClawbackPolicy,
+  resolveCommissionPolicy,
+  type CommissionPolicyColumns,
   computeCommissionBasis,
   computeProportionalRefundCommissionDelta,
   convertCurrencyMinor,
@@ -4685,6 +4685,8 @@ export class OpenFiliateService {
           .first<{ boost_bps: number }>()
           .catch(() => ({ boost_bps: 0 }));
         const campaignBoostBps = Math.max(0, Number(campBoostRow?.boost_bps ?? 0));
+        // The partner's tier can override the program's one-time-purchase and first-payment rules.
+        const winnerPolicy = resolveCommissionPolicy(program, await this.tierPolicyColumns(db, ctx.orgId, aff.group_id));
 
         const baseCalcInput = {
           currency: program.currency,
@@ -4725,8 +4727,8 @@ export class OpenFiliateService {
             tier2RateBps: program.mlm_tier2_rate_bps,
           },
           policy: {
-            oneTimePurchases: (program.one_time_purchase_policy as OneTimePurchasePolicy | null | undefined) ?? null,
-            firstPurchaseWindowDays: program.first_purchase_window_days ?? null,
+            oneTimePurchases: winnerPolicy.oneTimePurchases,
+            firstPurchaseWindowDays: winnerPolicy.firstPurchaseWindowDays,
             referredAtMs: existingCustomer.created_at ?? null,
           },
         };
@@ -5474,12 +5476,27 @@ export class OpenFiliateService {
     const refundReasonLower = (input.reason ?? "").toLowerCase();
     const isChargebackRefund =
       input.isDispute === true || refundReasonLower.includes("dispute") || refundReasonLower.includes("chargeback");
-    // The program's refund policy decides whether this refund takes back commission at all.
+    // The program's refund policy (or the partner's tier override) decides whether this refund takes
+    // back commission at all.
     const refundPolicyRow = await db
       .prepare("SELECT refund_clawback_policy, refund_clawback_days FROM programs WHERE id = ? AND org_id = ?")
       .bind(conv.program_id, ctx.orgId)
-      .first<{ refund_clawback_policy: string | null; refund_clawback_days: number | null }>()
+      .first<CommissionPolicyColumns>()
       .catch(() => null);
+    const refundPolicyByAffiliate = new Map<string, ReturnType<typeof resolveCommissionPolicy>>();
+    const refundPolicyFor = async (affiliateId: string) => {
+      let pol = refundPolicyByAffiliate.get(affiliateId);
+      if (!pol) {
+        const grp = await db
+          .prepare("SELECT group_id FROM affiliates WHERE id = ? AND org_id = ?")
+          .bind(affiliateId, ctx.orgId)
+          .first<{ group_id: string | null }>()
+          .catch(() => null);
+        pol = resolveCommissionPolicy(refundPolicyRow, await this.tierPolicyColumns(db, ctx.orgId, grp?.group_id ?? null));
+        refundPolicyByAffiliate.set(affiliateId, pol);
+      }
+      return pol;
+    };
 
     for (const initialCom of commissions) {
       // Claim-then-post: the commission row is moved with a compare-and-set on status AND amount
@@ -5489,10 +5506,11 @@ export class OpenFiliateService {
       let com: CommissionRow | null = initialCom;
       for (let casAttempt = 0; com && casAttempt < 4; casAttempt++) {
       if (com.status === "voided" || com.status === "clawed_back") break;
+      const comRefundPolicy = await refundPolicyFor(com.affiliate_id);
       if (
         !refundReducesCommission({
-          policy: (refundPolicyRow?.refund_clawback_policy as RefundClawbackPolicy | null) ?? null,
-          clawbackDays: refundPolicyRow?.refund_clawback_days ?? null,
+          policy: comRefundPolicy.refundClawbackPolicy,
+          clawbackDays: comRefundPolicy.refundClawbackDays,
           commissionStatus: com.status,
           saleAtMs: conv.created_at,
           refundAtMs: now,
@@ -6207,6 +6225,18 @@ export class OpenFiliateService {
    * Days a new commission waits before it can be paid: the partner's group override when set,
    * otherwise the program's hold window.
    */
+  /** A tier's policy override columns (all NULL when it has none, or for no tier). */
+  async tierPolicyColumns(db: D1Database, orgId: string, groupId: string | null | undefined): Promise<CommissionPolicyColumns | null> {
+    if (!groupId) return null;
+    return db
+      .prepare(
+        "SELECT one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days FROM affiliate_groups WHERE id = ? AND org_id = ?",
+      )
+      .bind(groupId, orgId)
+      .first<CommissionPolicyColumns>()
+      .catch(() => null);
+  }
+
   async holdDaysFor(db: D1Database, orgId: string, programHoldDays: number, affiliateId: string | null | undefined): Promise<number> {
     if (!affiliateId) return programHoldDays;
     const row = await db

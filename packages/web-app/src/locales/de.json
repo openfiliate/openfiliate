@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "{{invoice}} genehmigt. Die Zahlung wird bearbeitet; der Status wird im Auszahlungsverlauf aktualisiert.",
     "statusCanceled": "Storniert",
     "confirmWriteOffAmount": "Den negativen Saldo von {{name}} über {{amount}} (Geld, das aus Erstattungen geschuldet wird) erlassen? Das kann nicht rückgängig gemacht werden.",
-    "commissionBonus": "Bonus"
+    "commissionBonus": "Bonus",
+    "tierRulesSaved": "Regeln für {{name}} gespeichert.",
+    "tierRulesFailed": "Die Regeln der Stufe konnten nicht gespeichert werden.",
+    "tierWindowInvalid": "Gib eine ganze Zahl von 0 bis 3650 Tagen ein oder lass das Feld leer.",
+    "tierRulesCustom": "Provisionsregeln: eigene für diese Stufe",
+    "tierRulesDefault": "Provisionsregeln: wie im Programm",
+    "tierSameAsProgram": "Wie im Programm",
+    "tierWindowHelp": "Leer = wie im Programm. 0 = keine Begrenzung für diese Stufe."
   },
   "portal": {
     "verifyEmailBanner": "Bestätige deine E-Mail-Adresse, um Programme zu wechseln und deinen Creator Passport zu nutzen.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "Bank- oder Überweisungsreferenz",
     "manualReferencePlaceholder": "z. B. Wise-Überweisung #12345",
     "exportingAll": "CSV wird vorbereitet…",
-    "exportFailed": "Die Buchungen konnten nicht exportiert werden. Bitte erneut versuchen."
+    "exportFailed": "Die Buchungen konnten nicht exportiert werden. Bitte erneut versuchen.",
+    "scheduleMonthlyAny": "Monatlich",
+    "payDayLabel": "Tag im Monat",
+    "payDayHelp": "1–28, damit es ihn in jedem Monat gibt. Zeiten in UTC."
   },
   "automationsUi": {
     "whenApproved": "ein Partner genehmigt wird",

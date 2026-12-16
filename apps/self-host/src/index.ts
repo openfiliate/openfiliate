@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import {
+  isScheduledPayoutDue,
   emailNetworkErrorCode,
   emailProviderErrorCode,
   formatEmailFromHeader,
@@ -1315,8 +1316,6 @@ export default {
       await applyDataPlaneSchema(env.DB);
       const now = Date.now();
       const utcDate = new Date(now);
-      const isFirstOfMonth = utcDate.getUTCDate() === 1;
-      const isMonday = utcDate.getUTCDay() === 1;
       const ports = createSingleTenantPorts(env);
       const service = new OpenFiliateService(env, ports);
       const programs = await env.DB.prepare(
@@ -1387,9 +1386,7 @@ export default {
         );
         // Same effective schedule the console and portal show (shared resolver; "manual" when unsaved).
         const payoutSettings = await service.resolvePayoutSettings(env.DB, "org_default", p.id);
-        const shouldRunScheduledBatch =
-          (payoutSettings.scheduleFrequency === "monthly_1st" && isFirstOfMonth) ||
-          (payoutSettings.scheduleFrequency === "weekly" && isMonday);
+        const shouldRunScheduledBatch = isScheduledPayoutDue(payoutSettings.scheduleFrequency, now, payoutSettings.scheduleDayOfMonth);
         if (shouldRunScheduledBatch) {
           const dayStart = Date.UTC(utcDate.getUTCFullYear(), utcDate.getUTCMonth(), utcDate.getUTCDate());
           // Only a batch this scheduler created counts as "already ran": a merchant's manual run or a

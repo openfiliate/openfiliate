@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "{{invoice}} を承認しました。支払いは処理中で、状況は支払い履歴に反映されます。",
     "statusCanceled": "キャンセル済み",
     "confirmWriteOffAmount": "{{name}} のマイナス残高 {{amount}}（返金による未払い分）を免除しますか？元に戻せません。",
-    "commissionBonus": "ボーナス"
+    "commissionBonus": "ボーナス",
+    "tierRulesSaved": "{{name}} のルールを保存しました。",
+    "tierRulesFailed": "ティアのルールを保存できませんでした。",
+    "tierWindowInvalid": "0～3650 の整数で日数を入力するか、空欄にしてください。",
+    "tierRulesCustom": "報酬ルール：このティア独自",
+    "tierRulesDefault": "報酬ルール：プログラムと同じ",
+    "tierSameAsProgram": "プログラムと同じ",
+    "tierWindowHelp": "空欄 = プログラムと同じ。0 = このティアは制限なし。"
   },
   "portal": {
     "verifyEmailBanner": "プログラムの切り替えとクリエイターパスポートを利用するには、メールアドレスを確認してください。",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "銀行または送金の参照番号",
     "manualReferencePlaceholder": "例：Wise送金 #12345",
     "exportingAll": "CSVを準備しています…",
-    "exportFailed": "取引をエクスポートできませんでした。もう一度お試しください。"
+    "exportFailed": "取引をエクスポートできませんでした。もう一度お試しください。",
+    "scheduleMonthlyAny": "毎月",
+    "payDayLabel": "支払日",
+    "payDayHelp": "すべての月に存在するよう 1～28 日から選びます。時刻は UTC です。"
   },
   "automationsUi": {
     "whenApproved": "パートナーが承認されたとき",

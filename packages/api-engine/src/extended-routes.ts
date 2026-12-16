@@ -3206,16 +3206,65 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
     const grp = await db
-      .prepare("SELECT id, name, hold_window_days FROM affiliate_groups WHERE id = ? AND program_id = ? AND org_id = ?")
+      .prepare(
+        `SELECT id, name, hold_window_days, one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days
+         FROM affiliate_groups WHERE id = ? AND program_id = ? AND org_id = ?`,
+      )
       .bind(groupId, programId, ctx.orgId)
-      .first<{ id: string; name: string; hold_window_days: number | null }>();
+      .first<{
+        id: string;
+        name: string;
+        hold_window_days: number | null;
+        one_time_purchase_policy: string | null;
+        first_purchase_window_days: number | null;
+        refund_clawback_policy: string | null;
+        refund_clawback_days: number | null;
+      }>();
     if (!grp) return c.json({ error: { code: "not_found", message: "Group not found" } }, 404);
-    const body = (await c.req.json().catch(() => null)) as { name?: unknown; holdWindowDays?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      name?: unknown;
+      holdWindowDays?: unknown;
+      oneTimePurchasePolicy?: unknown;
+      firstPurchaseWindowDays?: unknown;
+      refundClawbackPolicy?: unknown;
+      refundClawbackDays?: unknown;
+    } | null;
     if (!body || typeof body !== "object") {
       return c.json(validationErrorBody([{ field: "body", message: "Send a JSON object with name and/or holdWindowDays." }]), 400);
     }
-    const unknownField = Object.keys(body).find((k) => k !== "name" && k !== "holdWindowDays");
+    const GROUP_FIELDS = ["name", "holdWindowDays", "oneTimePurchasePolicy", "firstPurchaseWindowDays", "refundClawbackPolicy", "refundClawbackDays"];
+    const unknownField = Object.keys(body).find((k) => !GROUP_FIELDS.includes(k));
     if (unknownField) return c.json(validationErrorBody([{ field: unknownField, message: "Unknown field." }]), 400);
+    // Tier overrides of the program's commission policies; null = use the program's setting.
+    const policyErrors: Array<{ field: string; message: string }> = [];
+    const isNullableEnum = (v: unknown, allowed: string[]) => v === undefined || v === null || (typeof v === "string" && allowed.includes(v));
+    const isNullableInt = (v: unknown, min: number, max: number) =>
+      v === undefined || v === null || (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max);
+    if (!isNullableEnum(body.oneTimePurchasePolicy, ["as_payment", "first_purchase_only", "exclude"])) {
+      policyErrors.push({ field: "oneTimePurchasePolicy", message: "oneTimePurchasePolicy must be as_payment, first_purchase_only, exclude or null (the program's setting)." });
+    }
+    if (!isNullableInt(body.firstPurchaseWindowDays, 0, 3650)) {
+      policyErrors.push({ field: "firstPurchaseWindowDays", message: "firstPurchaseWindowDays must be 0 (no limit) to 3650 days, or null (the program's setting)." });
+    }
+    if (!isNullableEnum(body.refundClawbackPolicy, ["always", "until_paid", "within_days"])) {
+      policyErrors.push({ field: "refundClawbackPolicy", message: "refundClawbackPolicy must be always, until_paid, within_days or null (the program's setting)." });
+    }
+    if (!isNullableInt(body.refundClawbackDays, 1, 3650)) {
+      policyErrors.push({ field: "refundClawbackDays", message: "refundClawbackDays must be 1 to 3650 days, or null." });
+    }
+    const nextOneTime = body.oneTimePurchasePolicy !== undefined ? ((body.oneTimePurchasePolicy as string | null) ?? null) : grp.one_time_purchase_policy;
+    const nextWindow = body.firstPurchaseWindowDays !== undefined ? ((body.firstPurchaseWindowDays as number | null) ?? null) : grp.first_purchase_window_days;
+    const nextRefund = body.refundClawbackPolicy !== undefined ? ((body.refundClawbackPolicy as string | null) ?? null) : grp.refund_clawback_policy;
+    const nextRefundDays =
+      nextRefund === "within_days"
+        ? body.refundClawbackDays !== undefined
+          ? ((body.refundClawbackDays as number | null) ?? null)
+          : grp.refund_clawback_days
+        : null;
+    if (policyErrors.length === 0 && nextRefund === "within_days" && nextRefundDays == null) {
+      policyErrors.push({ field: "refundClawbackDays", message: "refundClawbackDays is required with refundClawbackPolicy \"within_days\"." });
+    }
+    if (policyErrors.length) return c.json(validationErrorBody(policyErrors), 400);
     let name = grp.name;
     if (body.name !== undefined) {
       if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 80) {
@@ -3230,12 +3279,30 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       hold = body.holdWindowDays as number | null;
     }
     await db
-      .prepare("UPDATE affiliate_groups SET name = ?, hold_window_days = ? WHERE id = ? AND org_id = ?")
-      .bind(name, hold, groupId, ctx.orgId)
+      .prepare(
+        `UPDATE affiliate_groups SET name = ?, hold_window_days = ?, one_time_purchase_policy = ?, first_purchase_window_days = ?,
+           refund_clawback_policy = ?, refund_clawback_days = ?
+         WHERE id = ? AND org_id = ?`,
+      )
+      .bind(name, hold, nextOneTime, nextWindow, nextRefund, nextRefundDays, groupId, ctx.orgId)
       .run();
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "group.updated", "affiliate_group", groupId, {
-      before: { name: grp.name, holdWindowDays: grp.hold_window_days },
-      after: { name, holdWindowDays: hold },
+      before: {
+        name: grp.name,
+        holdWindowDays: grp.hold_window_days,
+        oneTimePurchasePolicy: grp.one_time_purchase_policy,
+        firstPurchaseWindowDays: grp.first_purchase_window_days,
+        refundClawbackPolicy: grp.refund_clawback_policy,
+        refundClawbackDays: grp.refund_clawback_days,
+      },
+      after: {
+        name,
+        holdWindowDays: hold,
+        oneTimePurchasePolicy: nextOneTime,
+        firstPurchaseWindowDays: nextWindow,
+        refundClawbackPolicy: nextRefund,
+        refundClawbackDays: nextRefundDays,
+      },
     });
     return c.json({ data: await db.prepare("SELECT * FROM affiliate_groups WHERE id = ?").bind(groupId).first() });
   });
@@ -10190,7 +10257,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (!ownedProgram) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
     const row = await db
       .prepare(
-        "SELECT program_id, org_id, execution_mode, schedule_frequency, require_verified_tax_form, auto_settle_threshold_minor, wise_profile_id, paypal_client_id, paypal_sandbox, updated_at, stripe_key_kind, (stripe_secret_key_enc IS NOT NULL) as has_stripe_key, (wise_api_token_enc IS NOT NULL) as has_wise_token, (paypal_client_secret_enc IS NOT NULL) as has_paypal_secret FROM payout_rail_configs WHERE program_id = ? AND org_id = ?",
+        "SELECT program_id, org_id, execution_mode, schedule_frequency, schedule_day_of_month, require_verified_tax_form, auto_settle_threshold_minor, wise_profile_id, paypal_client_id, paypal_sandbox, updated_at, stripe_key_kind, (stripe_secret_key_enc IS NOT NULL) as has_stripe_key, (wise_api_token_enc IS NOT NULL) as has_wise_token, (paypal_client_secret_enc IS NOT NULL) as has_paypal_secret FROM payout_rail_configs WHERE program_id = ? AND org_id = ?",
       )
       .bind(programId, ctx.orgId)
       .first<Record<string, unknown>>();
@@ -10316,6 +10383,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const body = (await c.req.json()) as {
       executionMode?: "cloud_auto_payout" | "self_managed_api" | "manual_export";
       scheduleFrequency?: "manual" | "weekly" | "monthly_1st" | "instant_on_request";
+      /** Monthly payouts: day of the month they run (1-28; null = the 1st). */
+      scheduleDayOfMonth?: number | null;
       requireVerifiedTaxForm?: boolean;
       autoSettleThresholdMinor?: number;
       stripeSecretKey?: string;
@@ -10346,6 +10415,15 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
     if (body.scheduleFrequency != null && !["manual", "weekly", "monthly_1st", "instant_on_request"].includes(body.scheduleFrequency)) {
       payoutCfgErrors.push({ field: "scheduleFrequency", message: "scheduleFrequency must be manual, weekly, monthly_1st or instant_on_request." });
+    }
+    if (
+      body.scheduleDayOfMonth != null &&
+      (!Number.isInteger(body.scheduleDayOfMonth) || body.scheduleDayOfMonth < 1 || body.scheduleDayOfMonth > 28)
+    ) {
+      payoutCfgErrors.push({
+        field: "scheduleDayOfMonth",
+        message: "scheduleDayOfMonth must be a day from 1 to 28 (so it exists in every month), or null for the 1st.",
+      });
     }
     if (
       body.autoSettleThresholdMinor != null &&
@@ -10481,6 +10559,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         now,
       )
       .run();
+
+    if (body.scheduleDayOfMonth !== undefined) {
+      await db
+        .prepare("UPDATE payout_rail_configs SET schedule_day_of_month = ? WHERE program_id = ? AND org_id = ?")
+        .bind(body.scheduleDayOfMonth === null || body.scheduleDayOfMonth === 1 ? null : body.scheduleDayOfMonth, programId, ctx.orgId)
+        .run();
+    }
 
     // Keep programs.min_payout_minor synchronized with payout_rail_configs.auto_settle_threshold_minor!
     if (body.autoSettleThresholdMinor !== undefined && Number.isFinite(body.autoSettleThresholdMinor)) {

@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "已批准 {{invoice}}。付款处理中，状态会在付款记录中更新。",
     "statusCanceled": "已取消",
     "confirmWriteOffAmount": "免除 {{name}} 的负余额 {{amount}}（因退款而欠下的金额）？此操作无法撤销。",
-    "commissionBonus": "奖励"
+    "commissionBonus": "奖励",
+    "tierRulesSaved": "已保存 {{name}} 的规则。",
+    "tierRulesFailed": "无法保存该等级的规则。",
+    "tierWindowInvalid": "请输入 0 到 3650 之间的整数天数，或留空。",
+    "tierRulesCustom": "佣金规则：此等级单独设置",
+    "tierRulesDefault": "佣金规则：与计划相同",
+    "tierSameAsProgram": "与计划相同",
+    "tierWindowHelp": "留空 = 与计划相同。0 = 此等级不限。"
   },
   "portal": {
     "verifyEmailBanner": "请先验证邮箱，才能切换计划并使用创作者通行证。",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "银行或转账参考号",
     "manualReferencePlaceholder": "例如：Wise 转账 #12345",
     "exportingAll": "正在准备 CSV…",
-    "exportFailed": "无法导出交易记录，请重试。"
+    "exportFailed": "无法导出交易记录，请重试。",
+    "scheduleMonthlyAny": "每月",
+    "payDayLabel": "每月几号",
+    "payDayHelp": "1–28 号，确保每个月都有这一天。时间为 UTC。"
   },
   "automationsUi": {
     "whenApproved": "合作伙伴获批时",

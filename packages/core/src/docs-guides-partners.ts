@@ -172,6 +172,7 @@ function isFromOpenFiliate(fullUrl, headers, secret) {
         heading: "Create a tier",
         paragraphs: [
           "Every program starts with a default group. Add tiers on the **Programs** page in the **Partner tiers** card: choose **Add tier**, then set **Tier name**, **Tier commission (%)** and, if you like, **Hold (days)** (leave it empty to use the program's hold). A tier's rate replaces the program's rate for its partners, for as long as they stay in the tier.",
+          "Under **Commission rules** on each tier you can also give it its own one-time purchase rule (credit packs, add-ons), first-payment window and refund rule; **Same as the program** uses the program's setting and follows later changes to it. Over the API: `oneTimePurchasePolicy`, `firstPurchaseWindowDays` (0 = no limit for this tier), `refundClawbackPolicy` and `refundClawbackDays` on `PATCH /v1/programs/{id}/groups/{groupId}`; `null` means the program's setting.",
           "Move partners by hand from **Partners**: select them and choose **Move to group**. Deleting a tier moves its partners back to the default group. On OpenFiliate Cloud, tiers need the Growth plan or higher.",
         ],
       },

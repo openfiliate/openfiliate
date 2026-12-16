@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "تمت الموافقة على {{invoice}}. الدفعة قيد المعالجة، وتُحدَّث حالتها في سجل المدفوعات.",
     "statusCanceled": "ملغى",
     "confirmWriteOffAmount": "هل تريد إعفاء {{name}} من الرصيد السالب البالغ {{amount}} (مبالغ مستحقة بسبب المبالغ المستردة)؟ لا يمكن التراجع عن ذلك.",
-    "commissionBonus": "مكافأة"
+    "commissionBonus": "مكافأة",
+    "tierRulesSaved": "تم حفظ قواعد {{name}}.",
+    "tierRulesFailed": "تعذّر حفظ قواعد المستوى.",
+    "tierWindowInvalid": "أدخل عددًا صحيحًا من الأيام من 0 إلى 3650، أو اتركه فارغًا.",
+    "tierRulesCustom": "قواعد العمولة: خاصة بهذا المستوى",
+    "tierRulesDefault": "قواعد العمولة: مثل البرنامج",
+    "tierSameAsProgram": "مثل البرنامج",
+    "tierWindowHelp": "فارغ = مثل البرنامج. 0 = بلا حد لهذا المستوى."
   },
   "portal": {
     "verifyEmailBanner": "أكّد بريدك الإلكتروني لتتمكن من التبديل بين البرامج واستخدام جواز المبدع.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "مرجع البنك أو التحويل",
     "manualReferencePlaceholder": "مثال: تحويل Wise رقم 12345",
     "exportingAll": "جارٍ تجهيز ملف CSV…",
-    "exportFailed": "تعذّر تصدير المعاملات. حاول مرة أخرى."
+    "exportFailed": "تعذّر تصدير المعاملات. حاول مرة أخرى.",
+    "scheduleMonthlyAny": "شهريًا",
+    "payDayLabel": "يوم الشهر",
+    "payDayHelp": "من 1 إلى 28 حتى يوجد في كل شهر. الأوقات بتوقيت UTC."
   },
   "automationsUi": {
     "whenApproved": "تتم الموافقة على شريك",

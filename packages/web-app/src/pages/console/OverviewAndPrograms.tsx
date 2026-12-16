@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApplicationReviewSettings } from "./ApplicationReviewSettings";
 import { TierHoldInput } from "./TierHoldInput";
+import { TierPolicyControls } from "./TierPolicyControls";
 import {
   ProgramTemplatePicker,
   TemplateSettingsFields,
@@ -2094,6 +2095,10 @@ export function ProgramsTab({
           auto_upgrade_min_conversions: number | null;
           auto_upgrade_min_revenue_minor: number | null;
           hold_window_days?: number | null;
+          one_time_purchase_policy?: string | null;
+          first_purchase_window_days?: number | null;
+          refund_clawback_policy?: string | null;
+          refund_clawback_days?: number | null;
         }>;
       }>(`/v1/programs/${selectedProgram!.id}/groups`),
   });
@@ -3149,6 +3154,7 @@ export function ProgramsTab({
                         </button>
                       )}
                     </span>
+                    <TierPolicyControls programId={selectedProgram.id} group={g} disabled={!canWritePrograms} notify={notify} />
                   </li>
                 ))}
               </ul>

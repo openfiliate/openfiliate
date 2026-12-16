@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "{{invoice}} approuvé. Le paiement est en cours ; son statut se met à jour dans l'historique des versements.",
     "statusCanceled": "Annulé",
     "confirmWriteOffAmount": "Annuler le solde négatif de {{amount}} de {{name}} (montant dû à la suite de remboursements) ? Cette action est irréversible.",
-    "commissionBonus": "Prime"
+    "commissionBonus": "Prime",
+    "tierRulesSaved": "Règles de {{name}} enregistrées.",
+    "tierRulesFailed": "Impossible d'enregistrer les règles du palier.",
+    "tierWindowInvalid": "Indiquez un nombre entier de jours entre 0 et 3650, ou laissez vide.",
+    "tierRulesCustom": "Règles de commission : propres à ce palier",
+    "tierRulesDefault": "Règles de commission : comme le programme",
+    "tierSameAsProgram": "Comme le programme",
+    "tierWindowHelp": "Vide = comme le programme. 0 = aucune limite pour ce palier."
   },
   "portal": {
     "verifyEmailBanner": "Confirmez votre adresse e-mail pour changer de programme et utiliser votre Creator Passport.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "Référence bancaire ou de virement",
     "manualReferencePlaceholder": "p. ex. virement Wise n° 12345",
     "exportingAll": "Préparation du CSV…",
-    "exportFailed": "Impossible d’exporter les transactions. Réessayez."
+    "exportFailed": "Impossible d’exporter les transactions. Réessayez.",
+    "scheduleMonthlyAny": "Tous les mois",
+    "payDayLabel": "Jour du mois",
+    "payDayHelp": "1 à 28, pour qu'il existe chaque mois. Heures en UTC."
   },
   "automationsUi": {
     "whenApproved": "un partenaire est approuvé",

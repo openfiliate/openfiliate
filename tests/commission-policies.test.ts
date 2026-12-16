@@ -19,8 +19,11 @@ vi.mock("cloudflare:workers", () => {
 
 import {
   calculateCommissions,
+  isScheduledPayoutDue,
+  nextScheduledPayoutAt,
   programPolicyExclusion,
   refundReducesCommission,
+  resolveCommissionPolicy,
   signPayloadToken,
   type CommissionCalcInput,
 } from "../packages/core/src/index.js";
@@ -129,6 +132,43 @@ describe("refund policy", () => {
   it("chargebacks always take the commission back", () => {
     expect(r("until_paid", "paid", 60, true)).toBe(true);
     expect(r("within_days", "paid", 200, true)).toBe(true);
+  });
+});
+
+describe("tier overrides", () => {
+  it("uses the tier's setting where it has one and the program's elsewhere", () => {
+    const program = { one_time_purchase_policy: "exclude", first_purchase_window_days: 30, refund_clawback_policy: null, refund_clawback_days: null };
+    expect(resolveCommissionPolicy(program, null)).toEqual({
+      oneTimePurchases: "exclude",
+      firstPurchaseWindowDays: 30,
+      refundClawbackPolicy: "always",
+      refundClawbackDays: null,
+      fromTier: [],
+    });
+    const vip = resolveCommissionPolicy(program, { one_time_purchase_policy: "as_payment", first_purchase_window_days: 0, refund_clawback_policy: "until_paid" });
+    expect(vip).toMatchObject({ oneTimePurchases: "as_payment", firstPurchaseWindowDays: null, refundClawbackPolicy: "until_paid", fromTier: ["oneTimePurchases", "firstPurchaseWindowDays", "refund"] });
+    // A tier with no overrides follows the program, including later program changes.
+    expect(resolveCommissionPolicy({ ...program, refund_clawback_policy: "within_days", refund_clawback_days: 14 }, { one_time_purchase_policy: null })).toMatchObject({
+      refundClawbackPolicy: "within_days",
+      refundClawbackDays: 14,
+      fromTier: [],
+    });
+    // Unknown stored values fall back to the defaults.
+    expect(resolveCommissionPolicy({ one_time_purchase_policy: "weird" }, null).oneTimePurchases).toBe("as_payment");
+  });
+});
+
+describe("monthly payout day", () => {
+  it("runs on the chosen day (default the 1st) and dates the next run correctly", () => {
+    expect(isScheduledPayoutDue("monthly_1st", Date.UTC(2026, 5, 1, 9))).toBe(true);
+    expect(isScheduledPayoutDue("monthly_1st", Date.UTC(2026, 5, 1, 9), 15)).toBe(false);
+    expect(isScheduledPayoutDue("monthly_1st", Date.UTC(2026, 5, 15, 9), 15)).toBe(true);
+    expect(isScheduledPayoutDue("monthly_1st", Date.UTC(2026, 5, 15, 9), 31)).toBe(false); // invalid day = the 1st
+    expect(isScheduledPayoutDue("weekly", Date.UTC(2026, 5, 8, 9))).toBe(true); // a Monday
+    expect(isScheduledPayoutDue("manual", Date.UTC(2026, 5, 1, 9))).toBe(false);
+    expect(nextScheduledPayoutAt("monthly_1st", Date.UTC(2026, 5, 10, 9), 15)).toBe(Date.UTC(2026, 5, 15));
+    expect(nextScheduledPayoutAt("monthly_1st", Date.UTC(2026, 5, 15, 9), 15)).toBe(Date.UTC(2026, 6, 15));
+    expect(nextScheduledPayoutAt("monthly_1st", Date.UTC(2026, 5, 10, 9))).toBe(Date.UTC(2026, 6, 1));
   });
 });
 
@@ -257,6 +297,36 @@ it("applies the policies end to end through the API", async () => {
   sq.prepare("UPDATE commissions SET status = 'paid' WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_5')").run();
   await call("POST", "/v1/refunds", { programId: pid, orderId: "inv_5", fullRefund: true, isDispute: true, refundId: "dp_5" });
   expect(sq.prepare("SELECT status, amount_minor AS a FROM commissions WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_5')").get()).toEqual({ status: "clawed_back", a: 0 });
+
+  // A tier can override the program: VIP partners keep paid commission and earn on credit packs.
+  const vipRes = await call("POST", `/v1/programs/${pid}/groups`, { name: "VIP" });
+  expect(vipRes.status).toBeLessThan(300);
+  const vip = vipRes.json.data.id as string;
+  expect((await call("PATCH", `/v1/programs/${pid}/groups/${vip}`, { refundClawbackPolicy: "within_days" })).status).toBe(400);
+  expect((await call("PATCH", `/v1/programs/${pid}/groups/${vip}`, { oneTimePurchasePolicy: "maybe" })).status).toBe(400);
+  const vipPatch = await call("PATCH", `/v1/programs/${pid}/groups/${vip}`, { oneTimePurchasePolicy: "as_payment", refundClawbackPolicy: "always", firstPurchaseWindowDays: 0 });
+  expect(vipPatch.status).toBe(200);
+  expect(vipPatch.json.data).toMatchObject({ one_time_purchase_policy: "as_payment", refund_clawback_policy: "always", first_purchase_window_days: 0 });
+  const zoe = (await call("POST", "/v1/affiliates", { programId: pid, email: "zoe@creator.io", displayName: "Zoe", referralHandle: "zoe" })).json.data.id as string;
+  sq.prepare("UPDATE affiliates SET group_id = ? WHERE id = ?").run(vip, zoe);
+  const linkTo = async (externalId: string, affiliateId: string) =>
+    expect((await call("POST", "/v1/customers", { programId: pid, externalId, affiliateId, reason: "intro" })).status).toBeLessThan(300);
+  await linkTo("user_6", zoe);
+  // The program excludes one-time purchases and has a 30-day window; Zoe's tier overrides both.
+  sq.prepare("UPDATE customers SET created_at = ? WHERE external_id = 'user_6'").run(Date.now() - 40 * DAY);
+  expect(await sale("user_6", "pack_6", "one_time")).toBeGreaterThan(0);
+  // The program keeps paid commission on refunds (until_paid); Zoe's tier takes it back always.
+  sq.prepare("UPDATE commissions SET status = 'paid' WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'pack_6')").run();
+  await call("POST", "/v1/refunds", { programId: pid, orderId: "pack_6", fullRefund: true, refundId: "re_6" });
+  expect(sq.prepare("SELECT status FROM commissions WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'pack_6')").get()).toEqual({ status: "clawed_back" });
+  // Back to "same as the program".
+  const cleared = await call("PATCH", `/v1/programs/${pid}/groups/${vip}`, { oneTimePurchasePolicy: null, refundClawbackPolicy: null, firstPurchaseWindowDays: null });
+  expect(cleared.json.data).toMatchObject({ one_time_purchase_policy: null, refund_clawback_policy: null, first_purchase_window_days: null });
+
+  // Monthly payouts on a chosen day.
+  expect((await call("PUT", `/v1/programs/${pid}/payout-config`, { scheduleFrequency: "monthly_1st", scheduleDayOfMonth: 31 })).status).toBe(400);
+  expect((await call("PUT", `/v1/programs/${pid}/payout-config`, { scheduleFrequency: "monthly_1st", scheduleDayOfMonth: 15, executionMode: "manual_export" })).status).toBe(200);
+  expect((await call("GET", `/v1/programs/${pid}/payout-config`)).json.data).toMatchObject({ schedule_frequency: "monthly_1st", schedule_day_of_month: 15 });
 
   // Changes are audited.
   expect((sq.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'program.commission_policy_updated'").get() as { n: number }).n).toBeGreaterThanOrEqual(2);

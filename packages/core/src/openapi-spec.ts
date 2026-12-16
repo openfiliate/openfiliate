@@ -878,9 +878,9 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
         patch: {
           tags: ["Programs"],
           operationId: "updatePartnerGroup",
-          summary: "Rename a partner group or set its own hold window",
+          summary: "Rename a partner group, or set its own hold window and commission policies",
           description:
-            "`holdWindowDays` (0–365, or null for the program's hold window) sets how many days new commissions for partners in this group wait before they can be paid. Applies to commissions created after the change. Unknown fields are rejected.",
+            "`holdWindowDays` (0–365, or null for the program's hold window) sets how many days new commissions for partners in this group wait before they can be paid. Applies to commissions created after the change. The group can also override the program's `oneTimePurchasePolicy`, `firstPurchaseWindowDays` (0 = no limit for this group), `refundClawbackPolicy` and `refundClawbackDays`; null uses the program's setting. Unknown fields are rejected.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:write"] }],
           parameters: [
             { name: "id", in: "path", required: true, schema: { type: "string" } },
@@ -896,6 +896,10 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                   properties: {
                     name: { type: "string", maxLength: 80 },
                     holdWindowDays: { type: ["integer", "null"], minimum: 0, maximum: 365 },
+                    oneTimePurchasePolicy: { type: ["string", "null"], enum: ["as_payment", "first_purchase_only", "exclude", null] },
+                    firstPurchaseWindowDays: { type: ["integer", "null"], minimum: 0, maximum: 3650 },
+                    refundClawbackPolicy: { type: ["string", "null"], enum: ["always", "until_paid", "within_days", null] },
+                    refundClawbackDays: { type: ["integer", "null"], minimum: 1, maximum: 3650 },
                   },
                 },
               },

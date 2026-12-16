@@ -1547,6 +1547,13 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE programs ADD COLUMN first_purchase_window_days INTEGER",
     "ALTER TABLE programs ADD COLUMN refund_clawback_policy TEXT",
     "ALTER TABLE programs ADD COLUMN refund_clawback_days INTEGER",
+    // Per-tier overrides of the same policies (NULL = the program's; first_purchase_window_days 0 = no limit).
+    "ALTER TABLE affiliate_groups ADD COLUMN one_time_purchase_policy TEXT",
+    "ALTER TABLE affiliate_groups ADD COLUMN first_purchase_window_days INTEGER",
+    "ALTER TABLE affiliate_groups ADD COLUMN refund_clawback_policy TEXT",
+    "ALTER TABLE affiliate_groups ADD COLUMN refund_clawback_days INTEGER",
+    // Monthly payouts run on this day of the month (1-28; NULL = 1).
+    "ALTER TABLE payout_rail_configs ADD COLUMN schedule_day_of_month INTEGER",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN paused_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN is_approved_agency INTEGER NOT NULL DEFAULT 0",

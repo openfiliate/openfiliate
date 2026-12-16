@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { resolveCommissionPolicy, type CommissionPolicyColumns } from "@openfiliate/core";
 import { requireSigningSecret } from "./auth.js";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
 import type { authenticatePortalAffiliate as AuthenticatePortalAffiliate } from "./routes.js";
@@ -76,16 +77,28 @@ export function registerPortalLinkStatsRoutes(
       .bind(aff.org_id, aff.id)
       .first<{ n: number }>()
       .catch(() => null);
+    // The partner's tier can override the program's commission policies.
+    const tierId = (aff as { group_id?: string | null }).group_id ?? null;
+    const tierPolicy = tierId
+      ? await db
+          .prepare(
+            "SELECT one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days FROM affiliate_groups WHERE id = ? AND org_id = ?",
+          )
+          .bind(tierId, aff.org_id)
+          .first<CommissionPolicyColumns>()
+          .catch(() => null)
+      : null;
+    const policy = resolveCommissionPolicy(prog, tierPolicy);
     return c.json({
       data: {
         cookieWindowDays: prog?.cookie_window_days ?? null,
         attributionModel: prog?.attribution_model ?? "last_touch",
         couponVsClickPriority: prog?.coupon_vs_click_priority ?? "coupon_wins",
         holdWindowDays: prog?.hold_window_days ?? null,
-        oneTimePurchasePolicy: prog?.one_time_purchase_policy ?? "as_payment",
-        firstPurchaseWindowDays: prog?.first_purchase_window_days ?? null,
-        refundClawbackPolicy: prog?.refund_clawback_policy ?? "always",
-        refundClawbackDays: prog?.refund_clawback_days ?? null,
+        oneTimePurchasePolicy: policy.oneTimePurchases,
+        firstPurchaseWindowDays: policy.firstPurchaseWindowDays,
+        refundClawbackPolicy: policy.refundClawbackPolicy,
+        refundClawbackDays: policy.refundClawbackDays,
         /** Purchases by the partner themselves are always blocked. */
         selfReferralBlocked: true,
         couponsNewCustomersOnly: Number(newCustomersOnly?.n ?? 0) > 0,

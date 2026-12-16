@@ -1557,6 +1557,8 @@ export interface EffectivePayoutSettings {
   saved: boolean;
   executionMode: PayoutExecutionMode;
   scheduleFrequency: PayoutScheduleFrequency;
+  /** Day of the month monthly payouts run (1-28). */
+  scheduleDayOfMonth: number;
   requireVerifiedTaxForm: boolean;
   minPayoutMinor: number;
 }
@@ -1569,12 +1571,13 @@ export async function resolveEffectivePayoutSettings(
 ): Promise<EffectivePayoutSettings> {
   const cfg = await db
     .prepare(
-      "SELECT execution_mode, schedule_frequency, require_verified_tax_form, auto_settle_threshold_minor FROM payout_rail_configs WHERE program_id = ? AND org_id = ?",
+      "SELECT execution_mode, schedule_frequency, schedule_day_of_month, require_verified_tax_form, auto_settle_threshold_minor FROM payout_rail_configs WHERE program_id = ? AND org_id = ?",
     )
     .bind(programId, orgId)
     .first<{
       execution_mode: string | null;
       schedule_frequency: string | null;
+      schedule_day_of_month?: number | null;
       require_verified_tax_form: number | null;
       auto_settle_threshold_minor: number | null;
     }>()
@@ -1596,6 +1599,10 @@ export async function resolveEffectivePayoutSettings(
     saved: Boolean(cfg),
     executionMode: savedMode ?? opts.defaultExecutionMode ?? "manual_export",
     scheduleFrequency: savedSchedule ?? DEFAULT_PAYOUT_SETTINGS.scheduleFrequency,
+    scheduleDayOfMonth:
+      typeof cfg?.schedule_day_of_month === "number" && cfg.schedule_day_of_month >= 1 && cfg.schedule_day_of_month <= 28
+        ? cfg.schedule_day_of_month
+        : 1,
     requireVerifiedTaxForm:
       cfg && cfg.require_verified_tax_form != null ? cfg.require_verified_tax_form === 1 : DEFAULT_PAYOUT_SETTINGS.requireVerifiedTaxForm,
     minPayoutMinor: Math.max(0, cfg?.auto_settle_threshold_minor ?? programMin ?? DEFAULT_PAYOUT_SETTINGS.minPayoutMinor),

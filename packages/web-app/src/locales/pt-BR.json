@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "{{invoice}} aprovado. O pagamento está em processamento; o status é atualizado no histórico de repasses.",
     "statusCanceled": "Cancelado",
     "confirmWriteOffAmount": "Perdoar o saldo negativo de {{amount}} de {{name}} (valor devido por reembolsos)? Isso não pode ser desfeito.",
-    "commissionBonus": "Bônus"
+    "commissionBonus": "Bônus",
+    "tierRulesSaved": "Regras de {{name}} salvas.",
+    "tierRulesFailed": "Não foi possível salvar as regras do nível.",
+    "tierWindowInvalid": "Use um número inteiro de dias de 0 a 3650, ou deixe em branco.",
+    "tierRulesCustom": "Regras de comissão: próprias deste nível",
+    "tierRulesDefault": "Regras de comissão: as do programa",
+    "tierSameAsProgram": "Igual ao programa",
+    "tierWindowHelp": "Em branco = igual ao programa. 0 = sem limite para este nível."
   },
   "portal": {
     "verifyEmailBanner": "Confirme seu e-mail para trocar de programa e usar seu Creator Passport.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "Referência bancária ou da transferência",
     "manualReferencePlaceholder": "ex.: transferência Wise nº 12345",
     "exportingAll": "Preparando o CSV…",
-    "exportFailed": "Não foi possível exportar as transações. Tente novamente."
+    "exportFailed": "Não foi possível exportar as transações. Tente novamente.",
+    "scheduleMonthlyAny": "Mensalmente",
+    "payDayLabel": "Dia do mês",
+    "payDayHelp": "De 1 a 28, para existir em todos os meses. Horários em UTC."
   },
   "automationsUi": {
     "whenApproved": "um parceiro for aprovado",

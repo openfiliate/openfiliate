@@ -11005,7 +11005,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         ? await service.refreshStripeConnectReadiness(db, aff.org_id, aff.program_id, aff.id, { nowMs: nowMe }).catch(() => null)
         : null;
     // Honest "next payout": only a date when this partner will actually be included in that run.
-    const scheduledRunAt = nextScheduledPayoutAt(payoutFrequency, nowMe);
+    const scheduledRunAt = nextScheduledPayoutAt(payoutFrequency, nowMe, portalPayoutSettings.scheduleDayOfMonth);
     const payableNow = Number((balance as { payable_minor?: number } | null)?.payable_minor ?? 0);
     const nextPayoutBlockedBy: string[] = [];
     if (payoutFrequency === "manual") nextPayoutBlockedBy.push("manual_schedule");
@@ -11089,6 +11089,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         cookieWindowDays: program?.cookie_window_days ?? null,
         payoutSchedule: {
           frequency: payoutFrequency,
+          dayOfMonth: payoutFrequency === "monthly_1st" ? portalPayoutSettings.scheduleDayOfMonth : null,
           // null whenever something below would leave this partner out of the next run.
           nextPayoutAt: nextPayoutBlockedBy.length === 0 ? scheduledRunAt : null,
           nextScheduledRunAt: scheduledRunAt,

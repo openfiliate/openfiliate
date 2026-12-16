@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "已核准 {{invoice}}。撥款處理中，狀態會在撥款紀錄中更新。",
     "statusCanceled": "已取消",
     "confirmWriteOffAmount": "免除 {{name}} 的負餘額 {{amount}}（因退款而欠下的金額）？此操作無法復原。",
-    "commissionBonus": "獎勵"
+    "commissionBonus": "獎勵",
+    "tierRulesSaved": "已儲存 {{name}} 的規則。",
+    "tierRulesFailed": "無法儲存此等級的規則。",
+    "tierWindowInvalid": "請輸入 0 到 3650 之間的整數天數，或留空。",
+    "tierRulesCustom": "佣金規則：此等級單獨設定",
+    "tierRulesDefault": "佣金規則：與計畫相同",
+    "tierSameAsProgram": "與計畫相同",
+    "tierWindowHelp": "留空 = 與計畫相同。0 = 此等級不限。"
   },
   "portal": {
     "verifyEmailBanner": "請先驗證電子郵件，才能切換計畫並使用創作者通行證。",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "銀行或轉帳參考編號",
     "manualReferencePlaceholder": "例如：Wise 轉帳 #12345",
     "exportingAll": "正在準備 CSV…",
-    "exportFailed": "無法匯出交易紀錄，請再試一次。"
+    "exportFailed": "無法匯出交易紀錄，請再試一次。",
+    "scheduleMonthlyAny": "每月",
+    "payDayLabel": "每月幾號",
+    "payDayHelp": "1–28 號，確保每個月都有這一天。時間為 UTC。"
   },
   "automationsUi": {
     "whenApproved": "合作夥伴獲得核准",

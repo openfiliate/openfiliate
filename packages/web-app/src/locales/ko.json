@@ -1278,7 +1278,14 @@
     "requestApprovedProcessing": "{{invoice}}을(를) 승인했어요. 지급이 처리 중이며 상태는 지급 내역에 반영돼요.",
     "statusCanceled": "취소됨",
     "confirmWriteOffAmount": "{{name}}의 마이너스 잔액 {{amount}}(환불로 인한 미수금)을 면제할까요? 되돌릴 수 없어요.",
-    "commissionBonus": "보너스"
+    "commissionBonus": "보너스",
+    "tierRulesSaved": "{{name}} 규칙을 저장했습니다.",
+    "tierRulesFailed": "등급 규칙을 저장하지 못했습니다.",
+    "tierWindowInvalid": "0~3650 사이의 정수 일수를 입력하거나 비워 두세요.",
+    "tierRulesCustom": "커미션 규칙: 이 등급 전용",
+    "tierRulesDefault": "커미션 규칙: 프로그램과 동일",
+    "tierSameAsProgram": "프로그램과 동일",
+    "tierWindowHelp": "비워 두면 프로그램과 동일. 0 = 이 등급은 제한 없음."
   },
   "portal": {
     "verifyEmailBanner": "프로그램 전환과 크리에이터 패스포트를 사용하려면 이메일 주소를 인증하세요.",
@@ -2843,7 +2850,10 @@
     "manualReferenceLabel": "은행 또는 송금 참조 번호",
     "manualReferencePlaceholder": "예: Wise 송금 #12345",
     "exportingAll": "CSV 준비 중…",
-    "exportFailed": "거래 내역을 내보내지 못했습니다. 다시 시도해 주세요."
+    "exportFailed": "거래 내역을 내보내지 못했습니다. 다시 시도해 주세요.",
+    "scheduleMonthlyAny": "매월",
+    "payDayLabel": "지급일",
+    "payDayHelp": "모든 달에 있는 날짜가 되도록 1~28일 중에서 고릅니다. 시간은 UTC 기준입니다."
   },
   "automationsUi": {
     "whenApproved": "파트너가 승인되면",

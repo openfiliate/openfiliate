@@ -61,6 +61,7 @@ export const PAYOUTS_GUIDE: DocGuideEntry = {
       paragraphs: [
         "A new commission is **pending** for the program's hold period (30 days by default; set it to at least your refund window). A refund during the hold simply reduces it. When the hold ends the commission becomes **payable**; holds are released every hour. App store sales (iOS and Android) wait at least 30 days whatever the hold. A [tier](guide:groups-tiers) can have its own hold. To release holds early, choose **Release holds…** on **Payouts**, or call `POST /v1/programs/{id}/mature` (`payouts:execute`).",
         "A payout run takes payable balances and pays them; while it runs the money is set aside so it can't be paid twice. A refund after a commission was paid is taken from the partner's next earnings (their balance can go negative). Every step is a balanced entry in the [ledger](guide:ledger-payouts).",
+        "A program's refund rule can let partners keep commission that was already paid, or only take it back for refunds within a set number of days of the sale; chargebacks always take it back. Set it under **Programs** → program settings → **Rules**, or per tier (see [Stripe billing](guide:billing) for the API fields).",
       ],
     },
     {
@@ -74,7 +75,7 @@ export const PAYOUTS_GUIDE: DocGuideEntry = {
         rows: [
           ["**Only when I click Pay** (default)", "Never on its own: you choose **Pay selected…** on **Payouts** → **Ready to pay**."],
           ["**Every week**", "Mondays (UTC)."],
-          ["**Monthly, on the 1st**", "The 1st of each month (UTC)."],
+          ["**Monthly**", "On the day of the month you choose (1–28, the 1st by default; UTC). Over the API: `scheduleDayOfMonth` on `PUT /v1/programs/{id}/payout-config`."],
           ["**When a partner asks to cash out**", "When the partner requests it in the portal and you approve it under **Requests**."],
         ],
       },

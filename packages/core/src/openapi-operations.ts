@@ -1637,7 +1637,8 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "payouts:execute",
     body: obj({
       executionMode: str(undefined, { enum: ["cloud_auto_payout", "self_managed_api", "manual_export"] }),
-      scheduleFrequency: str(undefined, { enum: ["manual", "weekly", "monthly_1st", "instant_on_request"] }),
+      scheduleFrequency: str("`monthly_1st` runs monthly on `scheduleDayOfMonth`", { enum: ["manual", "weekly", "monthly_1st", "instant_on_request"] }),
+      scheduleDayOfMonth: { type: ["integer", "null"], minimum: 1, maximum: 28, description: "Monthly payouts: day of the month (1-28); null = the 1st" },
       requireVerifiedTaxForm: bool(),
       autoSettleThresholdMinor: int(),
     }, [], { additionalProperties: true }),

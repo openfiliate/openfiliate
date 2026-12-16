@@ -48,11 +48,26 @@ export function describeCommissionTerms(
 
 export type PayoutScheduleFrequency = "manual" | "weekly" | "monthly_1st" | "instant_on_request";
 
+/** Day of the month a monthly payout runs on: 1-28 (so it exists in every month), default the 1st. */
+export function normalizePayoutDayOfMonth(day: number | null | undefined): number {
+  return typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 28 ? day : 1;
+}
+
+/** True when a scheduled payout is due on the UTC day of `nowMs`. */
+export function isScheduledPayoutDue(frequency: string | null | undefined, nowMs: number, dayOfMonth?: number | null): boolean {
+  const d = new Date(nowMs);
+  if (frequency === "weekly") return d.getUTCDay() === 1;
+  if (frequency === "monthly_1st") return d.getUTCDate() === normalizePayoutDayOfMonth(dayOfMonth);
+  return false;
+}
+
 /** Next scheduled payout run (UTC), or null when payouts are manual / on request. */
-export function nextScheduledPayoutAt(frequency: string | null | undefined, nowMs = Date.now()): number | null {
+export function nextScheduledPayoutAt(frequency: string | null | undefined, nowMs = Date.now(), dayOfMonth?: number | null): number | null {
   const d = new Date(nowMs);
   if (frequency === "monthly_1st") {
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+    const day = normalizePayoutDayOfMonth(dayOfMonth);
+    const thisMonth = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), day);
+    return thisMonth > nowMs ? thisMonth : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, day);
   }
   if (frequency === "weekly") {
     // Runs on Mondays (UTC).

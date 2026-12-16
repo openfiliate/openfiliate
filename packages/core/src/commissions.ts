@@ -458,3 +458,60 @@ export function refundReducesCommission(input: {
   }
   return true;
 }
+
+/** A program's or tier's stored policy columns (snake_case, as in the database). */
+export interface CommissionPolicyColumns {
+  one_time_purchase_policy?: string | null;
+  first_purchase_window_days?: number | null;
+  refund_clawback_policy?: string | null;
+  refund_clawback_days?: number | null;
+}
+
+export interface EffectiveCommissionPolicy {
+  oneTimePurchases: OneTimePurchasePolicy;
+  /** null = no limit */
+  firstPurchaseWindowDays: number | null;
+  refundClawbackPolicy: RefundClawbackPolicy;
+  refundClawbackDays: number | null;
+  /** Which settings came from the partner's tier rather than the program. */
+  fromTier: Array<"oneTimePurchases" | "firstPurchaseWindowDays" | "refund">;
+}
+
+/**
+ * The policy that applies to one partner: their tier's override where it has one, otherwise the
+ * program's. A tier's `first_purchase_window_days` of 0 means "no limit" for that tier.
+ */
+export function resolveCommissionPolicy(
+  program: CommissionPolicyColumns | null | undefined,
+  tier?: CommissionPolicyColumns | null,
+): EffectiveCommissionPolicy {
+  const fromTier: EffectiveCommissionPolicy["fromTier"] = [];
+  const asOneTime = (v: unknown): OneTimePurchasePolicy | null =>
+    ONE_TIME_PURCHASE_POLICIES.includes(v as OneTimePurchasePolicy) ? (v as OneTimePurchasePolicy) : null;
+  const asRefund = (v: unknown): RefundClawbackPolicy | null =>
+    REFUND_CLAWBACK_POLICIES.includes(v as RefundClawbackPolicy) ? (v as RefundClawbackPolicy) : null;
+
+  let oneTimePurchases = asOneTime(program?.one_time_purchase_policy) ?? "as_payment";
+  const tierOneTime = asOneTime(tier?.one_time_purchase_policy);
+  if (tierOneTime) {
+    oneTimePurchases = tierOneTime;
+    fromTier.push("oneTimePurchases");
+  }
+
+  const programWindow = program?.first_purchase_window_days;
+  let firstPurchaseWindowDays = typeof programWindow === "number" && programWindow > 0 ? programWindow : null;
+  if (tier?.first_purchase_window_days != null) {
+    firstPurchaseWindowDays = tier.first_purchase_window_days > 0 ? tier.first_purchase_window_days : null;
+    fromTier.push("firstPurchaseWindowDays");
+  }
+
+  let refundClawbackPolicy = asRefund(program?.refund_clawback_policy) ?? "always";
+  let refundClawbackDays = program?.refund_clawback_days ?? null;
+  const tierRefund = asRefund(tier?.refund_clawback_policy);
+  if (tierRefund) {
+    refundClawbackPolicy = tierRefund;
+    refundClawbackDays = tier?.refund_clawback_days ?? (tierRefund === "within_days" ? refundClawbackDays : null);
+    fromTier.push("refund");
+  }
+  return { oneTimePurchases, firstPurchaseWindowDays, refundClawbackPolicy, refundClawbackDays, fromTier };
+}
