@@ -10,6 +10,9 @@ export const DE_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "API-Keys anpassen",
     copyMarkdown: "Markdown kopieren",
     copiedForLlm: "Für LLM kopiert ✓",
+    openInClaude: "In Claude öffnen",
+    openInChatGpt: "In ChatGPT öffnen",
+    askAiPrompt: "Lies {{url}} und hilf mir damit. Die übrigen OpenFiliate-Dokuseiten sind unter {{index}} aufgelistet.",
     aiSetupButton: "KI-Setup-Prompt",
     aiSetupTitle: "1-Klick-Schnelleinrichtung für KI-Coding-Agenten",
     aiSetupSubtitle:

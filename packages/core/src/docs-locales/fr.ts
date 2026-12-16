@@ -10,6 +10,9 @@ export const FR_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "Personnaliser les clés",
     copyMarkdown: "Copier le Markdown",
     copiedForLlm: "Copié pour LLM ✓",
+    openInClaude: "Ouvrir dans Claude",
+    openInChatGpt: "Ouvrir dans ChatGPT",
+    askAiPrompt: "Lis {{url}} et aide-moi avec. Les autres pages de la documentation OpenFiliate sont listées sur {{index}}.",
     aiSetupButton: "Prompt d’installation IA",
     aiSetupTitle: "Configuration rapide en 1 clic pour agents de code IA",
     aiSetupSubtitle:

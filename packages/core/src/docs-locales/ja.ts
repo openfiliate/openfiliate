@@ -10,6 +10,9 @@ export const JA_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "APIキーを設定",
     copyMarkdown: "Markdownをコピー",
     copiedForLlm: "LLM用にコピー済み ✓",
+    openInClaude: "Claude で開く",
+    openInChatGpt: "ChatGPT で開く",
+    askAiPrompt: "{{url}} を読んで、これについて手伝ってください。OpenFiliate のほかのドキュメントページは {{index}} に一覧があります。",
     aiSetupButton: "AI導入プロンプト",
     aiSetupTitle: "AIコーディングエージェント ワンクリック導入",
     aiSetupSubtitle:

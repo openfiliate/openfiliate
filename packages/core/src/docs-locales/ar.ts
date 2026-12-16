@@ -10,6 +10,9 @@ export const AR_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "تخصيص المفاتيح",
     copyMarkdown: "نسخ بصيغة Markdown",
     copiedForLlm: "تم النسخ لنماذج LLM ✓",
+    openInClaude: "فتح في Claude",
+    openInChatGpt: "فتح في ChatGPT",
+    askAiPrompt: "اقرأ {{url}} وساعدني فيه. صفحات توثيق OpenFiliate الأخرى مدرجة في {{index}}.",
     aiSetupButton: "موجّه الإعداد بالذكاء الاصطناعي",
     aiSetupTitle: "إعداد سريع بنقرة واحدة لوكلاء البرمجة بالذكاء الاصطناعي",
     aiSetupSubtitle:

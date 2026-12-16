@@ -1115,6 +1115,15 @@ export function DocsHubView({
   const openapiHref = mode === "oss_self_host" ? "/openapi.json" : `${cleanPrefix}/openapi.json`;
   const curMdSlug = "slug" in cur && typeof cur.slug === "string" ? cur.slug : cur.id;
   const currentMdHref = `${locMdPrefix}${ossPathSegment}/${curMdSlug}.md`;
+  const pageOrigin = (getDocsBrowserGlobals() as { location?: { origin?: string } }).location?.origin || defaultDocsOrigin;
+  const absoluteUrl = (href: string) => {
+    try {
+      return new URL(href, pageOrigin).toString();
+    } catch {
+      return href;
+    }
+  };
+  const askAiPrompt = ui.askAiPrompt.replace("{{url}}", absoluteUrl(currentMdHref)).replace("{{index}}", absoluteUrl(llmsTxtHref));
   const effectiveHeroBadge = isOssEdition ? ossUi.ossHeroBadge : titleLabel;
   const effectiveHeroHeading = isOssEdition ? ossUi.ossHeroHeading : heroHeading;
   const effectiveHeroBody = isOssEdition ? ossUi.ossHeroBody : heroBody;
@@ -1453,6 +1462,13 @@ export function DocsHubView({
                 </button>
                 <a href={currentMdHref} target="_blank" rel="noreferrer" className="of-btn of-btn-sm">
                   .md <ExternalLink size={11} />
+                </a>
+                {/* Ask an assistant about this page: it opens with a prompt pointing at the Markdown. */}
+                <a href={`https://claude.ai/new?q=${encodeURIComponent(askAiPrompt)}`} target="_blank" rel="noreferrer noopener" className="of-btn of-btn-sm" data-testid="docs-open-claude">
+                  {ui.openInClaude} <ExternalLink size={11} />
+                </a>
+                <a href={`https://chatgpt.com/?hints=search&q=${encodeURIComponent(askAiPrompt)}`} target="_blank" rel="noreferrer noopener" className="of-btn of-btn-sm" data-testid="docs-open-chatgpt">
+                  {ui.openInChatGpt} <ExternalLink size={11} />
                 </a>
               </div>
             </div>

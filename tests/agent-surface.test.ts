@@ -25,7 +25,7 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { buildMcpServerCardJson, OPENFILIATE_AGENT_SKILLS, PLAYGROUND_ENDPOINT_PRESETS, signPayloadToken } from "../packages/core/src/index.js";
+import { buildMcpServerCardJson, buildPartnerMcpServerCardJson, OPENFILIATE_AGENT_SKILLS, PLAYGROUND_ENDPOINT_PRESETS, signPayloadToken } from "../packages/core/src/index.js";
 import { buildOpenFiliateOpenApiSpec } from "../packages/core/src/openapi-spec.js";
 import { UNDOCUMENTED_ROUTES } from "../packages/core/src/openapi-operations.js";
 import { resolveRequiredPermission } from "../packages/api-engine/src/extended-routes.js";
@@ -231,12 +231,17 @@ describe("MCP tools map to real permissions", () => {
     const card = buildMcpServerCardJson() as Record<string, any>;
     expect(card).toMatchObject({ name: "com.openfiliate/openfiliate", version: MCP_SERVER_INFO.version });
     expect(JSON.stringify(card)).not.toContain('"tools"');
-    // The MCP Registry entry (server.json, published with mcp-publisher) says the same as the card.
-    const registry = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")) as Record<string, any>;
-    expect(registry.$schema).toBe("https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json");
-    for (const k of ["name", "version", "title", "description", "websiteUrl", "repository", "icons"]) expect(registry[k], k).toEqual(card[k]);
-    expect(registry.remotes).toEqual([{ type: "streamable-http", url: card.remotes[0].url }]);
-    expect(registry.description.length).toBeLessThanOrEqual(100);
+    // The MCP Registry entries (mcp-registry/*.json, published with mcp-publisher) say the same as the cards.
+    for (const [file, c] of [
+      ["server.json", card],
+      ["partners.server.json", buildPartnerMcpServerCardJson() as Record<string, any>],
+    ] as const) {
+      const registry = JSON.parse(readFileSync(new URL(`../mcp-registry/${file}`, import.meta.url), "utf8")) as Record<string, any>;
+      expect(registry.$schema).toBe("https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json");
+      for (const k of ["name", "version", "title", "description", "websiteUrl", "repository", "icons"]) expect(registry[k], `${file} ${k}`).toEqual(c[k]);
+      expect(registry.remotes).toEqual([{ type: "streamable-http", url: c.remotes[0].url }]);
+      expect(registry.description.length).toBeLessThanOrEqual(100);
+    }
     expect((PLAYGROUND_ENDPOINT_PRESETS.find((p) => p.id === "mcp-tools-list")!.simulatedResponse.body.result as { toolsCount: number }).toolsCount).toBe(tools.length);
     const spec = buildOpenFiliateOpenApiSpec() as unknown as Spec;
     expect(spec.paths["/v1/mcp"]!.post!.summary).toContain(`(${tools.length} tools)`);

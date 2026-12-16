@@ -9,6 +9,10 @@ export interface DocsUiLabels {
   customizeKeys: string;
   copyMarkdown: string;
   copiedForLlm: string;
+  openInClaude: string;
+  openInChatGpt: string;
+  /** Prefilled chat prompt; `{{url}}` = this page's Markdown, `{{index}}` = llms.txt. */
+  askAiPrompt: string;
   aiSetupButton: string;
   aiSetupTitle: string;
   aiSetupSubtitle: string;
@@ -68,6 +72,9 @@ export const EN_DOCS_UI_LABELS: DocsUiLabels = {
   customizeKeys: "Customize Keys",
   copyMarkdown: "Copy Markdown",
   copiedForLlm: "Copied for LLM ✓",
+  openInClaude: "Open in Claude",
+  openInChatGpt: "Open in ChatGPT",
+  askAiPrompt: "Read {{url}} and help me with it. Other OpenFiliate docs pages are listed at {{index}}.",
   aiSetupButton: "AI Setup Prompt",
   aiSetupTitle: "1-Click AI Coding Agent Fast Setup",
   aiSetupSubtitle:

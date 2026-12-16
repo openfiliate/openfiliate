@@ -22,6 +22,7 @@ export * from "./oss-docs-locales/index.js";
 export * from "./ai-setup-prompts.js";
 export * from "./agent-skills.js";
 export * from "./openapi-spec.js";
+export * from "./openapi-resources.js";
 export * from "./brand.js";
 export * from "./freemail.js";
 export * from "./totp.js";

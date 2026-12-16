@@ -1,4 +1,5 @@
 import { buildOperation, OPENAPI_OPERATIONS, OPERATION_COMPONENT_SCHEMAS } from "./openapi-operations.js";
+import { withResourceResponseSchemas } from "./openapi-resources.js";
 import { PORTAL_COMPONENT_SCHEMAS, PORTAL_OPERATIONS } from "./openapi-portal-operations.js";
 
 /**
@@ -1716,6 +1717,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
   };
   mergeOperations(spec);
   withRateLimitResponses(spec);
+  withResourceResponseSchemas(spec);
   return opts?.oauth ? spec : withoutOAuth(spec);
 }
 

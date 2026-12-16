@@ -5875,6 +5875,21 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       buyerCardFingerprint?: string;
       referrerDomain?: string;
     };
+    // Required identifiers: a missing one used to crash the handler (500 internal_error) instead of
+    // saying which field to send.
+    {
+      const missing: Array<{ field: string; message: string }> = [];
+      const need: Array<[keyof typeof body, string]> = [
+        ["programId", "The program this sale belongs to (`prg_…`, from GET /v1/programs)."],
+        ["externalOrderId", "Your order or invoice id (also the default idempotency key)."],
+        ["customerExternalId", "Your id for the buyer, so renewals and refunds find the same customer."],
+      ];
+      for (const [field, why] of need) {
+        const v = body?.[field];
+        if (typeof v !== "string" || !v.trim()) missing.push({ field: String(field), message: `${String(field)} is required: ${why}` });
+      }
+      if (missing.length) return c.json(validationErrorBody(missing), 400);
+    }
     // Amounts are whole minor units in 0…MAX_MONEY_AMOUNT_MINOR (1e12). A negative "sale" is refused:
     // refunds go through POST /v1/conversions/:id/refund or POST /v1/refunds.
     {

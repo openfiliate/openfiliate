@@ -10,6 +10,9 @@ export const ZH_CN_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "自定义密钥",
     copyMarkdown: "复制 Markdown",
     copiedForLlm: "已复制（适配 LLM）✓",
+    openInClaude: "在 Claude 中打开",
+    openInChatGpt: "在 ChatGPT 中打开",
+    askAiPrompt: "阅读 {{url}} 并帮我处理相关问题。OpenFiliate 的其他文档页面列在 {{index}}。",
     aiSetupButton: "AI 一键接入提示词",
     aiSetupTitle: "AI 编程助手一键极速接入",
     aiSetupSubtitle:

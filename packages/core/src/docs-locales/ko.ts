@@ -10,6 +10,9 @@ export const KO_DOCS_PACK: LocalizedDocsPack = {
     customizeKeys: "API 키 설정",
     copyMarkdown: "Markdown 복사",
     copiedForLlm: "LLM용 복사 완료 ✓",
+    openInClaude: "Claude에서 열기",
+    openInChatGpt: "ChatGPT에서 열기",
+    askAiPrompt: "{{url}}을(를) 읽고 이 내용으로 도와주세요. 다른 OpenFiliate 문서 페이지는 {{index}}에 정리되어 있습니다.",
     aiSetupButton: "AI 설정 프롬프트",
     aiSetupTitle: "원클릭 AI 코딩 에이전트 빠른 설정",
     aiSetupSubtitle:

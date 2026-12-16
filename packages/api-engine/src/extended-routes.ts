@@ -8678,6 +8678,20 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       dimensions?: string;
       contentTemplate?: string;
     };
+    // Required fields, named, instead of a crash on the missing file data.
+    {
+      const missing: Array<{ field: string; message: string }> = [];
+      for (const [field, why] of [
+        ["programId", "the program the creative belongs to"],
+        ["title", "a short name partners see"],
+        ["fileName", "the file name, e.g. banner.png"],
+        ["base64Data", "the file content, Base64-encoded (a data: URL is fine)"],
+      ] as const) {
+        const v = (body as Record<string, unknown> | null)?.[field];
+        if (typeof v !== "string" || !v.trim()) missing.push({ field, message: `${field} is required: ${why}` });
+      }
+      if (missing.length) return c.json(validationErrorBody(missing), 400);
+    }
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
