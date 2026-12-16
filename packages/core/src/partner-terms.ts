@@ -12,6 +12,23 @@ export interface PartnerCommissionTerms {
   maxRecurringDays: number | null;
 }
 
+const AVG_MONTH_DAYS = 30.4375;
+
+/**
+ * A commission period of N months, as the day limit the engine checks (days since the first paid
+ * payment). The cut-off sits half a month after the Nth monthly payment, so payment N always counts
+ * and payment N+1 never does, even when billing dates drift by a few days; an annual renewal counts
+ * only when the period is longer than 12 months.
+ */
+export function commissionMonthsToDays(months: number): number {
+  return Math.max(1, Math.round((Math.max(1, months) - 0.5) * AVG_MONTH_DAYS));
+}
+
+/** The number of months a day limit stands for (inverse of `commissionMonthsToDays`). */
+export function commissionDaysToMonths(days: number): number {
+  return Math.max(1, Math.round(days / AVG_MONTH_DAYS + 0.5));
+}
+
 const pct = (bps: number) => {
   const v = bps / 100;
   return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
@@ -39,7 +56,7 @@ export function describeCommissionTerms(
   if (terms.recurrenceMode === "recurring_capped") {
     if (terms.maxRecurringPayments) return `${base} for up to ${terms.maxRecurringPayments} payments${renewalNote}`;
     if (terms.maxRecurringDays) {
-      const months = Math.round(terms.maxRecurringDays / 30);
+      const months = terms.maxRecurringDays >= 15 ? commissionDaysToMonths(terms.maxRecurringDays) : 0;
       return `${base} for ${months >= 1 ? `${months} month${months === 1 ? "" : "s"}` : `${terms.maxRecurringDays} days`}${renewalNote}`;
     }
   }

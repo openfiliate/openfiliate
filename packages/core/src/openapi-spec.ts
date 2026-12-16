@@ -768,6 +768,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                     firstPurchaseWindowDays: { type: "integer", minimum: 1, maximum: 3650, description: "Days from referral to the first payment for it to earn commission (omit = no limit)" },
                     refundClawbackPolicy: { type: "string", enum: ["always", "until_paid", "within_days"], description: "Refunds take back commission always (default), only before it is paid, or only within refundClawbackDays. Chargebacks always do." },
                     refundClawbackDays: { type: "integer", minimum: 1, maximum: 3650 },
+                    commissionReview: { type: "string", enum: ["auto", "first_sale", "all"], description: "Which sales wait for your approval: none (default), each new customer's first sale, or every sale" },
                     defaultRateBps: { type: "integer", description: "Default commission in basis points (2000 = 20%)." },
                     recurrenceMode: { type: "string", enum: ["one_time", "recurring_capped", "recurring_lifetime"] },
                     attributionModel: { type: "string", enum: ["last_touch", "first_touch"] },

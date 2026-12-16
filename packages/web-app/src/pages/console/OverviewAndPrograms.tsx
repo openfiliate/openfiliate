@@ -84,6 +84,7 @@ export interface ProgramItem {
   first_purchase_window_days?: number | null;
   refund_clawback_policy?: string | null;
   refund_clawback_days?: number | null;
+  commission_review?: string | null;
   allow_house_promo_stacking?: number;
   commission_basis: string;
   coupon_vs_click_priority: string;
@@ -1726,6 +1727,7 @@ type ProgramForm = {
   firstPurchaseDays: string;
   refundPolicy: "always" | "until_paid" | "within_days";
   refundDays: string;
+  review: "auto" | "first_sale" | "all";
   mlmEnabled: boolean;
   mlmMode: "revenue_bps" | "commission_share_bps";
   mlmBps: number;
@@ -1766,6 +1768,7 @@ function programToForm(p: ProgramItem): ProgramForm {
           ? "within_days"
           : "always",
     refundDays: p.refund_clawback_days != null ? String(p.refund_clawback_days) : "",
+    review: p.commission_review === "all" ? "all" : p.commission_review === "first_sale" ? "first_sale" : "auto",
     mlmEnabled: p.mlm_enabled === 1,
     mlmMode: p.mlm_tier2_mode === "commission_share_bps" ? "commission_share_bps" : "revenue_bps",
     mlmBps: p.mlm_tier2_rate_bps ?? 500,
@@ -1787,6 +1790,7 @@ const SECTION_FIELDS: Record<SectionKey, Array<keyof ProgramForm>> = {
     "firstPurchaseDays",
     "refundPolicy",
     "refundDays",
+    "review",
   ],
   terms: ["terms"],
   advanced: ["status", "iosUrl", "androidUrl", "attribution", "basis", "priority", "mlmEnabled", "mlmMode", "mlmBps", "churnDays"],
@@ -1807,6 +1811,7 @@ function programPatchFor(form: ProgramForm, sections: SectionKey[]): Record<stri
     body.oneTimePurchasePolicy = form.oneTimePurchases;
     body.firstPurchaseWindowDays = form.firstPurchaseDays.trim() !== "" ? Number(form.firstPurchaseDays) : null;
     body.refundClawbackPolicy = form.refundPolicy;
+    body.commissionReview = form.review;
     body.refundClawbackDays =
       form.refundPolicy === "within_days" && form.refundDays.trim() !== "" ? Number(form.refundDays) : null;
   }
@@ -1846,7 +1851,15 @@ type RewardForm = {
   flatMinor: number;
   recurrence: "recurring_lifetime" | "recurring_capped" | "one_time";
   capMonths: string;
+  /** What the limit counts: calendar time since the first payment, or a number of payments. */
+  capUnit: "months" | "payments";
 };
+
+// Same conversion as core `commissionMonthsToDays` / `commissionDaysToMonths`: the engine limits a
+// period by days since the first payment; the cut-off sits half a month after the Nth monthly payment.
+const AVG_MONTH_DAYS = 30.4375;
+const monthsToCapDays = (months: number) => Math.max(1, Math.round((Math.max(1, months) - 0.5) * AVG_MONTH_DAYS));
+const capDaysToMonths = (days: number) => Math.max(1, Math.round(days / AVG_MONTH_DAYS + 0.5));
 
 function ruleToReward(r: CommissionRule | undefined): RewardForm {
   return {
@@ -1855,7 +1868,11 @@ function ruleToReward(r: CommissionRule | undefined): RewardForm {
     flatMinor: r?.flat_amount_minor ?? 0,
     recurrence:
       r?.recurrence_mode === "one_time" ? "one_time" : r?.recurrence_mode === "recurring_capped" ? "recurring_capped" : "recurring_lifetime",
-    capMonths: String(r?.max_recurring_payments ?? (r?.max_recurring_days ? Math.round(r.max_recurring_days / 30) : 12)),
+    // A day limit is shown in months; a saved payment count stays a payment count (as stored).
+    capMonths: String(
+      r?.max_recurring_days ? capDaysToMonths(r.max_recurring_days) : (r?.max_recurring_payments ?? 12),
+    ),
+    capUnit: r?.max_recurring_days || !r?.max_recurring_payments ? "months" : "payments",
   };
 }
 
@@ -1959,7 +1976,10 @@ export function ProgramsTab({
         churnDays: wholeNumberError(form.churnDays, 1, null, true),
         firstPurchaseDays: wholeNumberError(form.firstPurchaseDays, 1, 3650, true),
         refundDays: form.refundPolicy === "within_days" ? wholeNumberError(form.refundDays, 1, 3650) : null,
-        capMonths: reward.recurrence === "recurring_capped" ? wholeNumberError(reward.capMonths, 1, 120) : null,
+        capMonths:
+          reward.recurrence === "recurring_capped"
+            ? wholeNumberError(reward.capMonths, 1, reward.capUnit === "payments" ? 1200 : 120)
+            : null,
       }
     : {};
   const errorIds: Partial<Record<keyof ProgramForm | "capMonths", string>> = {
@@ -1980,7 +2000,8 @@ export function ProgramsTab({
       reward.rateBps !== rewardBaseline.rateBps ||
       reward.flatMinor !== rewardBaseline.flatMinor ||
       reward.recurrence !== rewardBaseline.recurrence ||
-      (reward.recurrence === "recurring_capped" && reward.capMonths !== rewardBaseline.capMonths));
+      (reward.recurrence === "recurring_capped" &&
+        (reward.capMonths !== rewardBaseline.capMonths || reward.capUnit !== rewardBaseline.capUnit)));
   const dirtySections = (["basics", "rules", "terms", "advanced"] as SectionKey[]).filter(sectionDirty);
   const anyDirty = dirtySections.length > 0 || rewardDirty;
 
@@ -2025,7 +2046,12 @@ export function ProgramsTab({
               renewalRateBps: reward.calcType === "flat" ? 0 : reward.rateBps,
               flatAmountMinor: reward.calcType === "percentage" ? 0 : reward.flatMinor,
               recurrenceMode: reward.recurrence,
-              maxRecurringPayments: reward.recurrence === "recurring_capped" ? Number(reward.capMonths) : null,
+              // "12 months" means 12 months from the first payment, also on annual plans (one
+              // payment); "12 payments" counts payments whatever the billing period.
+              maxRecurringPayments:
+                reward.recurrence === "recurring_capped" && reward.capUnit === "payments" ? Number(reward.capMonths) : null,
+              maxRecurringDays:
+                reward.recurrence === "recurring_capped" && reward.capUnit === "months" ? monthsToCapDays(Number(reward.capMonths)) : null,
             }),
           });
         }
@@ -2158,6 +2184,7 @@ export function ProgramsTab({
   const [ruleMaxCustomerMinor, setRuleMaxCustomerMinor] = useState<number>(0);
   const [ruleRecurrence, setRuleRecurrence] = useState<"recurring_lifetime" | "recurring_capped" | "one_time">("recurring_lifetime");
   const [ruleCapMonths, setRuleCapMonths] = useState(12);
+  const [ruleCapUnit, setRuleCapUnit] = useState<"months" | "payments">("months");
   // Milestone bonus form.
   const [bonusName, setBonusName] = useState("");
   const [bonusMetric, setBonusMetric] = useState<"conversions_count" | "revenue_minor">("conversions_count");
@@ -2560,7 +2587,7 @@ export function ProgramsTab({
                         onChange={(e) => setReward((r) => ({ ...r, recurrence: e.target.value as RewardForm["recurrence"] }))}
                       >
                         <option value="recurring_lifetime">{t("console.ruleRecurLifetime", undefined, "Every payment, forever")}</option>
-                        <option value="recurring_capped">{t("console.ruleRecurCapped", undefined, "Payments for a set number of months")}</option>
+                        <option value="recurring_capped">{t("programsPage.recurLimited", undefined, "Payments for a limited time")}</option>
                         <option value="one_time">{t("console.ruleRecurOnce", undefined, "First payment only")}</option>
                       </select>
                       {reward.recurrence === "recurring_capped" && (
@@ -2570,14 +2597,32 @@ export function ProgramsTab({
                           style={{ width: 80 }}
                           type="number"
                           min={1}
-                          max={120}
+                          max={reward.capUnit === "payments" ? 1200 : 120}
                           inputMode="numeric"
                           value={reward.capMonths}
                           disabled={!canWritePrograms}
-                          aria-label={t("console.ruleCapMonths", undefined, "Number of months")}
+                          aria-label={
+                            reward.capUnit === "payments"
+                              ? t("programsPage.capPaymentsAria", undefined, "Number of payments")
+                              : t("console.ruleCapMonths", undefined, "Number of months")
+                          }
                           onChange={(e) => setReward((r) => ({ ...r, capMonths: e.target.value }))}
                           {...fieldErrorProps("capMonths")}
                         />
+                      )}
+                      {reward.recurrence === "recurring_capped" && (
+                        <select
+                          id="of-prog-edit-capunit"
+                          className="of-select"
+                          style={{ width: "auto" }}
+                          value={reward.capUnit}
+                          disabled={!canWritePrograms}
+                          aria-label={t("programsPage.capUnitLabel", undefined, "Count the limit in")}
+                          onChange={(e) => setReward((r) => ({ ...r, capUnit: e.target.value as RewardForm["capUnit"] }))}
+                        >
+                          <option value="months">{t("programsPage.capUnitMonths", undefined, "months")}</option>
+                          <option value="payments">{t("programsPage.capUnitPayments", undefined, "payments")}</option>
+                        </select>
                       )}
                     </div>
                     {fieldError("capMonths")}
@@ -2767,6 +2812,30 @@ export function ProgramsTab({
                       : t("programsPage.refundOtherHelp", undefined, "Chargebacks always take the commission back.")}
                   </span>
                   {fieldError("refundDays")}
+                </div>
+                <div className="of-field">
+                  <label className="of-label" htmlFor="of-prog-edit-review">
+                    {t("programsPage.reviewLabel", undefined, "Approve commissions")}
+                  </label>
+                  <select
+                    id="of-prog-edit-review"
+                    className="of-select"
+                    value={form.review}
+                    disabled={!canWritePrograms}
+                    onChange={(e) => setField("review", e.target.value as ProgramForm["review"])}
+                    aria-describedby="of-prog-edit-review-help"
+                  >
+                    <option value="auto">{t("programsPage.reviewAuto", undefined, "Automatically (fraud checks still apply)")}</option>
+                    <option value="first_sale">{t("programsPage.reviewFirstSale", undefined, "I review each new customer's first sale")}</option>
+                    <option value="all">{t("programsPage.reviewAll", undefined, "I review every sale")}</option>
+                  </select>
+                  <span id="of-prog-edit-review-help" className="of-hp-field-help">
+                    {t(
+                      "programsPage.reviewHelp",
+                      undefined,
+                      "Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it.",
+                    )}
+                  </span>
                 </div>
               </div>
             </div>
@@ -3219,7 +3288,9 @@ export function ProgramsTab({
                           flatAmountMinor: ruleCalcType !== "percentage" ? ruleFlatMinor : 0,
                           maxCommissionPerCustomerMinor: ruleMaxCustomerMinor > 0 ? ruleMaxCustomerMinor : null,
                           recurrenceMode: ruleRecurrence,
-                          maxRecurringPayments: ruleRecurrence === "recurring_capped" ? ruleCapMonths : null,
+                          maxRecurringPayments: ruleRecurrence === "recurring_capped" && ruleCapUnit === "payments" ? ruleCapMonths : null,
+                          maxRecurringDays:
+                            ruleRecurrence === "recurring_capped" && ruleCapUnit === "months" ? monthsToCapDays(ruleCapMonths) : null,
                           recurrenceCapMonths: ruleRecurrence === "recurring_capped" ? ruleCapMonths : null,
                         }),
                       });
@@ -3344,7 +3415,7 @@ export function ProgramsTab({
                         onChange={(e) => setRuleRecurrence(e.target.value as typeof ruleRecurrence)}
                       >
                         <option value="recurring_lifetime">{t("console.ruleRecurLifetime", undefined, "Every payment, forever")}</option>
-                        <option value="recurring_capped">{t("console.ruleRecurCapped", undefined, "Payments for a set number of months")}</option>
+                        <option value="recurring_capped">{t("programsPage.recurLimited", undefined, "Payments for a limited time")}</option>
                         <option value="one_time">{t("console.ruleRecurOnce", undefined, "First payment only")}</option>
                       </select>
                       {ruleRecurrence === "recurring_capped" && (
@@ -3355,8 +3426,24 @@ export function ProgramsTab({
                           min={1}
                           value={ruleCapMonths}
                           onChange={(e) => setRuleCapMonths(Math.max(1, Math.round(Number(e.target.value) || 1)))}
-                          aria-label={t("console.ruleCapMonths", undefined, "Number of months")}
+                          aria-label={
+                            ruleCapUnit === "payments"
+                              ? t("programsPage.capPaymentsAria", undefined, "Number of payments")
+                              : t("console.ruleCapMonths", undefined, "Number of months")
+                          }
                         />
+                      )}
+                      {ruleRecurrence === "recurring_capped" && (
+                        <select
+                          className="of-select"
+                          style={{ width: "auto" }}
+                          value={ruleCapUnit}
+                          aria-label={t("programsPage.capUnitLabel", undefined, "Count the limit in")}
+                          onChange={(e) => setRuleCapUnit(e.target.value as "months" | "payments")}
+                        >
+                          <option value="months">{t("programsPage.capUnitMonths", undefined, "months")}</option>
+                          <option value="payments">{t("programsPage.capUnitPayments", undefined, "payments")}</option>
+                        </select>
                       )}
                     </div>
                   </div>
@@ -3415,7 +3502,9 @@ export function ProgramsTab({
                     r.recurrence_mode === "one_time"
                       ? t("console.ruleRecurOnce", undefined, "First payment only")
                       : r.recurrence_mode === "recurring_capped"
-                        ? t("console.ruleRecurMonths", { months: r.max_recurring_payments ?? Math.round((r.max_recurring_days ?? 360) / 30) }, "for {{months}} months")
+                        ? r.max_recurring_days
+                          ? t("console.ruleRecurMonths", { months: capDaysToMonths(r.max_recurring_days) }, "for {{months}} months")
+                          : t("programsPage.ruleRecurPayments", { payments: r.max_recurring_payments ?? 12 }, "for {{payments}} payments")
                         : t("console.ruleRecurLifetime", undefined, "Every payment, forever");
                   const targetName =
                     r.scope_type === "group"

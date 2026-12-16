@@ -348,6 +348,9 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         enum: ["always", "until_paid", "within_days"],
       }),
       refundClawbackDays: { type: ["integer", "null"], description: "Required with `within_days`: days after the sale during which refunds take back commission" },
+      commissionReview: str("Which sales wait in the review queue for your approval before earning commission: `auto` (none, default), `first_sale` (each new customer's first sale) or `all`", {
+        enum: ["auto", "first_sale", "all"],
+      }),
       customDomain: { type: ["string", "null"] },
     }),
     responses: { "200": "Updated program", "400": "`validation_failed`", "404": notFound },

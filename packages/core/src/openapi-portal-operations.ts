@@ -885,6 +885,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
             firstPurchaseWindowDays: { type: ["integer", "null"] },
             refundClawbackPolicy: str(undefined, { enum: ["always", "until_paid", "within_days"] }),
             refundClawbackDays: { type: ["integer", "null"] },
+            commissionReview: str(undefined, { enum: ["auto", "first_sale", "all"] }),
             selfReferralBlocked: bool(),
             couponsNewCustomersOnly: bool(),
           }),

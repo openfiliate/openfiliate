@@ -28,6 +28,8 @@ export interface ProgramRow {
   /** Refunds: "always" (NULL), "until_paid" or "within_days" (with refund_clawback_days). */
   refund_clawback_policy?: string | null;
   refund_clawback_days?: number | null;
+  /** NULL/"auto", "first_sale" or "all": which sales wait for the brand's approval. */
+  commission_review?: string | null;
   custom_domain?: string | null;
   auto_coupon_template: string | null;
   branding_json: string;

@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "Une fois la commission versée, un remboursement ultérieur ne la reprend pas.",
     "ruleRefundWithinDays": "Seuls les remboursements effectués dans les {{days}} jours suivant la vente reprennent la commission ; pas ceux qui viennent plus tard.",
     "ruleRefundAfterPaid": "Si une commande est remboursée après le versement de sa commission, le montant est déduit de vos prochains paiements.",
-    "ruleChargeback": "Les rétrofacturations (paiements contestés par l’acheteur auprès de sa banque) reprennent toujours la commission."
+    "ruleChargeback": "Les rétrofacturations (paiements contestés par l’acheteur auprès de sa banque) reprennent toujours la commission.",
+    "ruleReviewFirstSale": "La marque valide la première vente de chaque nouveau client avant que la commission compte.",
+    "ruleReviewAll": "La marque valide chaque vente avant que la commission compte."
   },
   "docs": {
     "title": "Guides d'Intégration",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "La reprendre seulement pendant un nombre de jours défini",
     "refundDaysLabel": "Jours après la vente",
     "refundAlwaysHelp": "Les commissions déjà versées sont déduites des prochains paiements du partenaire. Les rétrofacturations la reprennent toujours.",
-    "refundOtherHelp": "Les rétrofacturations reprennent toujours la commission."
+    "refundOtherHelp": "Les rétrofacturations reprennent toujours la commission.",
+    "recurLimited": "Paiements pendant une durée limitée",
+    "capUnitLabel": "Compter la limite en",
+    "capUnitMonths": "mois",
+    "capUnitPayments": "paiements",
+    "capPaymentsAria": "Nombre de paiements",
+    "ruleRecurPayments": "pour {{payments}} paiements",
+    "rulePaymentsShort": "{{payments}} paiements",
+    "reviewLabel": "Valider les commissions",
+    "reviewAuto": "Automatiquement (les contrôles anti-fraude s'appliquent toujours)",
+    "reviewFirstSale": "Je vérifie la première vente de chaque nouveau client",
+    "reviewAll": "Je vérifie chaque vente",
+    "reviewHelp": "Les ventes à valider attendent dans Commandes → à vérifier. Rien n'est versé avant votre validation ; tant que la première vente d'un client attend, ses paiements suivants attendent aussi."
   },
   "simplify": {
     "reportsDesc": "Clics, ventes et commissions pour le programme et les dates sélectionnés.",

@@ -4457,10 +4457,16 @@ export class OpenFiliateService {
               .catch(() => null),
           )
         : false;
+    // The program can ask to approve commissions itself: every sale, or each new customer's first sale.
+    const programReview = (program as { commission_review?: string | null }).commission_review ?? null;
+    const reviewRequiredByProgram =
+      fraudResult.decision === "pass" &&
+      !customerHasOpenReview &&
+      (programReview === "all" || (programReview === "first_sale" && (existingCustomer?.paid_invoice_count ?? 0) === 0));
     const convStatus: ConversionRow["status"] =
       fraudResult.decision === "auto_reject"
         ? "rejected"
-        : fraudResult.decision === "flagged_hold" || customerHasOpenReview
+        : fraudResult.decision === "flagged_hold" || customerHasOpenReview || reviewRequiredByProgram
           ? "flagged_hold"
           : "pending";
 
@@ -4567,7 +4573,9 @@ export class OpenFiliateService {
     const heldSignals =
       customerHasOpenReview && fraudResult.signals.length === 0
         ? [{ ruleCode: "customer_under_review", points: 0, evidence: { customerId: existingCustomer?.id ?? null } }]
-        : fraudResult.signals;
+        : reviewRequiredByProgram && fraudResult.signals.length === 0
+          ? [{ ruleCode: "manual_review", points: 0, evidence: { programSetting: programReview } }]
+          : fraudResult.signals;
     for (const sig of heldSignals) {
       await db
         .prepare(

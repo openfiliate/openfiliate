@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "Una vez que se te paga una comisión, un reembolso posterior no la recupera.",
     "ruleRefundWithinDays": "Solo los reembolsos dentro de los {{days}} días posteriores a la venta recuperan la comisión; uno posterior no.",
     "ruleRefundAfterPaid": "Si un pedido se reembolsa después de pagarse su comisión, el importe se descuenta de tus próximos pagos.",
-    "ruleChargeback": "Los contracargos (pagos que el comprador disputa con su banco) siempre recuperan la comisión."
+    "ruleChargeback": "Los contracargos (pagos que el comprador disputa con su banco) siempre recuperan la comisión.",
+    "ruleReviewFirstSale": "La marca aprueba la primera venta de cada cliente nuevo antes de que cuente la comisión.",
+    "ruleReviewAll": "La marca aprueba cada venta antes de que cuente la comisión."
   },
   "docs": {
     "title": "Guías de Integración",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "Recuperarla solo durante un número de días",
     "refundDaysLabel": "Días después de la venta",
     "refundAlwaysHelp": "Las comisiones ya pagadas se descuentan de los próximos pagos del socio. Los contracargos siempre la recuperan.",
-    "refundOtherHelp": "Los contracargos siempre recuperan la comisión."
+    "refundOtherHelp": "Los contracargos siempre recuperan la comisión.",
+    "recurLimited": "Pagos durante un tiempo limitado",
+    "capUnitLabel": "Contar el límite en",
+    "capUnitMonths": "meses",
+    "capUnitPayments": "pagos",
+    "capPaymentsAria": "Número de pagos",
+    "ruleRecurPayments": "durante {{payments}} pagos",
+    "rulePaymentsShort": "{{payments}} pagos",
+    "reviewLabel": "Aprobar comisiones",
+    "reviewAuto": "Automáticamente (los controles de fraude siguen activos)",
+    "reviewFirstSale": "Reviso la primera venta de cada cliente nuevo",
+    "reviewAll": "Reviso cada venta",
+    "reviewHelp": "Las ventas por aprobar esperan en Pedidos → Por revisar. No se paga nada hasta que apruebes; mientras la primera venta de un cliente espera, sus pagos posteriores también esperan."
   },
   "simplify": {
     "reportsDesc": "Clics, ventas y comisiones del programa y las fechas seleccionados.",

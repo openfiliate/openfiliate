@@ -19,6 +19,8 @@ vi.mock("cloudflare:workers", () => {
 
 import {
   calculateCommissions,
+  commissionDaysToMonths,
+  commissionMonthsToDays,
   isScheduledPayoutDue,
   nextScheduledPayoutAt,
   programPolicyExclusion,
@@ -158,6 +160,30 @@ describe("tier overrides", () => {
   });
 });
 
+describe("commission period in months", () => {
+  const capped = (months: number, paymentAtDays: number, prior: number) =>
+    paid(
+      base({
+        eventKind: "renewal",
+        priorPaidInvoiceCount: prior,
+        firstPaidAtMs: NOW - paymentAtDays * DAY,
+        rules: [{ ...base().rules[0]!, recurrenceMode: "recurring_capped", maxRecurringDays: commissionMonthsToDays(months) }],
+      }),
+    );
+  it("counts 12 monthly payments for 12 months, even with billing dates drifting a few days", () => {
+    expect(capped(12, 11 * 30.44 + 4, 11)).toBe(2000); // 12th monthly payment, 4 days late
+    expect(capped(12, 12 * 30.44 - 4, 12)).toBe(0); // 13th payment, 4 days early
+  });
+  it("on an annual plan, 12 months is one payment and 13 months includes the first renewal", () => {
+    expect(capped(12, 365, 1)).toBe(0);
+    expect(capped(13, 365, 1)).toBe(2000);
+  });
+  it("round-trips months through the stored day limit", () => {
+    for (const m of [1, 3, 6, 12, 24, 120]) expect(commissionDaysToMonths(commissionMonthsToDays(m))).toBe(m);
+    expect(commissionDaysToMonths(365)).toBe(12); // older rules stored 12 months as 365 days
+  });
+});
+
 describe("monthly payout day", () => {
   it("runs on the chosen day (default the 1st) and dates the next run correctly", () => {
     expect(isScheduledPayoutDue("monthly_1st", Date.UTC(2026, 5, 1, 9))).toBe(true);
@@ -193,6 +219,12 @@ describe("partner wording", () => {
     expect(lines).toContain("Commissions wait 30 days before they become available.");
     expect(lines).not.toContain("the commission is voided");
     expect(lines).toContain("Only refunds within 14 days of the sale");
+  });
+
+  it("tells partners when the brand approves sales first", () => {
+    expect(describeAttributionRules({ commissionReview: "first_sale" }, t as never).join("\n")).toContain("first sale before its commission counts");
+    expect(describeAttributionRules({ commissionReview: "all" }, t as never).join("\n")).toContain("approves every sale");
+    expect(describeAttributionRules({ commissionReview: "auto" }, t as never).join("\n")).not.toContain("approves");
   });
 
   it("says paid commissions come out of later payouts under the default policy", () => {
@@ -322,6 +354,27 @@ it("applies the policies end to end through the API", async () => {
   // Back to "same as the program".
   const cleared = await call("PATCH", `/v1/programs/${pid}/groups/${vip}`, { oneTimePurchasePolicy: null, refundClawbackPolicy: null, firstPurchaseWindowDays: null });
   expect(cleared.json.data).toMatchObject({ one_time_purchase_policy: null, refund_clawback_policy: null, first_purchase_window_days: null });
+
+  // Commission review: each new customer's first sale waits for the brand; renewals then flow.
+  expect((await call("PATCH", `/v1/programs/${pid}`, { commissionReview: "sometimes" })).status).toBe(400);
+  expect((await call("PATCH", `/v1/programs/${pid}`, { commissionReview: "first_sale" })).status).toBe(200);
+  await linkTo("user_7", amy);
+  await call("POST", "/v1/conversions", { programId: pid, customerExternalId: "user_7", externalOrderId: "inv_7", amountMinor: 10_000, currency: "USD", eventKind: "initial" });
+  const held = sq.prepare("SELECT cv.id, cv.status, cm.status AS cs FROM conversions cv JOIN commissions cm ON cm.conversion_id = cv.id WHERE cv.external_order_id = 'inv_7'").get() as { id: string; status: string; cs: string };
+  expect(held).toMatchObject({ status: "flagged_hold", cs: "flagged_hold" });
+  expect(sq.prepare("SELECT rule_code, risk_points FROM fraud_flags WHERE conversion_id = ?").get(held.id)).toEqual({ rule_code: "manual_review", risk_points: 0 });
+  const approved = await call("POST", `/v1/conversions/${held.id}/review`, { decision: "approve" });
+  expect(approved.status).toBe(200);
+  expect(sq.prepare("SELECT status FROM commissions WHERE conversion_id = ?").get(held.id)).toEqual({ status: "pending" });
+  // A renewal of the approved customer isn't held under "first_sale"…
+  await call("POST", "/v1/conversions", { programId: pid, customerExternalId: "user_7", externalOrderId: "inv_7b", amountMinor: 10_000, currency: "USD", eventKind: "renewal" });
+  expect(sq.prepare("SELECT status FROM conversions WHERE external_order_id = 'inv_7b'").get()).toEqual({ status: "pending" });
+  // …but is under "all".
+  await call("PATCH", `/v1/programs/${pid}`, { commissionReview: "all" });
+  await call("POST", "/v1/conversions", { programId: pid, customerExternalId: "user_7", externalOrderId: "inv_7c", amountMinor: 10_000, currency: "USD", eventKind: "renewal" });
+  expect(sq.prepare("SELECT status FROM conversions WHERE external_order_id = 'inv_7c'").get()).toEqual({ status: "flagged_hold" });
+  await call("PATCH", `/v1/programs/${pid}`, { commissionReview: "auto" });
+  expect(sq.prepare("SELECT commission_review AS r FROM programs WHERE id = ?").get(pid)).toEqual({ r: null });
 
   // Monthly payouts on a chosen day.
   expect((await call("PUT", `/v1/programs/${pid}/payout-config`, { scheduleFrequency: "monthly_1st", scheduleDayOfMonth: 31 })).status).toBe(400);

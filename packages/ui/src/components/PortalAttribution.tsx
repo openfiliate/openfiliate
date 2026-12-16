@@ -137,6 +137,7 @@ export interface PortalAttributionRulesData {
   firstPurchaseWindowDays?: number | null;
   refundClawbackPolicy?: string | null;
   refundClawbackDays?: number | null;
+  commissionReview?: string | null;
   selfReferralBlocked?: boolean;
   couponsNewCustomersOnly?: boolean;
 }
@@ -201,6 +202,11 @@ export function describeAttributionRules(rules: PortalAttributionRulesData, t: T
       t("portal.ruleOneTimeFirstOnly", undefined, "One-time purchases, such as credit packs or add-ons, earn commission only as the customer's first purchase."),
     );
   }
+  if (rules.commissionReview === "all") {
+    out.push(t("portal.ruleReviewAll", undefined, "The brand approves every sale before its commission counts."));
+  } else if (rules.commissionReview === "first_sale") {
+    out.push(t("portal.ruleReviewFirstSale", undefined, "The brand approves each new customer's first sale before its commission counts."));
+  }
   if (rules.couponsNewCustomersOnly) {
     out.push(t("portal.ruleNewCustomersOnly", undefined, "Your promo codes only count for new customers."));
   }
@@ -259,6 +265,7 @@ export function PortalAttributionRulesCard({ rules, t }: { rules: PortalAttribut
       refundClawbackDays: null,
       oneTimePurchasePolicy: null,
       firstPurchaseWindowDays: null,
+      commissionReview: null,
       couponsNewCustomersOnly: false,
     },
     t,

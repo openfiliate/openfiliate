@@ -58,6 +58,8 @@ export interface CreateProgramInput {
   /** Refunds: "always" (default), "until_paid" or "within_days" (with refundClawbackDays). */
   refundClawbackPolicy?: "always" | "until_paid" | "within_days";
   refundClawbackDays?: number | null;
+  /** Which sales wait for your approval: "auto" (none, default), "first_sale" or "all". */
+  commissionReview?: "auto" | "first_sale" | "all";
   autoCouponTemplate?: string;
   defaultRateBps?: number;
   recurrenceMode?: "one_time" | "recurring_capped" | "recurring_lifetime";
@@ -241,8 +243,8 @@ export async function createProgram(
          attribution_model, coupon_vs_click_priority, commission_basis,
          allow_house_promo_stacking, mlm_enabled, mlm_tier2_mode, mlm_tier2_rate_bps,
          auto_coupon_template, branding_json, created_at, updated_at, consent_policy,
-         one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days
-       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?)`,
+         one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days, commission_review
+       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -272,6 +274,7 @@ export async function createProgram(
       body.firstPurchaseWindowDays ?? null,
       body.refundClawbackPolicy && body.refundClawbackPolicy !== "always" ? body.refundClawbackPolicy : null,
       body.refundClawbackDays ?? null,
+      body.commissionReview && body.commissionReview !== "auto" ? body.commissionReview : null,
     )
     .run();
 

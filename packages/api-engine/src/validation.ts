@@ -74,6 +74,7 @@ export interface ProgramSettingsInput {
   firstPurchaseWindowDays?: unknown;
   refundClawbackPolicy?: unknown;
   refundClawbackDays?: unknown;
+  commissionReview?: unknown;
   defaultRateBps?: unknown;
   maxRecurringPayments?: unknown;
   termsMarkdown?: unknown;
@@ -117,6 +118,7 @@ export function validateProgramSettings(body: ProgramSettingsInput, opts: { part
   checkIntRange(errors, "firstPurchaseWindowDays", body.firstPurchaseWindowDays, 1, 3650, "days");
   checkEnum(errors, "refundClawbackPolicy", body.refundClawbackPolicy, ["always", "until_paid", "within_days"]);
   checkIntRange(errors, "refundClawbackDays", body.refundClawbackDays, 1, 3650, "days");
+  checkEnum(errors, "commissionReview", body.commissionReview, ["auto", "first_sale", "all"]);
   if (body.refundClawbackPolicy === "within_days" && (body.refundClawbackDays === undefined || body.refundClawbackDays === null)) {
     errors.push({
       field: "refundClawbackDays",

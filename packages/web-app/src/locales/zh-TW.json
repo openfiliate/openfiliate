@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "佣金支付給您之後，之後的退款不會再追回。",
     "ruleRefundWithinDays": "只有銷售後 {{days}} 天內的退款才會追回佣金；之後的退款不會。",
     "ruleRefundAfterPaid": "若訂單在佣金支付後退款，該金額會從您之後的撥款中扣除。",
-    "ruleChargeback": "爭議款（買家向銀行提出爭議的付款）一律追回佣金。"
+    "ruleChargeback": "爭議款（買家向銀行提出爭議的付款）一律追回佣金。",
+    "ruleReviewFirstSale": "品牌核准每位新客戶的首筆銷售後，佣金才會計入。",
+    "ruleReviewAll": "品牌核准每一筆銷售後，佣金才會計入。"
   },
   "docs": {
     "title": "整合開發指南",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "僅在一定天數內追回",
     "refundDaysLabel": "銷售後的天數",
     "refundAlwaysHelp": "已支付的佣金會從合作夥伴之後的撥款中扣除。爭議款（Chargeback）一律追回。",
-    "refundOtherHelp": "爭議款（Chargeback）一律追回佣金。"
+    "refundOtherHelp": "爭議款（Chargeback）一律追回佣金。",
+    "recurLimited": "限定期間內的付款",
+    "capUnitLabel": "上限單位",
+    "capUnitMonths": "個月",
+    "capUnitPayments": "次付款",
+    "capPaymentsAria": "付款次數",
+    "ruleRecurPayments": "前 {{payments}} 次付款",
+    "rulePaymentsShort": "{{payments}} 次付款",
+    "reviewLabel": "審查佣金",
+    "reviewAuto": "自動（仍會進行詐欺檢查）",
+    "reviewFirstSale": "我審查每位新客戶的首筆銷售",
+    "reviewAll": "我審查每一筆銷售",
+    "reviewHelp": "待審查的銷售會出現在 訂單 → 待審查 中。核准前不會付款；客戶首筆銷售待審查期間，其後續付款也會一起等待。"
   },
   "simplify": {
     "reportsDesc": "所選計畫和日期的點擊、銷售與佣金。",

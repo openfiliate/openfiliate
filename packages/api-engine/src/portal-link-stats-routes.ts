@@ -57,7 +57,7 @@ export function registerPortalLinkStatsRoutes(
     const aff = auth.affiliate;
     const prog = await db
       .prepare(
-        `SELECT cookie_window_days, attribution_model, coupon_vs_click_priority, hold_window_days,
+        `SELECT cookie_window_days, attribution_model, coupon_vs_click_priority, hold_window_days, commission_review,
                 one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days
          FROM programs WHERE id = ? AND org_id = ?`,
       )
@@ -67,6 +67,7 @@ export function registerPortalLinkStatsRoutes(
         attribution_model: string | null;
         coupon_vs_click_priority: string | null;
         hold_window_days: number | null;
+        commission_review: string | null;
         one_time_purchase_policy: string | null;
         first_purchase_window_days: number | null;
         refund_clawback_policy: string | null;
@@ -99,6 +100,7 @@ export function registerPortalLinkStatsRoutes(
         firstPurchaseWindowDays: policy.firstPurchaseWindowDays,
         refundClawbackPolicy: policy.refundClawbackPolicy,
         refundClawbackDays: policy.refundClawbackDays,
+        commissionReview: prog?.commission_review === "all" || prog?.commission_review === "first_sale" ? prog.commission_review : "auto",
         /** Purchases by the partner themselves are always blocked. */
         selfReferralBlocked: true,
         couponsNewCustomersOnly: Number(newCustomersOnly?.n ?? 0) > 0,

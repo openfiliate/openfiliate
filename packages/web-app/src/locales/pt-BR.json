@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "Depois que uma comissão é paga a você, um reembolso posterior não a estorna.",
     "ruleRefundWithinDays": "Só reembolsos em até {{days}} dias após a venda estornam a comissão; um reembolso posterior não.",
     "ruleRefundAfterPaid": "Se um pedido for reembolsado depois que a comissão foi paga, o valor é descontado dos seus próximos pagamentos.",
-    "ruleChargeback": "Chargebacks (pagamentos que o comprador contesta no banco) sempre estornam a comissão."
+    "ruleChargeback": "Chargebacks (pagamentos que o comprador contesta no banco) sempre estornam a comissão.",
+    "ruleReviewFirstSale": "A marca aprova a primeira venda de cada cliente novo antes que a comissão conte.",
+    "ruleReviewAll": "A marca aprova cada venda antes que a comissão conte."
   },
   "docs": {
     "title": "Guias de Integração",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "Estornar só dentro de um número de dias",
     "refundDaysLabel": "Dias após a venda",
     "refundAlwaysHelp": "Comissões já pagas são descontadas dos próximos pagamentos do parceiro. Chargebacks sempre estornam.",
-    "refundOtherHelp": "Chargebacks sempre estornam a comissão."
+    "refundOtherHelp": "Chargebacks sempre estornam a comissão.",
+    "recurLimited": "Pagamentos por tempo limitado",
+    "capUnitLabel": "Contar o limite em",
+    "capUnitMonths": "meses",
+    "capUnitPayments": "pagamentos",
+    "capPaymentsAria": "Número de pagamentos",
+    "ruleRecurPayments": "por {{payments}} pagamentos",
+    "rulePaymentsShort": "{{payments}} pagamentos",
+    "reviewLabel": "Aprovar comissões",
+    "reviewAuto": "Automaticamente (as verificações de fraude continuam valendo)",
+    "reviewFirstSale": "Eu reviso a primeira venda de cada cliente novo",
+    "reviewAll": "Eu reviso cada venda",
+    "reviewHelp": "Vendas a aprovar aguardam em Pedidos → Para revisar. Nada é pago até você aprovar; enquanto a primeira venda de um cliente aguarda, os pagamentos seguintes aguardam junto."
   },
   "simplify": {
     "reportsDesc": "Cliques, vendas e comissões do programa e das datas selecionados.",

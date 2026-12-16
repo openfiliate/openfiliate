@@ -1552,6 +1552,9 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE affiliate_groups ADD COLUMN first_purchase_window_days INTEGER",
     "ALTER TABLE affiliate_groups ADD COLUMN refund_clawback_policy TEXT",
     "ALTER TABLE affiliate_groups ADD COLUMN refund_clawback_days INTEGER",
+    // Commission review: NULL/"auto" (no review), "first_sale" (each new customer's first sale waits in
+    // the review queue), "all" (every sale waits for the brand's approval).
+    "ALTER TABLE programs ADD COLUMN commission_review TEXT",
     // Monthly payouts run on this day of the month (1-28; NULL = 1).
     "ALTER TABLE payout_rail_configs ADD COLUMN schedule_day_of_month INTEGER",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",

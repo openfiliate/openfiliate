@@ -1000,6 +1000,11 @@ const MCP_TOOLS = [
           description: "Refunds take back commission always (default, from later payouts once paid), only before it is paid, or only within refundClawbackDays of the sale. Chargebacks always do.",
         },
         refundClawbackDays: { type: "integer", minimum: 1, maximum: 3650 },
+        commissionReview: {
+          type: "string",
+          enum: ["auto", "first_sale", "all"],
+          description: "Which sales wait in the review queue for approval: none (default), each new customer's first sale, or every sale.",
+        },
         autoApproveAffiliates: { type: "boolean" },
         autoIssueCouponOnApprove: { type: "boolean" },
         doubleSidedEnabled: { type: "boolean" },

@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "Once a commission is paid to you, a later refund doesn't take it back.",
     "ruleRefundWithinDays": "Only refunds within {{days}} days of the sale take back the commission; a later refund doesn't.",
     "ruleRefundAfterPaid": "If an order is refunded after its commission was paid, the amount is taken from your next payouts.",
-    "ruleChargeback": "Chargebacks (payments the buyer disputes with their bank) always take the commission back."
+    "ruleChargeback": "Chargebacks (payments the buyer disputes with their bank) always take the commission back.",
+    "ruleReviewFirstSale": "The brand approves each new customer's first sale before its commission counts.",
+    "ruleReviewAll": "The brand approves every sale before its commission counts."
   },
   "docs": {
     "title": "Integration Guides",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "Take it back only within a set number of days",
     "refundDaysLabel": "Days after the sale",
     "refundAlwaysHelp": "Paid commissions are taken from the partner's next payouts. Chargebacks always take it back.",
-    "refundOtherHelp": "Chargebacks always take the commission back."
+    "refundOtherHelp": "Chargebacks always take the commission back.",
+    "recurLimited": "Payments for a limited time",
+    "capUnitLabel": "Count the limit in",
+    "capUnitMonths": "months",
+    "capUnitPayments": "payments",
+    "capPaymentsAria": "Number of payments",
+    "ruleRecurPayments": "for {{payments}} payments",
+    "rulePaymentsShort": "{{payments}} payments",
+    "reviewLabel": "Approve commissions",
+    "reviewAuto": "Automatically (fraud checks still apply)",
+    "reviewFirstSale": "I review each new customer's first sale",
+    "reviewAll": "I review every sale",
+    "reviewHelp": "Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it."
   },
   "simplify": {
     "reportsDesc": "Clicks, sales and commissions for the selected program and dates.",

@@ -2623,6 +2623,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       firstPurchaseWindowDays?: number | null;
       refundClawbackPolicy?: "always" | "until_paid" | "within_days";
       refundClawbackDays?: number | null;
+      commissionReview?: "auto" | "first_sale" | "all";
       customDomain?: string | null;
       autoCouponTemplate?: string;
       branding?: Record<string, unknown>;
@@ -2750,6 +2751,18 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       )
       .run();
 
+    if (body.commissionReview !== undefined) {
+      await db
+        .prepare("UPDATE programs SET commission_review = ?, updated_at = ? WHERE id = ? AND org_id = ?")
+        .bind(body.commissionReview === "auto" ? null : body.commissionReview, now, id, ctx.orgId)
+        .run();
+      await service
+        .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "owner", "program.commission_review_updated", "program", id, {
+          before: existing.commission_review ?? "auto",
+          after: body.commissionReview,
+        })
+        .catch(() => {});
+    }
     const policyChanged =
       body.oneTimePurchasePolicy !== undefined ||
       body.firstPurchaseWindowDays !== undefined ||

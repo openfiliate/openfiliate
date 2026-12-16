@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "佣金支付给你之后，之后的退款不会再追回。",
     "ruleRefundWithinDays": "只有销售后 {{days}} 天内的退款才会追回佣金；之后的退款不会。",
     "ruleRefundAfterPaid": "如果订单在佣金支付后退款，该金额会从你之后的付款中扣除。",
-    "ruleChargeback": "拒付（买家向银行发起争议的付款）始终会追回佣金。"
+    "ruleChargeback": "拒付（买家向银行发起争议的付款）始终会追回佣金。",
+    "ruleReviewFirstSale": "品牌方审核通过每位新客户的首笔销售后，佣金才会计入。",
+    "ruleReviewAll": "品牌方审核通过每一笔销售后，佣金才会计入。"
   },
   "docs": {
     "title": "集成开发指南",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "仅在一定天数内追回",
     "refundDaysLabel": "销售后的天数",
     "refundAlwaysHelp": "已支付的佣金会从合作伙伴之后的付款中扣除。拒付（Chargeback）始终会追回。",
-    "refundOtherHelp": "拒付（Chargeback）始终会追回佣金。"
+    "refundOtherHelp": "拒付（Chargeback）始终会追回佣金。",
+    "recurLimited": "限定期限内的付款",
+    "capUnitLabel": "上限单位",
+    "capUnitMonths": "个月",
+    "capUnitPayments": "次付款",
+    "capPaymentsAria": "付款次数",
+    "ruleRecurPayments": "前 {{payments}} 次付款",
+    "rulePaymentsShort": "{{payments}} 次付款",
+    "reviewLabel": "审核佣金",
+    "reviewAuto": "自动（仍会进行欺诈检查）",
+    "reviewFirstSale": "我审核每位新客户的首笔销售",
+    "reviewAll": "我审核每一笔销售",
+    "reviewHelp": "待审核的销售会出现在 订单 → 待审核 中。审核通过前不会付款；客户首笔销售待审核期间，其后续付款也会一起等待。"
   },
   "simplify": {
     "reportsDesc": "所选计划和日期范围内的点击、销售和佣金。",

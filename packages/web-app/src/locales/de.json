@@ -1816,7 +1816,9 @@
     "ruleRefundUntilPaid": "Sobald dir eine Provision ausgezahlt wurde, holt eine spätere Erstattung sie nicht mehr zurück.",
     "ruleRefundWithinDays": "Nur Erstattungen innerhalb von {{days}} Tagen nach dem Verkauf holen die Provision zurück; spätere nicht.",
     "ruleRefundAfterPaid": "Wird eine Bestellung erstattet, nachdem ihre Provision ausgezahlt wurde, wird der Betrag mit deinen nächsten Auszahlungen verrechnet.",
-    "ruleChargeback": "Rückbuchungen (Zahlungen, die der Käufer bei seiner Bank anficht) holen die Provision immer zurück."
+    "ruleChargeback": "Rückbuchungen (Zahlungen, die der Käufer bei seiner Bank anficht) holen die Provision immer zurück.",
+    "ruleReviewFirstSale": "Die Marke gibt den ersten Verkauf jedes neuen Kunden frei, bevor die Provision zählt.",
+    "ruleReviewAll": "Die Marke gibt jeden Verkauf frei, bevor die Provision zählt."
   },
   "docs": {
     "title": "Integrationsleitfäden",
@@ -2559,7 +2561,19 @@
     "refundWithinDays": "Nur innerhalb einer festen Anzahl von Tagen zurückholen",
     "refundDaysLabel": "Tage nach dem Verkauf",
     "refundAlwaysHelp": "Ausgezahlte Provisionen werden mit den nächsten Auszahlungen des Partners verrechnet. Bei Rückbuchungen (Chargebacks) wird immer zurückgeholt.",
-    "refundOtherHelp": "Bei Rückbuchungen (Chargebacks) wird die Provision immer zurückgeholt."
+    "refundOtherHelp": "Bei Rückbuchungen (Chargebacks) wird die Provision immer zurückgeholt.",
+    "recurLimited": "Zahlungen für eine begrenzte Zeit",
+    "capUnitLabel": "Begrenzung zählen in",
+    "capUnitMonths": "Monaten",
+    "capUnitPayments": "Zahlungen",
+    "capPaymentsAria": "Anzahl der Zahlungen",
+    "ruleRecurPayments": "für {{payments}} Zahlungen",
+    "rulePaymentsShort": "{{payments}} Zahlungen",
+    "reviewLabel": "Provisionen freigeben",
+    "reviewAuto": "Automatisch (Betrugsprüfungen gelten weiterhin)",
+    "reviewFirstSale": "Ich prüfe den ersten Verkauf jedes neuen Kunden",
+    "reviewAll": "Ich prüfe jeden Verkauf",
+    "reviewHelp": "Freizugebende Verkäufe warten unter Bestellungen → Zu prüfen. Ausgezahlt wird erst nach deiner Freigabe; solange der erste Verkauf eines Kunden wartet, warten seine späteren Zahlungen mit."
   },
   "simplify": {
     "reportsDesc": "Klicks, Verkäufe und Provisionen für das gewählte Programm und den gewählten Zeitraum.",
