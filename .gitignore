@@ -11,3 +11,6 @@ dist/
 *.tsbuildinfo
 coverage/
 .DS_Store
+
+# pnpm openapi:responses scratch output
+.openapi-recordings/

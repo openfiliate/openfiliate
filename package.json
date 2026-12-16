@@ -16,7 +16,8 @@
     "dev:self-host": "pnpm --filter @openfiliate/self-host dev",
     "build:self-host": "pnpm --filter @openfiliate/self-host build",
     "deploy": "pnpm build && pnpm --filter @openfiliate/self-host run deploy",
-    "deploy:button": "pnpm build && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy"
+    "deploy:button": "pnpm build && npx wrangler d1 migrations apply DB --remote && npx wrangler deploy",
+    "openapi:responses": "rm -rf .openapi-recordings && OF_RECORD_DIR=$PWD/.openapi-recordings vitest run --config scripts/openapi-responses/vitest.record.config.mts && tsx scripts/openapi-responses/infer.mts .openapi-recordings"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",

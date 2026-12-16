@@ -880,10 +880,7 @@ export function buildApp(env: SelfHostEnv) {
           apiOrigin: reqOrigin,
           trackingOrigin: reqOrigin,
           docsOrigin: `${reqOrigin}/docs`,
-        }),
-        null,
-        2,
-      ),
+        })),
       {
         status: 200,
         headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*" },

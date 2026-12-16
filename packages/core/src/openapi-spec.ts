@@ -9,6 +9,8 @@ import { PORTAL_COMPONENT_SCHEMAS, PORTAL_OPERATIONS } from "./openapi-portal-op
  */
 
 export interface OpenApiSpecOptions {
+  /** Leave out the response schemas inferred from recorded responses (used when regenerating them). */
+  skipInferredResponses?: boolean;
   apiOrigin?: string;
   trackingOrigin?: string;
   docsOrigin?: string;
@@ -1717,7 +1719,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
   };
   mergeOperations(spec);
   withRateLimitResponses(spec);
-  withResourceResponseSchemas(spec);
+  withResourceResponseSchemas(spec, { inferred: !opts?.skipInferredResponses });
   return opts?.oauth ? spec : withoutOAuth(spec);
 }
 

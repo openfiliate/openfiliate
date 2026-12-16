@@ -7,6 +7,8 @@
  * Objects list the fields an integration relies on; rows may carry more columns (additional
  * properties are allowed). Money is integer minor units; timestamps are Unix milliseconds.
  */
+import { OPENAPI_INFERRED_RESPONSE_SCHEMAS } from "./openapi-inferred-responses.js";
+
 type Schema = Record<string, unknown>;
 
 const str = (description?: string, extra: Schema = {}): Schema => ({ type: "string", ...(description ? { description } : {}), ...extra });
@@ -343,20 +345,71 @@ export const OPENAPI_RESPONSE_SCHEMAS: Record<string, { status: "200" | "201"; s
   },
 };
 
+const row = (description: string): Schema => ({ type: "object", description, properties: { data: { type: "object", description: "The updated record." } }, required: ["data"] });
+
+/** Operations no test reaches with a 2xx, described from their handlers. */
+const HANDWRITTEN_EXTRA: Record<string, { status: "200" | "201"; schema: Schema }> = {
+  "POST /v1/campaign-applications/{id}/review": { status: "200", schema: { type: "object", properties: { id: str(), status: str("The decision now on the application.") }, required: ["id", "status"] } },
+  "POST /v1/deliverables/{id}/review": { status: "200", schema: row("The deliverable after the review.") },
+  "POST /v1/deals/{id}/review": { status: "200", schema: row("The deal registration after the review.") },
+  "POST /v1/webhooks/deliveries/{id}/replay": { status: "200", schema: row("The delivery attempt made by the replay.") },
+  "DELETE /v1/team/invitations/{tokenHash}": { status: "200", schema: { type: "object", properties: { revoked: bool(), tokenHash: str() }, required: ["revoked", "tokenHash"] } },
+  "DELETE /v1/mcp": { status: "200", schema: { type: "object", properties: { terminated: bool(), sessionId: nullable(str()) }, required: ["terminated"] } },
+  "GET /v1/mcp/server-card": {
+    status: "200",
+    schema: {
+      type: "object",
+      description: "SEP-2127 server card (`application/mcp-server-card+json`).",
+      properties: { $schema: str(), name: str("Reverse-DNS server name."), version: str(), title: str(), description: str(), remotes: { type: "array", items: { type: "object", properties: { type: str(), url: str(), supportedProtocolVersions: { type: "array", items: str() } } } } },
+      required: ["$schema", "name", "version", "description"],
+    },
+  },
+  "POST /portal/api/contracts/{contractId}/accept": {
+    status: "200",
+    schema: { type: "object", properties: { accepted: bool(), contractId: str(), version: int(), contentSha256Hex: str("Hash of the text the partner accepted."), acceptedAt: ms("Accepted") }, required: ["accepted", "contractId"] },
+  },
+  "POST /portal/api/payouts/stripe-connect/linked-account/reject": { status: "200", schema: { type: "object", properties: { data: { type: "object", properties: { rejected: bool() } } }, required: ["data"] } },
+};
+
+/** Downloads: described by content type rather than a JSON schema. */
+const FILE_RESPONSES: Record<string, { contentType: string; description: string }> = {
+  "GET /v1/payout-batches/{id}/export.csv": { contentType: "text/csv", description: "Payout file (one row per partner payment)." },
+  "GET /v1/programs/{id}/tax-1099/export.csv": { contentType: "text/csv", description: "1099-NEC data, one row per recipient." },
+  "GET /v1/programs/{id}/tax-dac7/export.csv": { contentType: "text/csv", description: "EU DAC7 seller data, one row per seller." },
+  "GET /v1/analytics/reports/{report}/export.csv": { contentType: "text/csv", description: "The report's rows." },
+  "GET /v1/audit-logs/export": { contentType: "text/csv", description: "Audit log as CSV, or NDJSON with `format=ndjson`; the `X-OpenFiliate-Audit-SHA256` header carries the digest." },
+  "GET /v1/creatives/{id}/file": { contentType: "application/octet-stream", description: "The creative file, with its own media type." },
+};
+
 /**
  * Adds the resource schemas to `components.schemas` and a response body schema to each listed
  * operation that doesn't describe one yet. Operations with their own schema are left alone.
  */
-export function withResourceResponseSchemas(spec: Record<string, unknown>): void {
+export function withResourceResponseSchemas(spec: Record<string, unknown>, opts: { inferred?: boolean } = {}): void {
   const components = ((spec.components ??= {}) as Record<string, Record<string, unknown>>);
   components.schemas = { ...(components.schemas ?? {}), ...OPENAPI_RESOURCE_SCHEMAS };
   const paths = (spec.paths ?? {}) as Record<string, Record<string, Record<string, unknown>>>;
-  for (const [key, { status, schema }] of Object.entries(OPENAPI_RESPONSE_SCHEMAS)) {
+  // Hand-written first; then schemas inferred from recorded responses fill operations still without one.
+  for (const [key, { contentType, description }] of Object.entries(FILE_RESPONSES)) {
     const [method, path] = key.split(" ") as [string, string];
     const op = paths[path]?.[method.toLowerCase()];
     if (!op) continue;
     const responses = ((op.responses ??= {}) as Record<string, Record<string, unknown>>);
-    const existing = responses[status] ?? responses[status === "201" ? "200" : "201"];
+    const target = (responses["200"] ??= { description });
+    const content = (target.content ?? {}) as Record<string, unknown>;
+    if (Object.keys(content).length === 0) target.content = { [contentType]: { schema: { type: "string", ...(contentType === "application/octet-stream" ? { format: "binary" } : {}) } } };
+  }
+  const entries = [
+    ...Object.entries(OPENAPI_RESPONSE_SCHEMAS),
+    ...Object.entries(HANDWRITTEN_EXTRA),
+    ...(opts.inferred === false ? [] : Object.entries(OPENAPI_INFERRED_RESPONSE_SCHEMAS)),
+  ] as Array<[string, { status: string; schema: Schema }]>;
+  for (const [key, { status, schema }] of entries) {
+    const [method, path] = key.split(" ") as [string, string];
+    const op = paths[path]?.[method.toLowerCase()];
+    if (!op) continue;
+    const responses = ((op.responses ??= {}) as Record<string, Record<string, unknown>>);
+    const existing = responses[status] ?? (status === "200" || status === "201" ? responses[status === "201" ? "200" : "201"] : undefined);
     const target = existing ?? { description: "Success" };
     const content = (target.content ?? {}) as Record<string, Record<string, unknown>>;
     if (content["application/json"]?.schema) continue;
