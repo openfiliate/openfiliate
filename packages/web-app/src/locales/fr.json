@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse, et ces visiteurs donnent leur consentement avant tout stockage.",
     "health_eu_consent_warn": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse, mais les identifiants de clic sont stockés sans demander. Les cookies de suivi d’affiliation y nécessitent un consentement : activez « Demander d’abord aux visiteurs de l’UE et du Royaume-Uni » dans Clients, ou ajoutez data-consent à la balise du script.",
     "health_eu_consent_info": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse. Activez « Demander d’abord aux visiteurs de l’UE et du Royaume-Uni » dans Clients si vous avez des visiteurs là-bas."
+  },
+  "reviewReasons": {
+    "manual_review": "En attente de votre validation (réglage du programme)",
+    "customer_under_review": "Une commande précédente du client est en cours de vérification",
+    "self_referral_email": "L'e-mail de l'acheteur correspond à celui du partenaire",
+    "self_referral_company_domain": "Le domaine e-mail professionnel de l'acheteur correspond à celui du partenaire",
+    "self_referral_customer_id": "Le compte de l'acheteur est celui du partenaire",
+    "self_referral_card_fingerprint": "Même carte de paiement que le partenaire",
+    "self_referral_ip_subnet": "Même réseau domestique ou de bureau que le partenaire",
+    "coupon_scraper_referrer": "Le code promo provient d'un site ou d'une extension de coupons",
+    "coupon_velocity_leak_spike": "Pic soudain d'utilisations du code promo (fuite possible)",
+    "click_to_conversion_too_fast": "Achat quelques secondes après le clic (possible bourrage de cookies)",
+    "paid_search_brand_bidding": "Le partenaire a enchéri sur votre marque dans les annonces de recherche",
+    "paid_social_ad_click": "Provient d'une publicité sociale payante, interdite par vos conditions",
+    "shared_payout_destination": "Compte de paiement partagé avec un autre partenaire"
   }
 }

@@ -363,6 +363,10 @@ it("applies the policies end to end through the API", async () => {
   const held = sq.prepare("SELECT cv.id, cv.status, cm.status AS cs FROM conversions cv JOIN commissions cm ON cm.conversion_id = cv.id WHERE cv.external_order_id = 'inv_7'").get() as { id: string; status: string; cs: string };
   expect(held).toMatchObject({ status: "flagged_hold", cs: "flagged_hold" });
   expect(sq.prepare("SELECT rule_code, risk_points FROM fraud_flags WHERE conversion_id = ?").get(held.id)).toEqual({ rule_code: "manual_review", risk_points: 0 });
+  // The order itself says why it waits.
+  expect(JSON.parse((sq.prepare("SELECT risk_reasons_json AS r FROM conversions WHERE id = ?").get(held.id) as { r: string }).r)).toEqual([
+    { ruleCode: "manual_review", points: 0 },
+  ]);
   const approved = await call("POST", `/v1/conversions/${held.id}/review`, { decision: "approve" });
   expect(approved.status).toBe(200);
   expect(sq.prepare("SELECT status FROM commissions WHERE conversion_id = ?").get(held.id)).toEqual({ status: "pending" });
@@ -383,4 +387,21 @@ it("applies the policies end to end through the API", async () => {
 
   // Changes are audited.
   expect((sq.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'program.commission_policy_updated'").get() as { n: number }).n).toBeGreaterThanOrEqual(2);
+});
+
+it("labels every review reason the engine can record, in every console language", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const sources = ["packages/core/src/fraud.ts", "packages/api-engine/src/service.ts"].map((f) => readFileSync(f, "utf8")).join("\n");
+  const codes = new Set([...sources.matchAll(/ruleCode: "([a-z0-9_]+)"/g)].map((m) => m[1]!));
+  codes.add((sources.match(/PAID_SOCIAL_AD_RULE = "([a-z_]+)"/) ?? [])[1] ?? "paid_social_ad_click");
+  expect(codes.size).toBeGreaterThanOrEqual(13);
+  const dir = "packages/web-app/src/locales";
+  const languages = ["en", "de", "fr", "es", "pt-BR", "ja", "ko", "zh-CN", "zh-TW", "ar"];
+  expect(readdirSync(dir).filter((f) => languages.includes(f.replace(/\.json$/, "")))).toHaveLength(10);
+  for (const file of languages.map((l) => `${l}.json`)) {
+    const labels = (JSON.parse(readFileSync(`${dir}/${file}`, "utf8")) as { reviewReasons?: Record<string, string> }).reviewReasons ?? {};
+    for (const code of codes) expect(labels[code], `${file}: reviewReasons.${code}`).toBeTruthy();
+  }
+  const fn = readFileSync("packages/web-app/src/pages/console/reviewReasons.ts", "utf8");
+  for (const code of codes) expect(fn, `reviewReasonLabel handles ${code}`).toContain(`${code}: t(`);
 });

@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} 的点击来自欧盟、英国或瑞士，存储任何内容之前都会先征得这些访客的同意。",
     "health_eu_consent_warn": "{{value}} 的点击来自欧盟、英国或瑞士，但点击 ID 在未征得同意的情况下被存储。这些地区的联盟营销跟踪 Cookie 需要征得同意：请在“客户”中开启“先征得欧盟和英国访客的同意”，或在脚本标签中添加 data-consent。",
     "health_eu_consent_info": "{{value}} 的点击来自欧盟、英国或瑞士。如果你在这些地区有访客，请在“客户”中开启“先征得欧盟和英国访客的同意”。"
+  },
+  "reviewReasons": {
+    "manual_review": "等待你审核（计划设置）",
+    "customer_under_review": "该客户之前的订单正在审核中",
+    "self_referral_email": "买家邮箱与合作伙伴的一致",
+    "self_referral_company_domain": "买家的公司邮箱域名与合作伙伴的一致",
+    "self_referral_customer_id": "买家账户是合作伙伴本人的",
+    "self_referral_card_fingerprint": "与合作伙伴使用同一张支付卡",
+    "self_referral_ip_subnet": "与合作伙伴处于同一家庭或办公网络",
+    "coupon_scraper_referrer": "优惠码来自优惠券网站或浏览器插件",
+    "coupon_velocity_leak_spike": "优惠码使用量突增（可能已泄露）",
+    "click_to_conversion_too_fast": "点击后几秒内就购买（可能是 Cookie 填充）",
+    "paid_search_brand_bidding": "合作伙伴在搜索广告中竞价你的品牌词",
+    "paid_social_ad_click": "来自你的条款禁止的付费社交广告",
+    "shared_payout_destination": "与其他合作伙伴共用收款账户"
   }
 }

@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza, y a esos visitantes se les pide consentimiento antes de guardar nada.",
     "health_eu_consent_warn": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza, pero los ID de clic se guardan sin preguntar. Allí las cookies de seguimiento de afiliados requieren consentimiento: activa «Preguntar primero a los visitantes de la UE y el Reino Unido» en Clientes o añade data-consent a la etiqueta del script.",
     "health_eu_consent_info": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza. Activa «Preguntar primero a los visitantes de la UE y el Reino Unido» en Clientes si tienes visitantes allí."
+  },
+  "reviewReasons": {
+    "manual_review": "Esperando tu aprobación (configuración del programa)",
+    "customer_under_review": "Un pedido anterior del cliente está en revisión",
+    "self_referral_email": "El correo del comprador coincide con el del socio",
+    "self_referral_company_domain": "El dominio de correo de empresa del comprador coincide con el del socio",
+    "self_referral_customer_id": "La cuenta del comprador es la del propio socio",
+    "self_referral_card_fingerprint": "Misma tarjeta de pago que el socio",
+    "self_referral_ip_subnet": "Misma red de casa u oficina que el socio",
+    "coupon_scraper_referrer": "El código promocional vino de un sitio o extensión de cupones",
+    "coupon_velocity_leak_spike": "Aumento repentino de usos del código promocional (posible filtración)",
+    "click_to_conversion_too_fast": "Compra segundos después del clic (posible cookie stuffing)",
+    "paid_search_brand_bidding": "El socio pujó por tu marca en anuncios de búsqueda",
+    "paid_social_ad_click": "Vino de un anuncio pagado en redes sociales, que tus condiciones prohíben",
+    "shared_payout_destination": "Cuenta de pago compartida con otro socio"
   }
 }

@@ -62,6 +62,7 @@ import {
   isRefundable,
   orderMatchesFilter,
   riskReasons,
+  reviewReasonLabel,
   useOrderActions,
   type CommissionItem,
   type ConversionItem,
@@ -1566,7 +1567,7 @@ export function ConversionsTab({
       cell: (i) => {
         const score = Number(i.getValue());
         const cls = score >= 70 ? "of-badge-err" : score >= 40 ? "of-badge-warn" : "of-badge-ok";
-        const reasons = riskReasons(i.row.original);
+        const reasons = riskReasons(i.row.original, t);
         return (
           <span className={`of-badge ${cls}`} style={{ width: "fit-content" }} title={reasons.join(", ") || undefined}>
             {score >= 70
@@ -2016,7 +2017,7 @@ export function ConversionsTab({
               style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 6, fontSize: 12.5, padding: "4px 0", borderBottom: "1px solid var(--border)" }}
             >
               <span>
-                <strong>{ff.rule_code.replace(/_/g, " ")}</strong> {t("console.riskPoints", { points: ff.risk_points }, "(+{{points}} risk)")} •{" "}
+                <strong>{reviewReasonLabel(ff.rule_code, t)}</strong> {t("console.riskPoints", { points: ff.risk_points }, "(+{{points}} risk)")} •{" "}
                 {partnerLabel(ff.affiliate_id)} • <span className="of-muted">{formatDate(ff.created_at)}</span>
                 {ff.conversion_id && allOrders.some((o) => o.id === ff.conversion_id) && (
                   <>

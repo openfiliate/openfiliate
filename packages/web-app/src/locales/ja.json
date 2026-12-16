@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "クリックの {{value}} が EU・英国・スイスからで、これらの訪問者には保存前に同意を求めています。",
     "health_eu_consent_warn": "クリックの {{value}} が EU・英国・スイスからですが、クリック ID を同意なしで保存しています。これらの地域ではアフィリエイト追跡 Cookie に同意が必要です。「顧客」で「EU・英国の訪問者には先に同意を求める」をオンにするか、スクリプトタグに data-consent を追加してください。",
     "health_eu_consent_info": "クリックの {{value}} が EU・英国・スイスからです。これらの地域に訪問者がいる場合は、「顧客」で「EU・英国の訪問者には先に同意を求める」をオンにしてください。"
+  },
+  "reviewReasons": {
+    "manual_review": "承認待ち（プログラムの設定）",
+    "customer_under_review": "この顧客の以前の注文が確認待ちです",
+    "self_referral_email": "購入者のメールアドレスがパートナーと一致",
+    "self_referral_company_domain": "購入者の会社メールのドメインがパートナーと一致",
+    "self_referral_customer_id": "購入者のアカウントがパートナー本人のもの",
+    "self_referral_card_fingerprint": "パートナーと同じ支払いカード",
+    "self_referral_ip_subnet": "パートナーと同じ自宅またはオフィスのネットワーク",
+    "coupon_scraper_referrer": "プロモコードがクーポンサイトや拡張機能から来ています",
+    "coupon_velocity_leak_spike": "プロモコードの使用が急増（流出の可能性）",
+    "click_to_conversion_too_fast": "クリックから数秒で購入（Cookie スタッフィングの可能性）",
+    "paid_search_brand_bidding": "パートナーが検索広告であなたのブランドに入札",
+    "paid_social_ad_click": "規約で禁止されている有料ソーシャル広告から来ています",
+    "shared_payout_destination": "支払い先口座を別のパートナーと共有"
   }
 }

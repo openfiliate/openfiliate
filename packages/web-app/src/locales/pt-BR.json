@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} dos cliques vêm da UE, do Reino Unido ou da Suíça, e esses visitantes dão consentimento antes de qualquer armazenamento.",
     "health_eu_consent_warn": "{{value}} dos cliques vêm da UE, do Reino Unido ou da Suíça, mas os IDs de clique são armazenados sem perguntar. Lá, cookies de rastreamento de afiliados exigem consentimento: ative \"Perguntar primeiro aos visitantes da UE e do Reino Unido\" em Clientes ou adicione data-consent à tag do script.",
     "health_eu_consent_info": "{{value}} dos cliques vêm da UE, do Reino Unido ou da Suíça. Ative \"Perguntar primeiro aos visitantes da UE e do Reino Unido\" em Clientes se você tiver visitantes lá."
+  },
+  "reviewReasons": {
+    "manual_review": "Aguardando sua aprovação (configuração do programa)",
+    "customer_under_review": "Um pedido anterior do cliente está em revisão",
+    "self_referral_email": "O e-mail do comprador coincide com o do parceiro",
+    "self_referral_company_domain": "O domínio de e-mail corporativo do comprador coincide com o do parceiro",
+    "self_referral_customer_id": "A conta do comprador é do próprio parceiro",
+    "self_referral_card_fingerprint": "Mesmo cartão de pagamento do parceiro",
+    "self_referral_ip_subnet": "Mesma rede de casa ou escritório do parceiro",
+    "coupon_scraper_referrer": "O cupom veio de um site ou extensão de cupons",
+    "coupon_velocity_leak_spike": "Aumento repentino de usos do cupom (possível vazamento)",
+    "click_to_conversion_too_fast": "Compra segundos após o clique (possível cookie stuffing)",
+    "paid_search_brand_bidding": "O parceiro deu lances na sua marca em anúncios de busca",
+    "paid_social_ad_click": "Veio de um anúncio pago em rede social, proibido pelos seus termos",
+    "shared_payout_destination": "Conta de pagamento compartilhada com outro parceiro"
   }
 }

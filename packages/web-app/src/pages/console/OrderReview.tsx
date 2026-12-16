@@ -6,6 +6,8 @@ import { apiFetch } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
 import { ConsoleLink } from "./ConsoleShared";
+import { reviewReasonLabel } from "./reviewReasons";
+export { reviewReasonLabel };
 import type { ProgramItem } from "./OverviewAndPrograms";
 import { ConfirmDialog, useStableCallback, type ConfirmRequest, type FlowNotify, type FlowPartner } from "./PartnerFlows";
 
@@ -113,7 +115,7 @@ export function canReinstate(cv: ConversionItem): boolean {
 }
 
 /** Plain-language fraud signals from `risk_reasons_json`. */
-export function riskReasons(cv: ConversionItem): string[] {
+export function riskReasons(cv: ConversionItem, t?: Parameters<typeof reviewReasonLabel>[1]): string[] {
   try {
     const parsed = JSON.parse(cv.risk_reasons_json || "[]") as Array<
       string | { ruleCode?: string; points?: number; detail?: string; evidence?: { platform?: unknown } }
@@ -121,8 +123,10 @@ export function riskReasons(cv: ConversionItem): string[] {
     return Array.isArray(parsed)
       ? parsed.map((r) =>
           typeof r === "string"
-            ? r.replace(/_/g, " ")
-            : `${String(r.ruleCode ?? r.detail ?? "risk signal").replace(/_/g, " ")}${
+            ? t
+              ? reviewReasonLabel(r, t)
+              : r.replace(/_/g, " ")
+            : `${r.ruleCode && t ? reviewReasonLabel(r.ruleCode, t) : String(r.ruleCode ?? r.detail ?? "risk signal").replace(/_/g, " ")}${
                 // Paid social ad clicks name the ad network (tiktok, meta, x, ...).
                 typeof r.evidence?.platform === "string" && r.evidence.platform ? ` · ${r.evidence.platform}` : ""
               }${r.points ? ` (+${r.points})` : ""}`,
@@ -531,7 +535,7 @@ export function OrderDetailDrawer({
   }
 
   const remaining = Math.max(0, order.net_basis_amount_minor - (order.refunded_amount_minor ?? 0));
-  const reasons = riskReasons(order);
+  const reasons = riskReasons(order, t);
   const orderCommissions = commissions.filter((c) => c.conversion_id === order.id);
   const busy = actions.isLocked(`review-cv-${order.id}`);
   const riskTone = order.risk_score >= 70 ? "of-badge-err" : order.risk_score >= 40 ? "of-badge-warn" : "of-badge-ok";

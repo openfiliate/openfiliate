@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
+import { reviewReasonLabel } from "./reviewReasons";
 import { PartnerReviewFacts } from "./PartnerReviewFacts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Copy, GitBranch, Link2, ShieldAlert, ShieldCheck, Sparkles, Tag, Trash2, Users, Wallet } from "lucide-react";
@@ -1092,7 +1093,7 @@ export function PartnerDetailDrawer({
               partnerFlags.map((ff) => (
                 <div key={ff.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12.5 }}>
                   <span>
-                    <strong>{ff.rule_code.replace(/_/g, " ")}</strong> {t("console.riskPoints", { points: ff.risk_points }, "(+{{points}} risk)")} ·{" "}
+                    <strong>{reviewReasonLabel(ff.rule_code, t)}</strong> {t("console.riskPoints", { points: ff.risk_points }, "(+{{points}} risk)")} ·{" "}
                     <span className="of-muted">{formatDate(ff.created_at)}</span>
                   </span>
                   <Status status={ff.resolution} />

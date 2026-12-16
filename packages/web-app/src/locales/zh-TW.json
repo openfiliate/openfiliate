@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} 的點擊來自歐盟、英國或瑞士，儲存任何內容之前都會先徵得這些訪客的同意。",
     "health_eu_consent_warn": "{{value}} 的點擊來自歐盟、英國或瑞士，但點擊 ID 在未徵得同意的情況下被儲存。這些地區的聯盟行銷追蹤 Cookie 需要取得同意：請在「客戶」中開啟「先徵得歐盟和英國訪客的同意」，或在指令碼標籤中加入 data-consent。",
     "health_eu_consent_info": "{{value}} 的點擊來自歐盟、英國或瑞士。如果你在這些地區有訪客，請在「客戶」中開啟「先徵得歐盟和英國訪客的同意」。"
+  },
+  "reviewReasons": {
+    "manual_review": "等待你審查（計畫設定）",
+    "customer_under_review": "該客戶先前的訂單正在審查中",
+    "self_referral_email": "買家電子郵件與合作夥伴的相同",
+    "self_referral_company_domain": "買家的公司電子郵件網域與合作夥伴的相同",
+    "self_referral_customer_id": "買家帳戶是合作夥伴本人的",
+    "self_referral_card_fingerprint": "與合作夥伴使用同一張付款卡",
+    "self_referral_ip_subnet": "與合作夥伴位於同一家庭或辦公網路",
+    "coupon_scraper_referrer": "優惠碼來自優惠券網站或瀏覽器擴充功能",
+    "coupon_velocity_leak_spike": "優惠碼使用量突增（可能已外流）",
+    "click_to_conversion_too_fast": "點擊後幾秒內就購買（可能是 Cookie 填塞）",
+    "paid_search_brand_bidding": "合作夥伴在搜尋廣告中競價你的品牌字",
+    "paid_social_ad_click": "來自你的條款禁止的付費社群廣告",
+    "shared_payout_destination": "與其他合作夥伴共用收款帳戶"
   }
 }

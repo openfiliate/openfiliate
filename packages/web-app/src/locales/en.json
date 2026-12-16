@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} of clicks come from the EU, UK or Switzerland, and those visitors are asked for consent before anything is stored.",
     "health_eu_consent_warn": "{{value}} of clicks come from the EU, UK or Switzerland, but click ids are stored without asking. Affiliate tracking cookies need consent there: turn on \"Ask EU and UK visitors first\" under Customers, or add data-consent to the script tag.",
     "health_eu_consent_info": "{{value}} of clicks come from the EU, UK or Switzerland. Turn on \"Ask EU and UK visitors first\" under Customers if you have visitors there."
+  },
+  "reviewReasons": {
+    "manual_review": "Waiting for your approval (program setting)",
+    "customer_under_review": "The customer's earlier order is in review",
+    "self_referral_email": "Buyer's email matches the partner's",
+    "self_referral_company_domain": "Buyer's company email domain matches the partner's",
+    "self_referral_customer_id": "Buyer's account is the partner's own",
+    "self_referral_card_fingerprint": "Same payment card as the partner",
+    "self_referral_ip_subnet": "Same home or office network as the partner",
+    "coupon_scraper_referrer": "Promo code came from a coupon site or extension",
+    "coupon_velocity_leak_spike": "Sudden spike in uses of the promo code (possible leak)",
+    "click_to_conversion_too_fast": "Bought within seconds of the click (possible cookie stuffing)",
+    "paid_search_brand_bidding": "Partner bid on your brand in search ads",
+    "paid_social_ad_click": "Came from a paid social ad, which your terms forbid",
+    "shared_payout_destination": "Payout account shared with another partner"
   }
 }

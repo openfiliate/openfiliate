@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz, und diese Besucher werden vor dem Speichern um Einwilligung gebeten.",
     "health_eu_consent_warn": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz, aber Klick-IDs werden ohne Nachfrage gespeichert. Affiliate-Tracking-Cookies brauchen dort eine Einwilligung: Aktiviere „EU- und UK-Besucher zuerst fragen“ unter Kunden oder ergänze data-consent im Skript-Tag.",
     "health_eu_consent_info": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz. Aktiviere „EU- und UK-Besucher zuerst fragen“ unter Kunden, wenn du dort Besucher hast."
+  },
+  "reviewReasons": {
+    "manual_review": "Wartet auf deine Freigabe (Programmeinstellung)",
+    "customer_under_review": "Eine frühere Bestellung des Kunden wird geprüft",
+    "self_referral_email": "E-Mail des Käufers stimmt mit der des Partners überein",
+    "self_referral_company_domain": "Firmen-E-Mail-Domain des Käufers stimmt mit der des Partners überein",
+    "self_referral_customer_id": "Das Konto des Käufers gehört dem Partner selbst",
+    "self_referral_card_fingerprint": "Gleiche Zahlungskarte wie der Partner",
+    "self_referral_ip_subnet": "Gleiches Heim- oder Büronetzwerk wie der Partner",
+    "coupon_scraper_referrer": "Promo-Code stammt von einer Gutscheinseite oder -erweiterung",
+    "coupon_velocity_leak_spike": "Plötzlich viele Einlösungen des Promo-Codes (mögliches Leck)",
+    "click_to_conversion_too_fast": "Kauf Sekunden nach dem Klick (mögliches Cookie-Stuffing)",
+    "paid_search_brand_bidding": "Partner hat in Suchanzeigen auf deine Marke geboten",
+    "paid_social_ad_click": "Kam über eine bezahlte Social-Media-Anzeige, die deine Bedingungen verbieten",
+    "shared_payout_destination": "Auszahlungskonto wird mit einem anderen Partner geteilt"
   }
 }

@@ -3710,5 +3710,20 @@
     "health_eu_consent_ok": "클릭의 {{value}}가 EU, 영국 또는 스위스에서 발생하며, 해당 방문자에게는 저장 전에 동의를 받습니다.",
     "health_eu_consent_warn": "클릭의 {{value}}가 EU, 영국 또는 스위스에서 발생하지만 클릭 ID를 동의 없이 저장하고 있습니다. 해당 지역에서는 제휴 추적 쿠키에 동의가 필요합니다. 고객 메뉴에서 \"EU 및 영국 방문자에게 먼저 동의 받기\"를 켜거나 스크립트 태그에 data-consent를 추가하세요.",
     "health_eu_consent_info": "클릭의 {{value}}가 EU, 영국 또는 스위스에서 발생합니다. 해당 지역에 방문자가 있다면 고객 메뉴에서 \"EU 및 영국 방문자에게 먼저 동의 받기\"를 켜세요."
+  },
+  "reviewReasons": {
+    "manual_review": "승인 대기 중(프로그램 설정)",
+    "customer_under_review": "이 고객의 이전 주문이 검토 중입니다",
+    "self_referral_email": "구매자 이메일이 파트너와 일치",
+    "self_referral_company_domain": "구매자의 회사 이메일 도메인이 파트너와 일치",
+    "self_referral_customer_id": "구매자 계정이 파트너 본인의 계정",
+    "self_referral_card_fingerprint": "파트너와 같은 결제 카드",
+    "self_referral_ip_subnet": "파트너와 같은 집 또는 사무실 네트워크",
+    "coupon_scraper_referrer": "프로모션 코드가 쿠폰 사이트나 확장 프로그램에서 유입",
+    "coupon_velocity_leak_spike": "프로모션 코드 사용량 급증(유출 가능성)",
+    "click_to_conversion_too_fast": "클릭 후 몇 초 만에 구매(쿠키 스터핑 가능성)",
+    "paid_search_brand_bidding": "파트너가 검색 광고에서 브랜드 키워드에 입찰",
+    "paid_social_ad_click": "약관에서 금지한 유료 소셜 광고에서 유입",
+    "shared_payout_destination": "다른 파트너와 지급 계좌를 공유"
   }
 }

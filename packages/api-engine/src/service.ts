@@ -4535,7 +4535,13 @@ export class OpenFiliateService {
         netBasisMinor,
         convStatus,
         fraudResult.riskScore,
-        JSON.stringify(fraudResult.signals),
+        // A sale held only for the brand's approval (or because the customer's earlier order is in
+        // review) keeps that reason, so the order shows why it waits.
+        JSON.stringify(
+          fraudResult.signals.length === 0 && (customerHasOpenReview || reviewRequiredByProgram)
+            ? [{ ruleCode: customerHasOpenReview ? "customer_under_review" : "manual_review", points: 0 }]
+            : fraudResult.signals,
+        ),
         maturesAt,
         now,
         evidenceClickId,
