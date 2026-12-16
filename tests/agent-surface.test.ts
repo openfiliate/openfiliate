@@ -226,7 +226,7 @@ describe("MCP tools map to real permissions", () => {
       rotate_leaked_coupon: ["POST", "/v1/coupons/x/rotate"],
     };
     for (const [tool, [m, p]] of Object.entries(rest)) expect(`${tool}: ${MCP_TOOL_REQUIRED_PERMISSION[tool]}`).toBe(`${tool}: ${resolveRequiredPermission(m, p)}`);
-    expect(tools.length).toBe(26);
+    expect(tools.length).toBe(28);
     // The server card (SEP-2127) describes identity and transport only; tools are listed at runtime.
     const card = buildMcpServerCardJson() as Record<string, any>;
     expect(card).toMatchObject({ name: "com.openfiliate/openfiliate", version: MCP_SERVER_INFO.version });

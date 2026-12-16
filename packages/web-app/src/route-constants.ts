@@ -5,6 +5,7 @@ export const OSS_CONSOLE_SECTIONS = [
   "programs",
   "partners",
   "conversions",
+  "customers",
   "ledger",
   "workflows",
   "analytics",
@@ -64,6 +65,14 @@ export const OSS_CONSOLE_SECTION_META: Readonly<Record<ConsoleSection, ConsoleSe
     description: "Sales credited to partners. Review anything that looks suspicious.",
     group: "main",
   },
+  customers: {
+    slug: "customers",
+    labelKey: "nav.customersShort",
+    label: "Customers",
+    descriptionKey: "navDesc.customers",
+    description: "How each customer found you: every partner click, code, sign-up and sale.",
+    group: "main",
+  },
   ledger: {
     slug: "payouts",
     labelKey: "nav.payoutsShort",
@@ -111,6 +120,7 @@ export const OSS_CONSOLE_NAV_ORDER: readonly ConsoleSection[] = [
   "overview",
   "partners",
   "conversions",
+  "customers",
   "ledger",
   "programs",
   "analytics",
@@ -156,6 +166,8 @@ export interface ConsoleTarget {
   partnerId?: string;
   partnerTab?: PartnerDrawerTab;
   settingsSub?: SettingsSubtab;
+  /** Customers → one customer's journey (`/app/customers/$customerId`). */
+  customerId?: string;
 }
 
 /**
@@ -172,6 +184,8 @@ export const OSS_CONSOLE_SECTION_ALIASES: Readonly<Record<string, ConsoleTarget>
   workflows: { section: "workflows" },
   analytics: { section: "analytics" },
   attribution: { section: "analytics" },
+  journeys: { section: "customers" },
+  leads: { section: "customers" },
   creatives: { section: "creatives" },
   "media-kit": { section: "creatives" },
   developers: { section: "developers" },
@@ -212,6 +226,7 @@ export function consolePath(target: ConsoleTarget): string {
   if (target.section === "developers" && target.settingsSub) {
     return `${base}/${OSS_SETTINGS_SUBTAB_SLUGS[target.settingsSub]}`;
   }
+  if (target.section === "customers" && target.customerId) return `${base}/${encodeURIComponent(target.customerId)}`;
   return base;
 }
 
@@ -257,6 +272,7 @@ export function parseConsolePath(pathname: string): ConsoleTarget | null {
     const sub = findKey(OSS_SETTINGS_SUBTAB_SLUGS, segs[1]!);
     return sub ? { section, settingsSub: sub } : null;
   }
+  if (section === "customers" && segs.length === 2) return { section, customerId: segs[1]! };
   return null;
 }
 

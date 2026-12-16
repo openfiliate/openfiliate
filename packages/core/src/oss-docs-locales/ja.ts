@@ -289,7 +289,7 @@ export const JA_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "connect-mcp-to-self-host": {
           heading: "Claude Code・Cursor・Antigravity をセルフホスト Worker に接続する",
           paragraphs: [
-            "AI / MCP ゲートウェイをエンタープライズ向け高額プランに限定する一般的な SaaS とは異なり、`@openfiliate/api-engine` は全 26 ツールを備えた Streamable HTTP MCP v2.2 サーバー（`POST /v1/mcp` および `/mcp`）、`skill://` Skills-over-MCP リソース、および SEP-1865 Program Pulse UI をセルフホスト Worker 内に直接組み込んでいます。",
+            "AI / MCP ゲートウェイをエンタープライズ向け高額プランに限定する一般的な SaaS とは異なり、`@openfiliate/api-engine` は全 28 ツールを備えた Streamable HTTP MCP v2.2 サーバー（`POST /v1/mcp` および `/mcp`）、`skill://` Skills-over-MCP リソース、および SEP-1865 Program Pulse UI をセルフホスト Worker 内に直接組み込んでいます。",
             "`/app` 管理画面で必要なスコープ（例：`programs:read`、`affiliates:read`、`conversions:read`、`ledger:read`）に絞った `of_sk_live_...` API キーを発行し、MCP クライアントの接続先に `{{API_ORIGIN}}/v1/mcp` を指定してください：",
           ],
         },

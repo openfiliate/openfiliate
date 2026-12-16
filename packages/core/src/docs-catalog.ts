@@ -1514,7 +1514,7 @@ jobs:
     title: "AI Assistants: Remote MCP Server, Agent Skills and llms.txt",
     shortTitle: "AI assistants & MCP",
     summary:
-      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (26 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
+      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (28 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     callouts: [
@@ -2034,7 +2034,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
             ["`POST /v1/webhooks/:id/rotate-secret`", "`developers:write`", "Rotate a webhook signing secret; the old one keeps working for 24 hours."],
             ["`GET /v1/ledger/entries`", "`ledger:read`", "Inspect immutable double-entry ledger journal lines."],
             ["`POST /v1/payout-batches`", "`payouts:execute`", "Run a payout batch (`dryRun: true` previews it); partners missing a required tax form are held."],
-            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (26 tools, including `search_partners` & `search_conversions`)."],
+            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (28 tools, including `search_partners` & `search_conversions`)."],
           ],
         },
       },
@@ -2385,6 +2385,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "",
     "- `npx @openfiliate/cli@latest login`: sign in with OAuth in the browser (no key to paste). No browser on this machine (SSH, containers, an agent's remote sandbox)? `login --device` prints a page and a code; the person opens the page on any device, enters the code and approves. Agents get it as one JSON line on stderr (`\"status\":\"action_required\"`) to show the user. Never ask the user to paste a key into the chat.",
     "- No account yet? `npx @openfiliate/cli@latest sandbox create` (OpenFiliate Cloud) makes a test-only workspace with test keys and no sign-up (or `POST https://app.openfiliate.com/control/sandboxes`). Give the person the claim link it prints (also one `\"reason\":\"claim_sandbox\"` JSON line on stderr) so they can keep it; unclaimed it sends no email, serves no public links and is erased after 7 days. Claiming revokes the sandbox key: run `login` afterwards.",
+    `- Conversion paths: \`GET ${apiOrigin}/v1/customers/{id}/journey\` returns one customer's partner clicks, codes, sign-up, milestones, sales and refunds in order (credited step marked); \`GET ${apiOrigin}/v1/analytics/conversion-paths\` summarizes touches and time to the first sale and each partner's introducer / closer / assist roles; \`POST ${apiOrigin}/v1/events\` records a milestone (never a commission). MCP: \`get_customer_journey\`, \`get_conversion_paths\`.`,
     "- `npx @openfiliate/cli@latest <command> --json`: one JSON document on stdout; errors as JSON on stderr with `code`, `hint`, `request_id`. Exit codes: 0 ok, 2 usage, 3 auth, 4 API refused, 5 network, 6 a check failed, 130 cancelled. It never prompts without a terminal.",
     "- `npx @openfiliate/cli@latest init`: detect the stack, pick a program, write test keys to the env file and an OpenFiliate block to AGENTS.md (and an `@AGENTS.md` import into an existing CLAUDE.md, which Claude Code needs to read it).",
     "- `npx @openfiliate/cli@latest doctor`: check keys, tracking script, webhooks and test mode; run it before calling an integration done.",

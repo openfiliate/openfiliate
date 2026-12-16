@@ -318,6 +318,12 @@ of("identify", user.id, { identitySignature });
 2. Visit \`https://yourdomain.com/?via=testpartner\` and verify the \`_of_clk\` cookie is set.
 3. Trigger a test conversion or a Stripe test-mode checkout and confirm via \`GET ${c.apiOrigin}/v1/conversions\` (or MCP \`search_conversions\`) that it is attributed with the right net amount, and the ledger still balances (\`audit_program_ledger\`).
 4. Run \`npx @openfiliate/cli@latest doctor\` and fix anything it reports before calling the work done.
+5. Open the customer's journey (\`GET ${c.apiOrigin}/v1/customers/{customerId}/journey\`, MCP \`get_customer_journey\`, or Customers in the console): the click, the sign-up and the sale should appear in order, with the credited step marked.
+
+### Step E — Conversion Paths (optional)
+- Name the sign-up step: \`of("identify", user.id, { eventName: "Sign up" })\` (or \`eventName\` on \`POST /v1/customers\`).
+- Milestones that matter before a sale (\`Onboarding completed\`, \`Demo booked\`): \`POST ${c.apiOrigin}/v1/events { customerExternalId, eventName, eventId }\` from the server. Use a stable \`eventId\` so retries count once; never put personal data in names or properties. Milestones never create commissions.
+- Keep the tracking script on every page that partners link to: it chains a visitor's clicks (\`previousClickId\`), so the journey shows every partner who helped, not only the one credited.
 
 Provider webhook paths and checkout fields: [references/provider-payloads.md](references/provider-payloads.md) (bundled copy) or \`${c.docsOrigin}/ecommerce-mor.md\`.
 `;
@@ -654,7 +660,7 @@ export async function buildAgentSkillsDiscoveryIndex(
 }
 
 /** MCP server versions: the same in `initialize`, `server/discover`, result `_meta` and the server cards. */
-export const OPENFILIATE_MCP_SERVER_VERSION = "2.3.0";
+export const OPENFILIATE_MCP_SERVER_VERSION = "2.4.0";
 export const OPENFILIATE_PARTNER_MCP_SERVER_VERSION = "1.1.0";
 /** Every MCP protocol revision the servers answer (newest first): 2026-07-28 statelessly, older ones after `initialize`. */
 export const OPENFILIATE_MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;

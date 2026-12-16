@@ -451,7 +451,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "connect-mcp-to-self-host": {
           heading: "ربط Claude Code وCursor وAntigravity بخادم Worker المستضاف ذاتياً",
           paragraphs: [
-            "على عكس أدوات SaaS التي تحجب بوابات الذكاء الاصطناعي وMCP خلف خطط المؤسسات السحابية، يدمج `@openfiliate/api-engine` خادم Streamable HTTP MCP v2.2 الكامل المزوّد بـ 26 أداة (`POST /v1/mcp` و`/mcp`)، وموارد المهارات عبر `skill://`، وواجهة SEP-1865 Program Pulse مباشرة داخل خادم Worker المستضاف ذاتياً.",
+            "على عكس أدوات SaaS التي تحجب بوابات الذكاء الاصطناعي وMCP خلف خطط المؤسسات السحابية، يدمج `@openfiliate/api-engine` خادم Streamable HTTP MCP v2.2 الكامل المزوّد بـ 28 أداة (`POST /v1/mcp` و`/mcp`)، وموارد المهارات عبر `skill://`، وواجهة SEP-1865 Program Pulse مباشرة داخل خادم Worker المستضاف ذاتياً.",
             "أصدر مفتاح API محدد الصلاحيات من نوع `of_sk_live_...` في `/app` (مثل `programs:read` و`affiliates:read` و`conversions:read` و`ledger:read`) ووجّه عميل MCP لديك إلى العنوان `{{API_ORIGIN}}/v1/mcp`:",
           ],
         },

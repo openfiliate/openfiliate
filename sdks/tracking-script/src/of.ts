@@ -333,7 +333,12 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     const mp = paramNames.find(gp);
     const handle = mp && gp(mp);
     const s1 = gp("sub1") || gp("tm_subid1");
-    if (exCid) saveClk(exCid, winDays, urlPromo);
+    // The click this browser had before: the server chains a visitor's clicks into one conversion path.
+    const prev = getCid();
+    if (exCid) {
+      if (prev && prev != exCid && pubKey && consent) post("clicks/confirm", { clickId: exCid, previousClickId: prev }).catch(() => {});
+      saveClk(exCid, winDays, urlPromo);
+    }
 
     if (!exCid && handle && pubKey) {
       try {
@@ -347,6 +352,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
           sub3: gp("sub3"),
           sub4: gp("sub4"),
           sub5: gp("sub5"),
+          previousClickId: prev,
         });
         if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
         if (j?.banner && !urlPromo) renderBnr((memBnr = j.banner));

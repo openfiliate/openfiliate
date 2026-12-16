@@ -18,6 +18,7 @@ import {
   isFreemailDomain,
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
 } from "@openfiliate/core";
+import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
 import type { OpenFiliateService } from "./service.js";
 import { LEGACY_MCP_PROTOCOL_VERSIONS, buildMcpDiscoverResult, type McpCachePolicy, type McpServerIdentity } from "./mcp-protocol.js";
 import { checkAuthRateLimit, hasActorPermission, type AuthenticatedActor } from "./auth.js";
@@ -99,6 +100,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "7. Test vs live mode: every result reflects ONE mode, shown as `envMode` (`test` or `live`). The mode comes from the credential (test keys start `of_sk_test_`, OAuth grants use the console's mode). Test data never pays anyone; say which mode you are in when reporting numbers.",
   "8. Setting up tracking in a codebase: call `get_integration_status` (or use the `set-up-tracking` prompt, or read `openfiliate://integration-status`). It returns the program's publishable key, the exact snippets to add, what is already working, and the next steps.",
   "9. Questions about how OpenFiliate works (providers, SDKs, webhooks, payouts, tax): `search_docs` finds the right page; pass `guide` to read it in full.",
+  "10. How customers found the brand: `get_customer_journey` shows one customer's path (every partner click, code, sign-up, milestone, sale and refund, with which step earned the commission); `get_conversion_paths` summarizes paths across customers (touches and days to the first sale, common partner sequences, each partner's introducer / closer / assist roles). Roles never change who is paid.",
 ].join("\n");
 
 export const MUTATING_MCP_TOOLS = new Set([
@@ -155,6 +157,8 @@ export const MCP_TOOL_REQUIRED_PERMISSION: Record<string, RbacPermission> = {
   create_program: "programs:write",
   // Read-only: what the integration-status resource needs; the docs are public (lowest read scope).
   get_integration_status: "programs:read",
+  get_customer_journey: "conversions:read",
+  get_conversion_paths: "programs:read",
   search_docs: "programs:read",
 };
 
@@ -1018,6 +1022,57 @@ const MCP_TOOLS = [
         checks: { type: "array", items: { type: "object" } },
         snippets: { type: "object" },
         nextSteps: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "get_customer_journey",
+    title: "Get Customer Journey",
+    description:
+      "One customer's conversion path in time order: every partner click (with partner, campaign tags, landing page, country and device type), promo codes, the sign-up, trial start, milestones, sales and refunds. `credited` marks the click, code or sale that earned the commission. `summary` gives touches, partners, first and last touch, and the time and number of touches before the first sale. Identify the customer by `customerId` (`cus_…`) or `customerExternalId` (the brand's own id).",
+    annotations: { ...READ_ANNOTATIONS, title: "Get Customer Journey" },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        customerId: { type: "string", description: "Customer ID (`cus_…`)." },
+        customerExternalId: { type: "string", description: "The brand's own customer id, as sent at sign-up." },
+        programId: { type: "string", description: "Program ID (`prg_…`); narrows `customerExternalId`." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        envMode: { type: "string", enum: ["live", "test"] },
+        customer: { type: "object" },
+        summary: { type: "object" },
+        events: { type: "array", items: { type: "object" } },
+        omittedClicks: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "get_conversion_paths",
+    title: "Get Conversion Paths",
+    description:
+      "How customers reach their first sale, across customers whose first sale is in the last `days` days (default 90): how many touches and how long it took, the most common sequences of partners (by name, link or code), and each partner's sales credited plus their roles in multi-partner paths: introducer (first), influencer (middle), closer (last), assists (in the path but not credited). Roles are labels only; commissions follow the program's attribution model.",
+    annotations: { ...READ_ANNOTATIONS, title: "Get Conversion Paths" },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        programId: { type: "string", description: "Program ID (`prg_…`); optional (all programs)." },
+        days: { type: "integer", minimum: 1, maximum: 730, description: "Look-back window for first sales (default 90)." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        envMode: { type: "string", enum: ["live", "test"] },
+        customers: { type: "integer" },
+        medianDaysToConvert: { type: ["number", "null"] },
+        topPaths: { type: "array", items: { type: "object" } },
+        partners: { type: "array", items: { type: "object" } },
       },
     },
   },
@@ -3101,6 +3156,45 @@ export async function handleMcpRequest(
         data = await buildIntegrationStatus(db, ctx, originUrl, args.programId, {
           canReadConversions: !actor || hasActorPermission(actor, "conversions:read"),
         });
+      } else if (toolName === "get_customer_journey") {
+        const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
+        const programArg = ctx.restrictedProgramId ?? (typeof args.programId === "string" && args.programId ? args.programId : null);
+        let customerId = typeof args.customerId === "string" ? args.customerId.trim() : "";
+        const externalId = typeof args.customerExternalId === "string" ? args.customerExternalId.trim() : "";
+        if (!customerId && !externalId) throw new McpToolError("invalid_arguments", "Send `customerId` or `customerExternalId`. Nothing was changed.");
+        if (!customerId) {
+          const row = await db
+            .prepare("SELECT id FROM customers WHERE org_id = ? AND env_mode = ? AND external_id = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1")
+            .bind(ctx.orgId, ctx.envMode, externalId, programArg, programArg)
+            .first<{ id: string }>();
+          customerId = row?.id ?? "";
+        }
+        const journey = customerId ? await loadCustomerJourney(db, scope, customerId) : null;
+        if (!journey || (programArg && journey.customer.programId !== programArg)) {
+          throw new McpToolError("not_found", "No customer with that id in this workspace and mode. Use search_conversions to find customers who bought.");
+        }
+        data = { envMode: ctx.envMode, ...journey };
+      } else if (toolName === "get_conversion_paths") {
+        const days = Math.min(730, Math.max(1, Number(args.days) || 90));
+        const programArg = ctx.restrictedProgramId ?? (typeof args.programId === "string" && args.programId ? args.programId : null);
+        const report = await loadConversionPaths(db, { orgId: ctx.orgId, envMode: ctx.envMode }, { programId: programArg, fromMs: Date.now() - days * 86_400_000, toMs: null });
+        const name = (step: string) => {
+          const [aff, kind] = step.split(":");
+          return aff === "…" || !kind ? step : `${report.partnerNames[aff!] ?? aff} (${kind})`;
+        };
+        data = {
+          envMode: ctx.envMode,
+          days,
+          customers: report.customers,
+          multiTouchCustomers: report.multiTouchCustomers,
+          multiPartnerCustomers: report.multiPartnerCustomers,
+          medianDaysToConvert: report.medianTimeToConvertMs == null ? null : Math.round((report.medianTimeToConvertMs / 86_400_000) * 10) / 10,
+          touchesToConvert: report.touchesToConvert,
+          timeToConvert: report.timeToConvert,
+          topPaths: report.topPaths.map((p) => ({ ...p, steps: p.path.map(name) })),
+          partners: report.partners.map((p) => ({ ...p, name: report.partnerNames[p.affiliateId] ?? null })),
+          sampled: report.sampled,
+        };
       } else if (toolName === "search_docs") {
         const docsOrigin = /^https:\/\/(app\.)?openfiliate\.com$/.test(originUrl) ? "https://docs.openfiliate.com" : `${originUrl.replace(/\/+$/, "")}/docs`;
         const docCtx = { apiOrigin: originUrl, docsOrigin, trackingOrigin: "https://t.openfiliate.com", shortOrigin: "https://go.openfiliate.com" };

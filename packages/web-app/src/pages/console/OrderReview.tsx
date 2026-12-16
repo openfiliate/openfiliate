@@ -5,6 +5,7 @@ import { createIdempotencyKey, CurrencyAmountInput, SlideOverDrawer, StatusBadge
 import { apiFetch } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
+import { ConsoleLink } from "./ConsoleShared";
 import type { ProgramItem } from "./OverviewAndPrograms";
 import { ConfirmDialog, useStableCallback, type ConfirmRequest, type FlowNotify, type FlowPartner } from "./PartnerFlows";
 
@@ -17,6 +18,7 @@ export interface ConversionItem {
   id: string;
   external_order_id: string;
   affiliate_id: string;
+  customer_id?: string | null;
   channel: string;
   event_kind: string;
   gross_amount_minor: number;
@@ -662,6 +664,16 @@ export function OrderDetailDrawer({
             )}
           </span>
         </div>
+        {order.customer_id ? (
+          <div className="ofp-fact">
+            <span className="ofp-fact-label">{t("journey.orderFact", undefined, "How they found you")}</span>
+            <span className="ofp-fact-value">
+              <ConsoleLink to={{ section: "customers", customerId: order.customer_id }} className="ofp-linkish" data-testid="order-customer-journey">
+                {t("journey.orderLink", undefined, "Customer journey")}
+              </ConsoleLink>
+            </span>
+          </div>
+        ) : null}
         <div className="ofp-fact">
           <span className="ofp-fact-label">{t("console.colNetRevenue", undefined, "Net revenue")}</span>
           <span className="ofp-fact-value">{formatMoney(order.net_basis_amount_minor, currency)}</span>

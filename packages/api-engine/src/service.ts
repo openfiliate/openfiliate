@@ -130,6 +130,7 @@ import {
   type EffectivePayoutSettings,
   type NormalizedBillingEvent,
 } from "@openfiliate/integrations";
+import { linkClicksToCustomer, recordCustomerEvent, redactCustomerJourney } from "./journey-store.js";
 import { insertDefaultReferralLink } from "./short-slugs.js";
 import { normalizeCustomHostname } from "./validation.js";
 
@@ -1462,6 +1463,16 @@ export class OpenFiliateService {
         .run()
         .catch(() => {});
     }
+    // Clicks: 90 days after a click's attribution window ends, its network hash (used only for unique
+    // visitors and fraud checks inside the window) is dropped. Counts, partner, campaign tags and the
+    // customer link stay for reports and conversion paths. At most 5,000 rows per hourly run.
+    await db
+      .prepare(
+        "UPDATE attributed_clicks SET ip_subnet_hash = NULL WHERE id IN (SELECT id FROM attributed_clicks WHERE expires_at < ? AND ip_subnet_hash IS NOT NULL LIMIT 5000)",
+      )
+      .bind(now - 90 * 86_400_000)
+      .run()
+      .catch(() => null);
     // Partner postback delivery log (holds click and sub-IDs): 30 days.
     await db
       .prepare("DELETE FROM partner_postback_deliveries WHERE created_at < ? AND status != 'retrying'")
@@ -4387,8 +4398,8 @@ export class OpenFiliateService {
            original_currency, original_gross_minor, base_currency, fx_rate_micros,
            gross_amount_minor, tax_amount_minor, store_fee_amount_minor,
            net_basis_amount_minor, refunded_amount_minor, status, risk_score,
-           risk_reasons_json, matures_at, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+           risk_reasons_json, matures_at, created_at, click_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         proposedConversionId,
@@ -4417,10 +4428,32 @@ export class OpenFiliateService {
         JSON.stringify(fraudResult.signals),
         maturesAt,
         now,
+        effectiveClickRow?.id ?? primaryWinner.clickId ?? existingCustomer.click_id ?? null,
       )
       .run();
 
     await this.recordOrderAliases(db, ctx.orgId, program.id, ctx.envMode, proposedConversionId, candidateOrderIds, now);
+
+    // Conversion paths: the clicks this browser made (and those before them) belong to this customer;
+    // a promo code used on the order is a step of its own. Never blocks the sale.
+    try {
+      const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
+      await linkClicksToCustomer(db, scope, existingCustomer.id, [input.clickId, input.firstClickId, existingCustomer.click_id]);
+      if (matchedCouponWinner.couponId) {
+        await recordCustomerEvent(db, scope, {
+          programId: program.id,
+          customerId: existingCustomer.id,
+          type: "coupon",
+          affiliateId: matchedCouponWinner.affiliateId,
+          couponId: matchedCouponWinner.couponId,
+          source: input.channel === "web" ? "browser" : "server",
+          dedupeKey: `coupon:${existingCustomer.id}:${matchedCouponWinner.couponId}`,
+          occurredAt: now,
+        });
+      }
+    } catch (err) {
+      console.warn("[journey] could not record conversion path", err instanceof Error ? err.message : String(err));
+    }
 
     // Persist fraud flags if any signals fired. A conversion held only because the same customer
     // already has an order in review gets its own explicit flag, so it appears in the review queue
@@ -7942,6 +7975,9 @@ export class OpenFiliateService {
     }
 
     await db.batch(stmts);
+    // The customer's clicks keep their counts (partner reports) but lose where the person came from;
+    // their journey events are deleted.
+    await redactCustomerJourney(db, { orgId: ctx.orgId }, cust.id);
     const custEnv: EnvMode = cust.env_mode === "test" ? "test" : "live";
     const couponDO = this.getCouponDO(ctx.orgId, cust.program_id, custEnv);
     if (purgeIds.length > 0 && typeof couponDO.purgeCustomerRedemptions === "function") {

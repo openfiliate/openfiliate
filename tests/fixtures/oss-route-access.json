@@ -648,6 +648,15 @@
   "GET /v1/customers/:id": {
     "class": "merchant"
   },
+  "GET /v1/customers/:id/journey": {
+    "class": "merchant"
+  },
+  "POST /v1/events": {
+    "class": "merchant"
+  },
+  "GET /v1/analytics/conversion-paths": {
+    "class": "merchant"
+  },
   "POST /v1/customers": {
     "class": "merchant"
   },

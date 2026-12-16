@@ -1237,6 +1237,28 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_refund_events_conv ON refund_events(org_id, conversion_id)`,
+  // Customer journey steps that live nowhere else: sign-ups / leads (with their event name), promo
+  // codes entered, trials, churn and milestones the brand sends (POST /v1/events). Clicks, sales and
+  // refunds are read from their own tables. dedupe_key makes browser + server copies of one event count once.
+  `CREATE TABLE IF NOT EXISTS customer_events (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    env_mode TEXT NOT NULL DEFAULT 'live' CHECK (env_mode IN ('live', 'test')),
+    customer_id TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('signup', 'coupon', 'trial_started', 'churned', 'event')),
+    event_name TEXT,
+    affiliate_id TEXT,
+    click_id TEXT,
+    coupon_id TEXT,
+    source TEXT NOT NULL DEFAULT 'server' CHECK (source IN ('browser', 'server', 'connector')),
+    properties_json TEXT,
+    dedupe_key TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_events_dedupe ON customer_events(org_id, env_mode, dedupe_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_customer_events_customer ON customer_events(org_id, customer_id, occurred_at)`,
   `CREATE TABLE IF NOT EXISTS creator_campaign_applications (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -1473,6 +1495,20 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE program_guardrails ADD COLUMN non_commissionable_promos_json TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE program_guardrails ADD COLUMN excluded_skus_json TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE program_guardrails ADD COLUMN auto_rotate_leaked_coupons INTEGER NOT NULL DEFAULT 0",
+    // Conversion paths: a click knows its customer (once identified), the click before it in the same
+    // browser, its campaign tags and a coarse device; a conversion knows the click it was credited to.
+    "ALTER TABLE attributed_clicks ADD COLUMN customer_id TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN previous_click_id TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN utm_source TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN utm_medium TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN utm_campaign TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN utm_content TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN utm_term TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN device_type TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN device_os TEXT",
+    "ALTER TABLE conversions ADD COLUMN click_id TEXT",
+    "CREATE INDEX IF NOT EXISTS idx_clicks_customer ON attributed_clicks(org_id, customer_id, clicked_at) WHERE customer_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_clicks_previous ON attributed_clicks(previous_click_id) WHERE previous_click_id IS NOT NULL",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN paused_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN is_approved_agency INTEGER NOT NULL DEFAULT 0",
@@ -2369,6 +2405,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           matures_at INTEGER NOT NULL,
           approved_at INTEGER,
           created_at INTEGER NOT NULL,
+          click_id TEXT,
           UNIQUE (org_id, program_id, env_mode, external_event_id)
         )`),
         db.prepare(
@@ -2378,14 +2415,14 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
              original_currency, original_gross_minor, base_currency, fx_rate_micros,
              gross_amount_minor, tax_amount_minor, store_fee_amount_minor, net_basis_amount_minor,
              refunded_amount_minor, status, risk_score, risk_reasons_json,
-             matures_at, approved_at, created_at
+             matures_at, approved_at, created_at, click_id
            ) SELECT
              id, org_id, program_id, COALESCE(env_mode, 'live'), external_event_id, external_order_id, alternate_order_id,
              customer_id, affiliate_id, coupon_id, channel, event_kind, sku_code,
              original_currency, original_gross_minor, base_currency, COALESCE(fx_rate_micros, 1000000),
              gross_amount_minor, COALESCE(tax_amount_minor, 0), COALESCE(store_fee_amount_minor, 0), net_basis_amount_minor,
              COALESCE(refunded_amount_minor, 0), status, COALESCE(risk_score, 0), COALESCE(risk_reasons_json, '[]'),
-             matures_at, approved_at, created_at
+             matures_at, approved_at, created_at, click_id
            FROM conversions`,
         ),
         db.prepare("DROP TABLE conversions"),

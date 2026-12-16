@@ -241,7 +241,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     description:
       "Used by of.js after it stores a click id read from the landing URL. Scoped to the key's org, environment and (for program-scoped keys) program. Returns only `windowSeconds`.",
     auth: "publishable",
-    body: obj({ clickId: str() }, ["clickId"]),
+    body: obj({ clickId: str(), previousClickId: str("The click this browser had before; links the visitor's clicks into one conversion path (only for clicks from the last 24 hours).") }, ["clickId"]),
     responses: { "200": "`{ windowSeconds }`", "404": "`click_not_found` (unknown, other tenant, or expired)", "429": "`rate_limited`" },
   },
   {
@@ -928,6 +928,64 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
   },
   {
     method: "get",
+    path: "/v1/customers/{id}/journey",
+    tag: "Conversions & Refunds",
+    operationId: "getCustomerJourney",
+    summary: "One customer's conversion path: clicks, codes, sign-up, milestones, sales and refunds in order",
+    description:
+      "Every partner click this customer's browser made (linked at sign-up through the chain of clicks the tracking script reports), promo codes, the sign-up or lead, trial start, milestones from POST /v1/events, sales, refunds and churn. `credited` marks the click, code or sale that earned the commission; `summary` has touches, partners, first/last touch, time and touches to the first sale. Clicks carry campaign tags, a coarse device and country, never IP addresses. Lists the newest 200 clicks; `omittedClicks` counts the rest.",
+    auth: "secret",
+    scope: "conversions:read",
+    responses: {
+      "200": {
+        description: "`{ data: { customer, summary, events, omittedClicks, attributionModel } }`",
+        schema: dataOf(
+          obj(
+            {
+              customer: obj({ id: str(), programId: str(), externalId: str(), status: { type: ["string", "null"] }, affiliateId: { type: ["string", "null"] }, redacted: { type: "boolean" } }, ["id"], { additionalProperties: true }),
+              summary: obj({ touches: int(), partners: int(), timeToConvertMs: { type: ["integer", "null"] }, touchesToConvert: { type: ["integer", "null"] }, revenueMinor: int() }, [], { additionalProperties: true }),
+              events: { type: "array", items: obj({ type: str(undefined, { enum: ["click", "coupon", "signup", "trial_started", "event", "sale", "refund", "churned"] }), at: int(), id: str(), credited: { type: "boolean" } }, ["type", "at", "id"], { additionalProperties: true }) },
+              omittedClicks: int(),
+            },
+            ["customer", "summary", "events"],
+            { additionalProperties: true },
+          ),
+        ),
+      },
+      "404": notFound,
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/events",
+    tag: "Conversions & Refunds",
+    operationId: "recordCustomerEvent",
+    summary: "Record a milestone on a customer's journey (\"Onboarding completed\", \"Demo booked\")",
+    description:
+      "Shown on the customer's journey and counted in reports; never creates a commission (sales go to POST /v1/conversions). Send `eventId` so retries, and the browser and your server reporting the same thing, count once (a repeat answers 200 with `duplicate: true`). `properties`: flat strings, numbers and booleans, up to 2 KB. Don't put personal data in names or properties.",
+    auth: "secret",
+    scope: "conversions:write",
+    body: obj(
+      {
+        customerExternalId: str("Your customer id (as sent at sign-up). Or pass `customerId`."),
+        customerId: str(),
+        programId: str(),
+        eventName: str("1-80 characters", { maxLength: 80 }),
+        eventId: str("Your id for this event; makes the call idempotent"),
+        occurredAt: { type: ["integer", "string"], description: "Unix milliseconds or ISO 8601 (default: now)" },
+        properties: obj({}, [], { additionalProperties: true }),
+      },
+      ["eventName"],
+    ),
+    responses: {
+      "201": "`{ data: { id, customerId, eventName, occurredAt, duplicate: false } }`",
+      "200": "Already recorded (`duplicate: true`)",
+      "400": "`validation_failed` (eventName, customerExternalId, eventId or occurredAt)",
+      "404": "`customer_not_found`",
+    },
+  },
+  {
+    method: "get",
     path: "/v1/commissions/{id}",
     tag: "Ledger & Payouts",
     operationId: "getCommission",
@@ -1299,6 +1357,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         affiliateId: str(),
         stripeCustomerId: str(),
         subscriptionStatus: str(undefined, { enum: ["lead", "trialing", "active"] }),
+        eventName: str("Name of this step on the customer's journey (\"Sign up\", \"Demo booked\")."),
       },
       ["programId"],
     ),
@@ -2122,6 +2181,46 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
     responses: { "200": "`{ report, dateRange, data }`" },
+  },
+  {
+    method: "get",
+    path: "/v1/analytics/conversion-paths",
+    tag: "Programs",
+    operationId: "getConversionPaths",
+    summary: "Conversion paths: touches and time to the first sale, top partner sequences, and each partner's role",
+    description:
+      "Customers whose first sale falls in the range (newest 2,000; `sampled` says when there were more). `topPaths` steps are `<affiliateId>:<link|code>` (repeats collapsed). Per partner: `credited` sales and revenue, and roles in multi-partner paths: `solo`, `introducer` (first), `influencer` (middle), `closer` (last), `assists` (in the path, not credited). Roles are labels only; commissions follow the program's attribution model.",
+    auth: "secret",
+    scope: "programs:read",
+    query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
+    responses: {
+      "200": {
+        description: "`{ dateRange, data }`",
+        schema: obj(
+          {
+            dateRange: obj({}, [], { additionalProperties: true }),
+            data: obj(
+              {
+                customers: int(),
+                multiTouchCustomers: int(),
+                multiPartnerCustomers: int(),
+                medianTimeToConvertMs: { type: ["integer", "null"] },
+                touchesToConvert: { type: "array", items: obj({ bucket: str(), customers: int() }) },
+                timeToConvert: { type: "array", items: obj({ bucket: str(), customers: int() }) },
+                topPaths: { type: "array", items: obj({ path: { type: "array", items: str() }, customers: int(), revenueMinor: int() }) },
+                partners: { type: "array", items: obj({ affiliateId: str(), credited: int(), creditedRevenueMinor: int(), solo: int(), introducer: int(), influencer: int(), closer: int(), assists: int() }) },
+                partnerNames: obj({}, [], { additionalProperties: { type: "string" } }),
+                sampled: { type: "boolean" },
+              },
+              ["customers"],
+              { additionalProperties: true },
+            ),
+          },
+          ["data"],
+        ),
+      },
+      "403": "`forbidden_program_scope`",
+    },
   },
   {
     method: "get",

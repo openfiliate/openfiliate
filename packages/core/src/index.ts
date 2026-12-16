@@ -3,6 +3,7 @@ export * from "./money.js";
 export * from "./crypto.js";
 export * from "./data-encryption.js";
 export * from "./attribution.js";
+export * from "./journey.js";
 export * from "./commissions.js";
 export * from "./ledger.js";
 export * from "./fraud.js";

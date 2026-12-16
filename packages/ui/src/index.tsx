@@ -228,3 +228,4 @@ export {
 export { createFallbackMemoryRouter, FallbackRouterShell } from "./fallback-router.js";
 export { MerchantConsoleView } from "./merchant-console.js";
 export { CreatorPortalView } from "./creator-portal.js";
+export { CustomersPanel, CustomerJourneyView, ConversionPathsReport, formatJourneyDuration } from "./components/CustomerJourney.js";

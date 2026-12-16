@@ -208,8 +208,9 @@ describe("of.js: first touch, cookie window, events (served bundle)", () => {
     expect(JSON.parse(b.store.get("_of_fclk")!).c).toBe("s");
     expect(ck(b, "_of_fclk")?.maxAge).toBe(20 * 86400);
     const p = await openPage(b, { url: "https://shop.example/?of_cid=clk_ftlater&of_w=30", attrs });
-    // Only the first click is confirmed; later clicks never trigger another call.
-    expect(p.calls.some((c) => c.path === "/v1/sdk/clicks/confirm")).toBe(false);
+    // Only the first click is confirmed for its window; a later click only reports the click before it
+    // (conversion paths), which never changes which click is credited.
+    expect(p.calls.filter((c) => c.path === "/v1/sdk/clicks/confirm").map((c) => c.body)).toEqual([{ clickId: "clk_ftlater", previousClickId: "clk_ftfirst" }]);
     expect(ck(b, "_of_clk")?.v).toBe("clk_ftlater");
     expect(p.of("getClickId")).toBe("clk_ftfirst");
     await p.of("identify", "cus_ft");

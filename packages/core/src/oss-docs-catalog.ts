@@ -581,7 +581,7 @@ curl -X POST "{{API_ORIGIN}}/v1/workflows/payout-export" \\
         id: "connect-mcp-to-self-host",
         heading: "Connecting Claude Code, Cursor & Antigravity to Your Self-Hosted Worker",
         paragraphs: [
-          "Unlike SaaS tools that lock AI/MCP gateways behind enterprise cloud plans, `@openfiliate/api-engine` embeds the complete 26-tool Streamable HTTP MCP v2.2 server (`POST /v1/mcp` & `/mcp`), `skill://` Skills-over-MCP resources, and SEP-1865 Program Pulse UI directly inside your self-hosted Worker.",
+          "Unlike SaaS tools that lock AI/MCP gateways behind enterprise cloud plans, `@openfiliate/api-engine` embeds the complete 28-tool Streamable HTTP MCP v2.2 server (`POST /v1/mcp` & `/mcp`), `skill://` Skills-over-MCP resources, and SEP-1865 Program Pulse UI directly inside your self-hosted Worker.",
           "Self-hosted instances have no OAuth sign-in, so the assistant sends a secret key in the `Authorization` header. Create a dedicated key under **Settings** → **Developers** with only the scopes it needs (for example `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`), start with a test key, and keep it out of shared config files:",
         ],
         codeTabs: [

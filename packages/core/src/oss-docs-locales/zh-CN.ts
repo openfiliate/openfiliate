@@ -289,7 +289,7 @@ export const ZH_CN_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "connect-mcp-to-self-host": {
           heading: "将 Claude Code、Cursor 与 Antigravity 连接至您的自托管 Worker",
           paragraphs: [
-            "不同于将 AI / MCP 网关锁进高价企业版云套餐的传统 SaaS 工具，`@openfiliate/api-engine` 直接在您的自托管 Worker 内部集成了包含全部 26 个工具的 Streamable HTTP MCP v2.2 服务器（`POST /v1/mcp` 与 `/mcp`）、`skill://` Skills-over-MCP 技能资源以及 SEP-1865 Program Pulse 可视化分析界面。",
+            "不同于将 AI / MCP 网关锁进高价企业版云套餐的传统 SaaS 工具，`@openfiliate/api-engine` 直接在您的自托管 Worker 内部集成了包含全部 28 个工具的 Streamable HTTP MCP v2.2 服务器（`POST /v1/mcp` 与 `/mcp`）、`skill://` Skills-over-MCP 技能资源以及 SEP-1865 Program Pulse 可视化分析界面。",
             "只需在 `/app` 控制台签发一枚最小权限范围的 `of_sk_live_...` API 密钥（例如授予 `programs:read`、`affiliates:read`、`conversions:read`、`ledger:read`），然后将您的 MCP 客户端指向 `{{API_ORIGIN}}/v1/mcp` 即可：",
           ],
         },

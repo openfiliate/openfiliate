@@ -2,6 +2,7 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 export type IdPrefix =
   | "org"
+  | "cev"
   | "usr"
   | "dom"
   | "emd"

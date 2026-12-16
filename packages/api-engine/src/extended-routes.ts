@@ -135,6 +135,7 @@ import {
 } from "./validation.js";
 import { isSafeOutboundWebhookUrl, type EngineBindings, type OpenFiliateService } from "./service.js";
 import { partnerSuppliedApplicationAnswers, preferredCouponCodeTakenError } from "./partner-application.js";
+import { loadConversionPaths, loadCustomerJourney, recordCustomerEvent } from "./journey-store.js";
 
 export interface ExtendedRouteHelpers {
   initRequest: (req: Request) => Promise<{
@@ -489,6 +490,7 @@ export function resolveRequiredPermission(method: string, path: string): RbacPer
   if (path.startsWith("/v1/coupons") || path.startsWith("/v1/links")) {
     return method === "GET" ? "affiliates:read" : "coupons:write";
   }
+  if (path === "/v1/events" && method === "POST") return "conversions:write";
   if (path.startsWith("/v1/conversions") || path.startsWith("/v1/refunds") || path.startsWith("/v1/customers") || path.startsWith("/v1/leads") || path.startsWith("/v1/fraud-flags")) {
     return method === "GET" ? "conversions:read" : "conversions:write";
   }
@@ -4099,11 +4101,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const pageKeyset = keysetClause(pageReq);
     const lf = parseListFilters((k) => c.req.query(k), { statuses: ["lead", "trialing", "active", "past_due", "canceled", "refunded"], affiliate: true, statusColumn: "subscription_status" });
     if ("error" in lf) return c.json(validationErrorBody([{ field: lf.field, message: lf.error }]), 400);
+    // `q`: the start of a customer's external id (exact prefix, case-insensitive).
+    const q = (c.req.query("q") ?? "").trim().slice(0, 100);
+    const qLike = q ? `${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
     const rows = await db
       .prepare(
-        `SELECT * FROM customers WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${lf.sql}${pageKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM customers WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR external_id LIKE ? ESCAPE '\\')${lf.sql}${pageKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
-      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, ...lf.binds, ...pageKeyset.binds, pageReq.limit + 1)
+      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, qLike, qLike, ...lf.binds, ...pageKeyset.binds, pageReq.limit + 1)
       .all<{ created_at: number; id: string }>();
     return c.json(buildPage(rows.results, pageReq.limit));
   });
@@ -4147,6 +4152,85 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return c.json({ data: row });
   };
   app.get("/v1/customers/:id", retrieveScopedRow("customers", "customer"));
+
+  // Conversion paths: one customer's journey (clicks, codes, sign-up, milestones, sales, refunds).
+  app.get("/v1/customers/:id/journey", async (c) => {
+    const { ctx, db } = await initRequest(c.req.raw);
+    const journey = await loadCustomerJourney(db, { orgId: ctx.orgId, envMode: ctx.envMode }, c.req.param("id"));
+    if (!journey || (ctx.restrictedProgramId && journey.customer.programId !== ctx.restrictedProgramId)) {
+      return c.json({ error: { code: "not_found", message: "No customer with this id in this workspace." } }, 404);
+    }
+    return c.json({ data: journey });
+  });
+
+  // A milestone on a customer's journey ("Onboarding completed", "Demo booked"). Shown on the journey
+  // and in reports; it never creates a commission. eventId makes retries and browser + server copies count once.
+  app.post("/v1/events", async (c) => {
+    const { ctx, db } = await initRequest(c.req.raw);
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as {
+      customerId?: unknown;
+      customerExternalId?: unknown;
+      programId?: unknown;
+      eventName?: unknown;
+      eventId?: unknown;
+      occurredAt?: unknown;
+      properties?: unknown;
+    };
+    const problems: Array<{ field: string; message: string }> = [];
+    const eventName = typeof body.eventName === "string" ? body.eventName.trim() : "";
+    if (!eventName || eventName.length > 80) problems.push({ field: "eventName", message: "eventName is required (1-80 characters)" });
+    const customerId = typeof body.customerId === "string" ? body.customerId.trim() : "";
+    const externalId = typeof body.customerExternalId === "string" ? body.customerExternalId.trim() : "";
+    if (!customerId && !externalId) problems.push({ field: "customerExternalId", message: "customerExternalId (or customerId) is required" });
+    const eventId = body.eventId == null ? null : typeof body.eventId === "string" && /^[\w.:-]{1,120}$/.test(body.eventId) ? body.eventId : undefined;
+    if (eventId === undefined) problems.push({ field: "eventId", message: "eventId must be 1-120 letters, digits, '_', '-', '.' or ':'" });
+    const occurredAt = body.occurredAt == null ? Date.now() : typeof body.occurredAt === "number" ? body.occurredAt : typeof body.occurredAt === "string" ? Date.parse(body.occurredAt) : NaN;
+    if (!Number.isFinite(occurredAt) || occurredAt < Date.UTC(2015, 0, 1)) problems.push({ field: "occurredAt", message: "occurredAt must be a Unix millisecond time or an ISO 8601 date" });
+    if (problems.length) return c.json(validationErrorBody(problems), 400);
+    const programId = ctx.restrictedProgramId ?? (typeof body.programId === "string" && body.programId ? body.programId : null);
+    const cust = await db
+      .prepare(
+        customerId
+          ? "SELECT id, program_id, affiliate_id FROM customers WHERE id = ? AND org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) LIMIT 1"
+          : "SELECT id, program_id, affiliate_id FROM customers WHERE external_id = ? AND org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1",
+      )
+      .bind(customerId || externalId, ctx.orgId, ctx.envMode, programId, programId)
+      .first<{ id: string; program_id: string; affiliate_id: string | null }>();
+    if (!cust) {
+      return c.json({ error: { code: "customer_not_found", message: "No customer with this id. Send the sign-up first (POST /v1/customers or the tracking script's identify)." } }, 404);
+    }
+    const res = await recordCustomerEvent(
+      db,
+      { orgId: ctx.orgId, envMode: ctx.envMode },
+      {
+        programId: cust.program_id,
+        customerId: cust.id,
+        type: "event",
+        name: eventName,
+        affiliateId: cust.affiliate_id,
+        properties: body.properties as Record<string, unknown> | null,
+        dedupeKey: eventId ? `event:${eventId}` : `event:${cust.id}:${eventName}:${Math.floor(occurredAt / 1000)}`,
+        occurredAt,
+      },
+    );
+    return c.json({ data: { id: res.id, customerId: cust.id, eventName, occurredAt, duplicate: !res.recorded } }, res.recorded ? 201 : 200);
+  });
+
+  // Conversion paths across customers whose first sale falls in the range.
+  app.get("/v1/analytics/conversion-paths", async (c) => {
+    const { ctx, db } = await initRequest(c.req.raw);
+    const range = parseReportRangeQuery(c);
+    const requested = c.req.query("programId") ?? null;
+    if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
+      return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
+    }
+    const data = await loadConversionPaths(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
+      programId: ctx.restrictedProgramId ?? requested,
+      fromMs: range.fromMs,
+      toMs: range.toMs,
+    });
+    return c.json({ dateRange: range, data });
+  });
   app.get("/v1/commissions/:id", retrieveScopedRow("commissions", "commission"));
 
   app.get("/v1/payout-batches", async (c) => {

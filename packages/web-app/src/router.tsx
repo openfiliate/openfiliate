@@ -328,6 +328,8 @@ const appPartnersBonusesRoute = createRoute({ getParentRoute: () => appRoute, pa
 const appPartnerDetailRoute = createRoute({ getParentRoute: () => appRoute, path: "partners/$partnerId" });
 const appPartnerDetailTabRoute = createRoute({ getParentRoute: () => appRoute, path: "partners/$partnerId/$tab" });
 const appOrdersRoute = createRoute({ getParentRoute: () => appRoute, path: "orders" });
+const appCustomersRoute = createRoute({ getParentRoute: () => appRoute, path: "customers" });
+const appCustomerDetailRoute = createRoute({ getParentRoute: () => appRoute, path: "customers/$customerId" });
 const appPayoutsRoute = createRoute({ getParentRoute: () => appRoute, path: "payouts" });
 const appAutomationsRoute = createRoute({ getParentRoute: () => appRoute, path: "automations" });
 const appReportsRoute = createRoute({ getParentRoute: () => appRoute, path: "reports" });
@@ -492,6 +494,8 @@ export const routeTree = rootRoute.addChildren([
     appPartnerDetailRoute,
     appPartnerDetailTabRoute,
     appOrdersRoute,
+    appCustomersRoute,
+    appCustomerDetailRoute,
     appPayoutsRoute,
     appAutomationsRoute,
     appReportsRoute,

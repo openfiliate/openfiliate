@@ -370,7 +370,28 @@ export class OpenFiliateServer {
       couponCode?: string | null;
       stripeCustomerId?: string;
       subscriptionStatus?: "lead" | "trialing" | "active";
+      /** Name of this step on the customer's journey ("Sign up", "Demo booked"). */
+      eventName?: string;
     }) => this.request<{ customer: Record<string, unknown>; attributed: boolean }>("POST", "/v1/customers", input),
+    /** The customer's conversion path: clicks, codes, sign-up, milestones, sales and refunds in order. */
+    journey: (customerId: string) =>
+      this.request<{ data: Record<string, unknown> }>("GET", `/v1/customers/${encodeURIComponent(customerId)}/journey`),
+  };
+
+  /**
+   * Milestones on a customer's journey ("Onboarding completed", "Demo booked"). Never creates a
+   * commission. `eventId` makes retries (and the same event sent from the browser) count once.
+   */
+  readonly events = {
+    track: (input: {
+      customerExternalId?: string;
+      customerId?: string;
+      programId?: string;
+      eventName: string;
+      eventId?: string;
+      occurredAt?: number | string;
+      properties?: Record<string, string | number | boolean>;
+    }) => this.request<{ data: { id: string | null; customerId: string; eventName: string; occurredAt: number; duplicate: boolean } }>("POST", "/v1/events", input),
   };
 
   readonly conversions = {

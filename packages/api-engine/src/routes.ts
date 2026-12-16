@@ -101,6 +101,8 @@ import {
   describeProgramTemplate,
   PROGRAM_TEMPLATES,
   portalSessionRevoked,
+  classifyDevice,
+  extractUtmTags,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -206,6 +208,7 @@ import {
 } from "./partner-application.js";
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
+import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
 import { insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 
@@ -319,7 +322,7 @@ export function capTrackingField(v: unknown): string | null {
 }
 function capTrackingFields<T extends object>(body: T): T {
   const b = body as Record<string, unknown>;
-  for (const k of ["landingUrl", "referrer", "sub1", "sub2", "sub3", "sub4", "sub5"]) {
+  for (const k of ["landingUrl", "referrer", "sub1", "sub2", "sub3", "sub4", "sub5", "userAgent"]) {
     if (b[k] != null) b[k] = capTrackingField(b[k]);
   }
   return body;
@@ -1978,11 +1981,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       url.search ? `${link.destination_url}${link.destination_url.includes("?") ? "&" : "?"}${url.search.slice(1)}` : link.destination_url
     ).slice(0, 2048);
 
+    // Campaign tags come from the visitor's link first, then the destination's own tags. Device is a
+    // coarse class (never the user agent itself).
+    const campaign = extractUtmTags(url.searchParams, link.destination_url);
+    const device = classifyDevice(ua, { mobile: c.req.header("Sec-CH-UA-Mobile"), platform: c.req.header("Sec-CH-UA-Platform") });
     await db
       .prepare(
         `INSERT INTO attributed_clicks
-         (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
+          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         clickId,
@@ -2002,6 +2010,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         ipSubnetHash,
         now,
         expiresAt,
+        campaign.utmSource,
+        campaign.utmMedium,
+        campaign.utmCampaign,
+        campaign.utmContent,
+        campaign.utmTerm,
+        device.type,
+        device.os,
       )
       .run();
 
@@ -2202,6 +2217,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       sub3?: string | null;
       sub4?: string | null;
       sub5?: string | null;
+      previousClickId?: string | null;
+      userAgent?: string | null;
     });
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
     if (!sdkAuth.ok) {
@@ -2290,11 +2307,29 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       isUniqueVisitor = !seenToday;
     }
 
+    const campaign = extractUtmTags(body.landingUrl ?? null);
+    // Browser calls carry the visitor's own user agent; a server forwarding a click may pass it as userAgent.
+    const device = classifyDevice(isSecretKeyS2s ? (typeof body.userAgent === "string" ? body.userAgent : null) : c.req.header("User-Agent"), {
+      mobile: isSecretKeyS2s ? null : c.req.header("Sec-CH-UA-Mobile"),
+      platform: isSecretKeyS2s ? null : c.req.header("Sec-CH-UA-Platform"),
+    });
+    // The click this browser had before (the tracking script sends it): links a visitor's clicks into one path.
+    const prevId = typeof body.previousClickId === "string" && /^[\w-]{4,64}$/.test(body.previousClickId) ? body.previousClickId : null;
+    const previousClickId = prevId
+      ? ((
+          await db
+            .prepare("SELECT id FROM attributed_clicks WHERE id = ? AND org_id = ? AND env_mode = ? AND clicked_at <= ? LIMIT 1")
+            .bind(prevId, ctx.orgId, ctx.envMode, now)
+            .first<{ id: string }>()
+            .catch(() => null)
+        )?.id ?? null)
+      : null;
     await db
       .prepare(
         `INSERT INTO attributed_clicks
-         (id, org_id, program_id, env_mode, affiliate_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, org_id, program_id, env_mode, affiliate_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
+          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, previous_click_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         clickId,
@@ -2313,6 +2348,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         ipSubnetHash,
         now,
         expiresAt,
+        campaign.utmSource,
+        campaign.utmMedium,
+        campaign.utmCampaign,
+        campaign.utmContent,
+        campaign.utmTerm,
+        device.type,
+        device.os,
+        previousClickId,
       )
       .run();
 
@@ -2368,7 +2411,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
   // URL parameters such as of_w never mark a first click as server-confirmed.
   app.post("/v1/sdk/clicks/confirm", async (c) => {
     const { ctx: baseCtx, db } = await initRequest(c.req.raw);
-    const body = (await c.req.json().catch(() => ({}))) as { clickId?: unknown; programId?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { clickId?: unknown; programId?: string; previousClickId?: unknown };
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
     if (!sdkAuth.ok) return c.json({ error: { code: sdkAuth.code, message: sdkAuth.message } }, sdkAuth.status);
     const ctx = sdkAuth.ctx;
@@ -2388,6 +2431,20 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             .first<{ expires_at: number }>()
         : null;
     if (!row) return c.json({ error: { code: "click_not_found", message: "This click is unknown or its window has ended" } }, 404);
+    // Conversion paths: the click this browser had before (short-link clicks are recorded by the
+    // redirect, which can't see the brand site's storage). Set once; never across workspaces or modes.
+    const prevId = typeof body.previousClickId === "string" && /^[\w-]{4,64}$/.test(body.previousClickId) ? body.previousClickId : null;
+    if (prevId && prevId !== clickId) {
+      await db
+        .prepare(
+          `UPDATE attributed_clicks SET previous_click_id = ?
+           WHERE id = ? AND org_id = ? AND env_mode = ? AND previous_click_id IS NULL AND clicked_at > ?
+             AND EXISTS (SELECT 1 FROM attributed_clicks p WHERE p.id = ? AND p.org_id = ? AND p.env_mode = ? AND p.clicked_at <= ?)`,
+        )
+        .bind(prevId, clickId, ctx.orgId, ctx.envMode, now - 86_400_000, prevId, ctx.orgId, ctx.envMode, now)
+        .run()
+        .catch(() => null);
+    }
     return c.json({ windowSeconds: Math.floor((Number(row.expires_at) - now) / 1000) });
   });
 
@@ -3035,6 +3092,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       sub4?: string | null;
       sub5?: string | null;
       identitySignature?: string;
+      /** Name of the step shown on the customer's journey ("Sign up", "Demo booked"…). */
+      eventName?: string;
     });
     const resolvedExternalId = (body.externalId ?? body.customerExternalId ?? "").trim();
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
@@ -3117,7 +3176,50 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         clk = first;
       }
     }
-    const out = (data: Record<string, unknown>) => c.json(firstClickInvalid ? { ...data, firstClickInvalid: true } : data);
+    // Conversion paths: a sign-up (or lead) is a journey step; the browser's clicks become this
+    // customer's; a code entered and a trial start are steps too. Never blocks the response.
+    const recordIdentifyJourney = async (customerId: string, affiliateId: unknown) => {
+      try {
+        const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
+        const prog = await db
+          .prepare("SELECT program_id FROM customers WHERE id = ? AND org_id = ? LIMIT 1")
+          .bind(customerId, ctx.orgId)
+          .first<{ program_id: string }>();
+        if (!prog) return;
+        const source = sdkAuth.keyType === "secret" ? "server" : "browser";
+        await linkClicksToCustomer(db, scope, customerId, [body.clickId, body.firstClickId]);
+        await recordCustomerEvent(db, scope, {
+          programId: prog.program_id,
+          customerId,
+          type: "signup",
+          name: typeof body.eventName === "string" && body.eventName.trim() ? body.eventName.trim() : null,
+          affiliateId: typeof affiliateId === "string" ? affiliateId : null,
+          clickId: clk?.id ?? null,
+          source,
+          dedupeKey: `signup:${customerId}`,
+        });
+        if (cpn?.affiliate_id) {
+          await recordCustomerEvent(db, scope, {
+            programId: prog.program_id,
+            customerId,
+            type: "coupon",
+            affiliateId: cpn.affiliate_id,
+            couponId: cpn.id,
+            source,
+            dedupeKey: `coupon:${customerId}:${cpn.id}`,
+          });
+        }
+        if (body.subscriptionStatus === "trialing") {
+          await recordCustomerEvent(db, scope, { programId: prog.program_id, customerId, type: "trial_started", source, dedupeKey: `trial:${customerId}` });
+        }
+      } catch (err) {
+        console.warn("[journey] could not record sign-up", err instanceof Error ? err.message : String(err));
+      }
+    };
+    const out = async (data: Record<string, unknown>) => {
+      if (typeof data.customerId === "string" && data.customerId) await recordIdentifyJourney(data.customerId, data.affiliateId);
+      return c.json(firstClickInvalid ? { ...data, firstClickInvalid: true } : data);
+    };
 
     programId = programId ?? cpn?.program_id ?? clk?.program_id ?? null;
     // Signed identify (opt-in per program): a browser call (publishable key) must carry the HMAC of the
@@ -5496,6 +5598,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       sub3?: string | null;
       sub4?: string | null;
       sub5?: string | null;
+      /** Name of the step shown on the customer's journey ("Sign up", "Demo booked"…). */
+      eventName?: string;
     };
     const resolvedExternalId = (body.externalId ?? body.customerExternalId ?? "").trim();
     if (!resolvedExternalId) {
@@ -5698,7 +5802,38 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const customer = await db
       .prepare("SELECT * FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?")
       .bind(ctx.orgId, body.programId, ctx.envMode, resolvedExternalId)
-      .first();
+      .first<{ id: string; affiliate_id: string | null; click_id: string | null; coupon_id: string | null }>();
+    if (customer) {
+      // Conversion paths: the sign-up (or lead) and its click, code and trial are journey steps.
+      try {
+        const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
+        await linkClicksToCustomer(db, scope, customer.id, [body.clickId, customer.click_id]);
+        await recordCustomerEvent(db, scope, {
+          programId: body.programId,
+          customerId: customer.id,
+          type: "signup",
+          name: typeof body.eventName === "string" && body.eventName.trim() ? body.eventName.trim() : null,
+          affiliateId: customer.affiliate_id,
+          clickId: customer.click_id,
+          dedupeKey: `signup:${customer.id}`,
+        });
+        if (winner.couponId) {
+          await recordCustomerEvent(db, scope, {
+            programId: body.programId,
+            customerId: customer.id,
+            type: "coupon",
+            affiliateId: winner.affiliateId,
+            couponId: winner.couponId,
+            dedupeKey: `coupon:${customer.id}:${winner.couponId}`,
+          });
+        }
+        if (body.subscriptionStatus === "trialing") {
+          await recordCustomerEvent(db, scope, { programId: body.programId, customerId: customer.id, type: "trial_started", dedupeKey: `trial:${customer.id}` });
+        }
+      } catch (err) {
+        console.warn("[journey] could not record sign-up", err instanceof Error ? err.message : String(err));
+      }
+    }
     return c.json({ attributed: true, customer }, 201);
   };
 

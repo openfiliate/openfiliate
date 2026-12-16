@@ -282,7 +282,7 @@ export const PLAYGROUND_ENDPOINT_PRESETS: ReadonlyArray<PlaygroundEndpointPreset
         jsonrpc: "2.0",
         id: 1,
         result: {
-          toolsCount: 26,
+          toolsCount: 28,
           tools: [
             { name: "list_programs", description: "List partner programs in workspace" },
             { name: "get_program_metrics", description: "Query attributed revenue, CVR, clicks, and Web vs iOS/Android split" },
@@ -512,6 +512,8 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             sub4: { type: "string", maxLength: 128 },
             sub5: { type: "string", maxLength: 128 },
             isLegacyTap: { type: "boolean", default: false },
+            previousClickId: { type: ["string", "null"], description: "The click this browser had before (of.js sends it): links the visitor's clicks into one conversion path. Never changes which click is credited." },
+            userAgent: { type: ["string", "null"], description: "Server-forwarded clicks only: the visitor's user agent, reduced to a device class and OS (never stored)." },
           },
         },
         CouponValidateRequest: {
@@ -554,6 +556,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             couponCode: { type: ["string", "null"] },
             programId: { type: "string" },
             subscriptionStatus: { type: "string", enum: ["lead", "trialing", "active"], description: "Browser calls may set lead or trialing only." },
+            eventName: { type: "string", maxLength: 80, description: "Name of this step on the customer's journey (\"Sign up\", \"Demo booked\")." },
             sub1: { type: ["string", "null"] },
             sub2: { type: ["string", "null"] },
             sub3: { type: ["string", "null"] },
@@ -1229,6 +1232,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
             { name: "status", in: "query", required: false, schema: { type: "string", enum: ["lead", "trialing", "active", "past_due", "canceled", "refunded"] } },
             { name: "affiliateId", in: "query", required: false, schema: { type: "string" } },
+            { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 100 }, description: "Customers whose external id starts with this text (case-insensitive)." },
             { name: "createdAfter", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (inclusive)." },
             { name: "createdBefore", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (exclusive)." },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 500 } },
@@ -1651,7 +1655,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
         post: {
           tags: ["OAuth 2.1 & Remote MCP"],
           operationId: "invokeMcpJsonRpc",
-          summary: "Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (26 tools)",
+          summary: "Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (28 tools)",
           description:
             "Speaks MCP 2026-07-28 (stateless: every request carries `params._meta[\"io.modelcontextprotocol/protocolVersion\"]` and `clientCapabilities`, with matching `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers; start with `server/discover`) and, after an `initialize` handshake, 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05. Each JSON-RPC item is checked on its own: `tools/list` shows only the tools the credential may call, and a `tools/call` needs that tool's permission (e.g. `send_partner_message` needs `affiliates:write`). A tool that runs and fails returns `isError: true` with `structuredContent.error = { code, message, retryable, nextStep }`. A missing permission is answered with 403 and `WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"<permission>\"` so OAuth clients can ask for it.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],

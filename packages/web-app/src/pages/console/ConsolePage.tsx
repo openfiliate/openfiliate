@@ -12,6 +12,7 @@ import {
   LogOut,
   Palette,
   Radio,
+  Route as RouteIcon,
   Search,
   Settings,
   Shield,
@@ -23,6 +24,7 @@ import {
   UnreadPartnerMessages,
   ContestsPanel,
   asEnumValue,
+  CustomersPanel,
   OpenFiliateMark,
   useActionLock,
   useWorkspaceRbac,
@@ -34,7 +36,7 @@ import {
   getApiContext,
   setApiContext,
 } from "../../lib/auth-client";
-import { getBootConfig } from "../../lib/boot";
+import { formatMoney, getBootConfig } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
 import { AuthPage } from "../AuthPage";
 import {
@@ -75,6 +77,7 @@ import {
 const PROGRAM_SCOPED_SECTIONS: readonly ConsoleSection[] = [
   "partners",
   "conversions",
+  "customers",
   "ledger",
   "workflows",
   "analytics",
@@ -89,6 +92,7 @@ const NAV_ICONS: Record<
   programs: Layers,
   partners: Users,
   conversions: ShieldAlert,
+  customers: RouteIcon,
   ledger: Wallet,
   workflows: Cpu,
   analytics: BarChart3,
@@ -107,7 +111,7 @@ const NAV_ITEMS = OSS_CONSOLE_NAV_ORDER.map((id) => ({
 
 export function ConsolePage() {
   const boot = getBootConfig();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { isLocked, runLocked } = useActionLock();
@@ -1105,6 +1109,18 @@ export function ConsolePage() {
                   envMode={envMode}
                   onSwitchEnv={switchEnv}
                   onNavigate={navigateToSection}
+                />
+              )}
+              {section === "customers" && (
+                <CustomersPanel
+                  t={t}
+                  apiFetch={(path, init) => apiFetch(path, init)}
+                  programId={selectedProgram?.id}
+                  formatMoney={(minor, cur) => formatMoney(minor, cur ?? selectedProgram?.currency ?? "USD")}
+                  locale={locale}
+                  selectedCustomerId={route.customerId ?? null}
+                  onSelectCustomer={(id) => goToTarget(id ? { section: "customers", customerId: id } : { section: "customers" })}
+                  onOpenPartner={(affiliateId) => goToTarget({ section: "partners", partnerId: affiliateId })}
                 />
               )}
               {section === "ledger" && (

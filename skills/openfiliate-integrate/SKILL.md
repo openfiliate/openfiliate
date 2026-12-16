@@ -94,5 +94,11 @@ of("identify", user.id, { identitySignature });
 2. Visit `https://yourdomain.com/?via=testpartner` and verify the `_of_clk` cookie is set.
 3. Trigger a test conversion or a Stripe test-mode checkout and confirm via `GET https://app.openfiliate.com/v1/conversions` (or MCP `search_conversions`) that it is attributed with the right net amount, and the ledger still balances (`audit_program_ledger`).
 4. Run `npx @openfiliate/cli@latest doctor` and fix anything it reports before calling the work done.
+5. Open the customer's journey (`GET https://app.openfiliate.com/v1/customers/{customerId}/journey`, MCP `get_customer_journey`, or Customers in the console): the click, the sign-up and the sale should appear in order, with the credited step marked.
+
+### Step E — Conversion Paths (optional)
+- Name the sign-up step: `of("identify", user.id, { eventName: "Sign up" })` (or `eventName` on `POST /v1/customers`).
+- Milestones that matter before a sale (`Onboarding completed`, `Demo booked`): `POST https://app.openfiliate.com/v1/events { customerExternalId, eventName, eventId }` from the server. Use a stable `eventId` so retries count once; never put personal data in names or properties. Milestones never create commissions.
+- Keep the tracking script on every page that partners link to: it chains a visitor's clicks (`previousClickId`), so the journey shows every partner who helped, not only the one credited.
 
 Provider webhook paths and checkout fields: [references/provider-payloads.md](references/provider-payloads.md) (bundled copy) or `https://docs.openfiliate.com/ecommerce-mor.md`.

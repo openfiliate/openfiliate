@@ -33,6 +33,25 @@ Your instance serves the script at `/of.js`:
 
 Consent and Global Privacy Control options are in [`sdks/README.md`](../sdks/README.md#tracking-script-privacy-options).
 
+### Conversion paths
+
+Every click records its partner, campaign tags (`utm_*`, read on the server), country and a coarse device type
+(mobile, tablet, desktop and the OS). It never records an IP address or the user agent; the network hash used for
+same-day unique visitors and fraud checks is dropped 90 days after the click's window ends. When a visitor clicks a
+second partner's link, the script reports the click it already had, so the server can chain them. At sign-up
+(`of("identify", userId, { eventName: "Sign up" })` or `POST /v1/customers`) the whole chain becomes that
+customer's, and each sale records the click it was credited to.
+
+- **Console → Customers** shows each customer's journey: clicks, promo codes, sign-up, trial, milestones, sales and
+  refunds in order, with the step that earned the commission marked and the time from first touch to first sale.
+- **Console → Reports → Conversion paths** shows touches and time to the first sale, the most common partner
+  sequences, and each partner's role (solo, introduced, influenced, closed, assists). Roles never change who is paid.
+- API: `GET /v1/customers/{id}/journey`, `GET /v1/analytics/conversion-paths`, and `POST /v1/events` for milestones
+  such as "Onboarding completed" (send an `eventId` so retries count once; milestones never create commissions).
+  MCP: `get_customer_journey`, `get_conversion_paths`.
+- Erasing a customer (`DELETE /v1/customers/{id}/gdpr-erase`) removes their milestones and strips landing pages,
+  campaign tags, country and device from their clicks; the clicks stay as counts in partner reports.
+
 ## SDKs
 
 Server SDKs take a secret key and a base URL:

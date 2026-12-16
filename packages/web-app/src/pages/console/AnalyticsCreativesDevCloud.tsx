@@ -36,6 +36,7 @@ import {
   type DateRangePreset,
   type TrendChartMetric,
   type TrendSeriesPoint,
+  ConversionPathsReport,
 } from "@openfiliate/ui";
 import { DataTable } from "../../components/DataTable";
 import { ApiActivityPanel } from "./ApiActivityPanel";
@@ -484,6 +485,15 @@ export function AnalyticsTab({
           />
         </div>
       </div>
+      <ConversionPathsReport
+        t={t}
+        apiFetch={(path, init) => apiFetch(path, init)}
+        programId={program?.id ?? null}
+        fromMs={bounds.fromMs ?? null}
+        toMs={bounds.toMs ?? null}
+        formatMoney={(minor, cur) => formatMoney(minor, cur ?? currency)}
+        currency={currency}
+      />
     </div>
   );
 }
