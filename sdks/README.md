@@ -23,6 +23,13 @@ Official client, mobile and server SDKs (13 packages) plus the browser tracking 
 | `sdk-kotlin` | `com.openfiliate:sdk-android` | Android / Kotlin (Play Billing) | Coroutines client + Google Play `obfuscatedExternalAccountId` SHA-256 derivation. |
 | `sdk-flutter` | `openfiliate_flutter` (pub.dev) | Flutter / Dart 3+ (iOS, Android, Web) | Cross-platform creator promo-code redemption & offering unlock client. |
 
+## Which SDK for which setup
+
+The hosted [Recipes](https://docs.openfiliate.com/recipes) guide shows which browser and server pieces to combine for
+each kind of setup (hosted checkout, SaaS sign-up, your own billing, Next.js, several domains, Safari, promo codes,
+mobile, B2B, EU consent, journeys, webhooks), leading with the script tag and REST calls that work before the packages
+are published.
+
 ## Tracking script privacy options
 
 `of.js` stores the referral click in a first-party cookie. Two script-tag attributes control when it may do so:

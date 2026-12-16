@@ -37,7 +37,7 @@ Consent and Global Privacy Control options are in [`sdks/README.md`](../sdks/REA
 
 Every click records its partner, campaign tags (`utm_*`, read on the server), country and a coarse device type
 (mobile, tablet, desktop and the OS). It never records an IP address or the user agent; the network hash used for
-same-day unique visitors and fraud checks is dropped 90 days after the click's window ends. When a visitor clicks a
+same-day unique visitors and fraud checks is dropped 90 days after the click. When a visitor clicks a
 second partner's link, the script reports the click it already had, so the server can chain them. At sign-up
 (`of("identify", userId, { eventName: "Sign up" })` or `POST /v1/customers`) the whole chain becomes that
 customer's, and each sale records the click it was credited to.
@@ -76,7 +76,7 @@ reclassified by the hourly job.
 | Data | Kept |
 | --- | --- |
 | Network-address hash on a click (same-day unique visitors, fraud checks) | 90 days after the click |
-| Clicks nobody bought through | 13 months by default; per program 3–25 months (`clickRetentionMonths` on `PUT /v1/programs/{id}/guardrails`, or Customers → Click data retention), never before the attribution window plus 30 days |
+| Clicks nobody bought through | 13 months by default; per program 3–25 months (`clickRetentionMonths` on `PUT /v1/programs/{id}/guardrails`, or Customers → Privacy & data), never before the attribution window plus 30 days |
 | Clicks behind a sale | until 540 days (the longest card-dispute window) after the customer's last sale or refund |
 | The sale's record of its click (time, partner, link, landing page, campaign, country, device; no network hash) | with the sale |
 | Each customer's path to their first sale, journey events | until the customer is erased |
@@ -96,6 +96,16 @@ without consent. See [sdks/README.md](../sdks/README.md#tracking-script-privacy-
 your consent banner and privacy notice; this is not legal advice.
 
 ## SDKs
+
+**Which pieces for which setup:** the [Recipes](https://docs.openfiliate.com/recipes) guide (also at `/docs/recipes`
+on your instance) combines the browser side (script tag, web or mobile SDK) and the server side (REST or a server SDK)
+for hosted checkouts, SaaS sign-ups, your own billing, single-page apps and Next.js, several domains, Safari,
+promo codes without links, mobile apps, server-only and B2B sales, EU consent, journeys and webhooks, with code you can
+copy. Point every example at your instance's address instead of `app.openfiliate.com`.
+
+The server SDK's `withTrackingCookie` middleware takes `visitorCountry` (read from Cloudflare's `request.cf` on
+Workers) and `consentGiven`: for programs that ask EU and UK visitors first, it sets no cookie for those visitors until
+they accept. With the middleware in place, load the script with `data-param="none"` so the visit isn't recorded twice.
 
 Server SDKs take a secret key and a base URL:
 

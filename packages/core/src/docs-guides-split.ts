@@ -1244,7 +1244,7 @@ export const SDK_GUIDES = ([
         "heading": "Also included",
         "paragraphs": [],
         "bullets": [
-          "`withTrackingCookie(request, handler)`: sets the referral cookie from your own domain (survives Safari's 7-day limit on script cookies).",
+          "`withTrackingCookie(request, handler, options)`: sets the referral cookie from your own domain (survives Safari's 7-day limit on script cookies). Pass `visitorCountry` and `consentGiven` so visitors in the EU, UK and Switzerland get no cookie before they accept; see [Recipes](guide:recipes).",
           "`customers.upsert({ programId, externalId, email, clickId })`: link a sign-up to the partner.",
           "`coupons.create / validate / rotate`: manage partner promo codes.",
           "`webhooks.verifyAndParse(rawBody, signatureHeader, secret)`: Verify outgoing OpenFiliate webhooks (the `OpenFiliate-Signature` header) on the raw request body, before parsing it."

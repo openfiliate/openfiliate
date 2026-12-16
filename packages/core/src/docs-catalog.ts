@@ -21,6 +21,7 @@ import {
 import { PARTNER_GUIDES } from "./docs-guides-partners.js";
 import { PAYOUTS_GUIDE, TEST_MODE_GUIDE } from "./docs-guides-operations.js";
 import { DEVELOPER_QUICKSTART_GUIDE } from "./docs-guides-developers.js";
+import { RECIPES_GUIDE } from "./docs-guides-recipes.js";
 import { ERRORS_GUIDE, SCOPES_GUIDE } from "./docs-guides-reference.js";
 import { WEBHOOK_EVENT_TYPES } from "./webhook-events.js";
 import { SDK_PUBLISHING_CALLOUT } from "./docs-callouts.js";
@@ -988,6 +989,7 @@ if (res.valid) {
       },
     ],
   },
+  RECIPES_GUIDE,
   ...SDK_GUIDES,
   {
     id: "ecommerce-mor",

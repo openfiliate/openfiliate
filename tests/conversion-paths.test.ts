@@ -228,6 +228,10 @@ it("records a two-partner path end to end and erases it on request", async () =>
   const euClick = await call("POST", "/v1/sdk/clicks", { handle: "amy", landingUrl: "https://acme.io/" }, { ...PK, "cf-ipcountry": "DE" });
   expect(euClick.json.consentRequired).toBe(true);
   const usClick = await call("POST", "/v1/sdk/clicks", { handle: "amy", landingUrl: "https://acme.io/" }, { ...PK, "cf-ipcountry": "US" });
+  // A server forwarding the click with the secret key passes the visitor's country.
+  const sk = JSON.stringify((await call("POST", "/v1/api-keys", { keyType: "secret", envMode: "live", label: "server" })).json).match(/of_sk_[A-Za-z0-9_]+/)?.[0] ?? "";
+  const fwd = await call("POST", "/v1/sdk/clicks", { handle: "amy", landingUrl: "https://acme.io/", visitorCountry: "NL" }, { "Content-Type": "application/json", Authorization: `Bearer ${sk}`, "cf-ipcountry": "US" });
+  expect(fwd.json.consentRequired).toBe(true);
   expect(usClick.json.consentRequired).toBeUndefined();
   // A program can hand the decision back to the site's script tag.
   expect((await call("PUT", `/v1/programs/${pid}/guardrails`, { consentPolicy: "site" })).status).toBe(200);

@@ -2228,6 +2228,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       sub5?: string | null;
       previousClickId?: string | null;
       userAgent?: string | null;
+      /** Server-forwarded clicks: the visitor's country (ISO alpha-2) for the consent policy. */
+      visitorCountry?: string | null;
     });
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
     if (!sdkAuth.ok) {
@@ -2406,7 +2408,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       cookieWindowDays: aff.cookie_window_days,
       attributionModel: aff.attribution_model,
       // Privacy by default (consent_policy "auto"): this visitor's browser stores nothing until consent.
-      ...((aff as { consent_policy?: string | null }).consent_policy === "auto" && !isSecretKeyS2s && visitorNeedsConsent(c.req.header("cf-ipcountry")) ? { consentRequired: true } : {}),
+      // A server forwarding the click (secret key) says where the visitor is with visitorCountry.
+      ...((aff as { consent_policy?: string | null }).consent_policy === "auto" &&
+      visitorNeedsConsent(isSecretKeyS2s ? (typeof body.visitorCountry === "string" ? body.visitorCountry : null) : c.req.header("cf-ipcountry"))
+        ? { consentRequired: true }
+        : {}),
       affiliateId: aff.id,
       banner: {
         affiliateName: aff.display_name,

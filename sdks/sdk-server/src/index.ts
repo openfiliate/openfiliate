@@ -57,6 +57,27 @@ export interface TrackingCookieMiddlewareOptions {
    * (a Workers request with a `cf` object); it never trusts a client-supplied `X-Forwarded-For`.
    */
   clientIp?: string | null;
+  /**
+   * The visitor's country (ISO 3166-1 alpha-2) from a source you trust: your edge's geolocation header
+   * (for example Vercel's `x-vercel-ip-country`, CloudFront's `cloudfront-viewer-country`). On
+   * Cloudflare Workers it is read from `request.cf.country` automatically. Programs with the consent
+   * policy "auto" store nothing for EEA, UK and Swiss visitors until consent (see `consentGiven`).
+   */
+  visitorCountry?: string | null;
+  /**
+   * True when your consent banner has recorded this visitor's consent to tracking cookies. Without it,
+   * no cookie is set for visitors the API says need consent; the attribution is still passed to your
+   * handler for this request.
+   */
+  consentGiven?: boolean;
+}
+
+/** The visitor's country: the caller's value, else Cloudflare's own `request.cf.country`. */
+export function resolveVisitorCountry(request: Request, given?: string | null): string | null {
+  const c = typeof given === "string" ? given.trim().toUpperCase() : "";
+  if (/^[A-Z0-9]{2}$/.test(c)) return c;
+  const cf = (request as Request & { cf?: { country?: unknown } }).cf;
+  return cf && typeof cf.country === "string" && /^[A-Z0-9]{2}$/i.test(cf.country) ? cf.country.toUpperCase() : null;
 }
 
 /**
@@ -197,6 +218,7 @@ export class OpenFiliateServer {
       clickId = null;
     }
     let mintClickCookie = Boolean(clickId);
+    let consentBlocked = false;
 
     const visitorIp = resolveVisitorIp(request, options.clientIp);
     const visitorUa = request.headers.get("User-Agent");
@@ -273,6 +295,7 @@ export class OpenFiliateServer {
               headers: buildSdkHeaders(),
               body: JSON.stringify({
                 handle,
+                visitorCountry: resolveVisitorCountry(request, options.visitorCountry),
                 isLegacyTap: p === "tap_s",
                 landingUrl: cleanLanding,
                 referrer: request.headers.get("Referer"),
@@ -289,7 +312,9 @@ export class OpenFiliateServer {
                 cookieWindowDays?: number;
                 attributionModel?: "last_touch" | "first_touch";
                 banner?: { couponCode?: string | null };
+                consentRequired?: boolean;
               };
+              if (parsed.consentRequired && !options.consentGiven) consentBlocked = true;
               if (parsed.attributionModel === "first_touch") {
                 serverFirstTouch = true;
               }
@@ -320,7 +345,8 @@ export class OpenFiliateServer {
     const activeCouponCode = couponCode ?? existingCouponCookie;
     const response = await next(request, { clickId: activeClickId, couponCode: activeCouponCode });
 
-    if ((mintClickCookie && clickId) || couponCode) {
+    // EEA / UK / Swiss visitor of a program that asks first, without recorded consent: nothing is stored.
+    if (!consentBlocked && ((mintClickCookie && clickId) || couponCode)) {
       const maxAgeSec = Math.max(1, Math.round(resolvedMaxAgeDays)) * 86_400;
       const cloned = new Response(response.body, response);
       // This response now carries one visitor's attribution cookie: it must never be stored by a

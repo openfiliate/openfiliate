@@ -102,4 +102,6 @@ of("identify", user.id, { identitySignature });
 - Keep the tracking script on every page that partners link to: it chains a visitor's clicks (`previousClickId`), so the journey shows every partner who helped, not only the one credited.
 - EU, EEA, UK and Swiss visitors: affiliate tracking needs their consent. New programs ask them by default (consent policy `auto`); wire the site's consent banner to `of("consent", "granted")` (or load the script with `data-consent="gcm"` / `"tcf"`). Don't remove or bypass this; check Reports → Tracking health for the EU/UK consent check.
 
+Which browser and server pieces fit the project (hosted checkout, SaaS sign-up, own billing, Next.js, several domains, Safari, promo codes, mobile, B2B, EU consent): `https://docs.openfiliate.com/recipes.md`.
+
 Provider webhook paths and checkout fields: [references/provider-payloads.md](references/provider-payloads.md) (bundled copy) or `https://docs.openfiliate.com/ecommerce-mor.md`.

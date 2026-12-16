@@ -4854,8 +4854,8 @@ describe("OpenFiliate Integrations & SDKs", () => {
     } = await import("../packages/core/src/index.ts");
 
     // One article per payment provider and per SDK language (see docs-catalog-structure.test.ts).
-    expect(DOC_GUIDE_IDS.length).toBe(67);
-    expect(DOC_GUIDES_CATALOG.length).toBe(67);
+    expect(DOC_GUIDE_IDS.length).toBe(68);
+    expect(DOC_GUIDES_CATALOG.length).toBe(68);
     expect(DOC_CATEGORIES.length).toBe(8);
     for (const guide of DOC_GUIDES_CATALOG) {
       expect(guide.sections.length).toBeGreaterThan(0);
@@ -4958,12 +4958,12 @@ describe("OpenFiliate Integrations & SDKs", () => {
     const coreDocsMod = await import("../packages/core/src/index.js");
     const nonEnLocales = ["zh-CN", "zh-TW", "ja", "ko", "es", "fr", "de", "pt-BR", "ar"] as const;
     const enGuides = coreDocsMod.getLocalizedDocsCatalog("en");
-    expect(enGuides.length).toBe(67);
+    expect(enGuides.length).toBe(68);
     for (const loc of nonEnLocales) {
       const locGuides = coreDocsMod.getLocalizedDocsCatalog(loc);
       const locCats = coreDocsMod.getDocCategories(loc);
       const uiLabels = coreDocsMod.getDocsUiLabels(loc);
-      expect(locGuides.length).toBe(67);
+      expect(locGuides.length).toBe(68);
       expect(locCats.length).toBe(8);
       expect(uiLabels.aiSetupCopyBtn).not.toBe(coreDocsMod.getDocsUiLabels("en").aiSetupCopyBtn);
       for (let i = 0; i < enGuides.length; i++) {

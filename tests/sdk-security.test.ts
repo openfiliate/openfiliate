@@ -29,7 +29,7 @@ vi.mock("cloudflare:workers", () => {
 import { signPayloadToken } from "../packages/core/src/index.js";
 import { CouponCoordinatorDO, LiveStreamDO, ProgramLedgerDO } from "../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
-import { OpenFiliateApiError, OpenFiliateServer, resolveVisitorIp } from "../sdks/sdk-server/src/index.js";
+import { OpenFiliateApiError, OpenFiliateServer, resolveVisitorCountry, resolveVisitorIp } from "../sdks/sdk-server/src/index.js";
 import { OpenFiliateMobile } from "../sdks/sdk-mobile/src/index.js";
 import { createOpenFiliateClient } from "../sdks/sdk-web/src/index.js";
 import { runIdempotentWorkflowStart, secretKeyInBrowserResponse } from "../packages/api-engine/src/index.js";
@@ -115,6 +115,23 @@ describe("sdk-server", () => {
     expect(headerOf(rec.sent[0], "X-Forwarded-For")).toBeUndefined();
     await of.withTrackingCookie(req, async () => new Response("ok"), { clientIp: "203.0.113.9" });
     expect(headerOf(rec.sent[1], "X-Forwarded-For")).toBe("203.0.113.9");
+  });
+
+  it("withTrackingCookie forwards a trusted visitor country and stores nothing when the API says consent is needed", async () => {
+    // Only Cloudflare's own request.cf or the caller's value count; a typed header never does.
+    expect(resolveVisitorCountry(new Request("https://shop.test/", { headers: { "cf-ipcountry": "US" } }))).toBeNull();
+    expect(resolveVisitorCountry(Object.assign(new Request("https://shop.test/"), { cf: { country: "fr" } }))).toBe("FR");
+    expect(resolveVisitorCountry(new Request("https://shop.test/"), "de")).toBe("DE");
+    const rec = recorder(() => new Response(JSON.stringify({ clickId: "clk_abcdef", cookieWindowDays: 30, consentRequired: true }), { status: 200 }));
+    const of = new OpenFiliateServer({ secretKey: "of_sk_live_x", baseUrl: "https://api.example.test", fetchImpl: rec.fetchImpl });
+    let seen: string | null = null;
+    const blocked = await of.withTrackingCookie(new Request("https://shop.test/?via=alex"), async (_r, a) => ((seen = a.clickId), new Response("ok")), { visitorCountry: "FR" });
+    expect(bodyOf(rec.sent[0]).visitorCountry).toBe("FR");
+    expect(blocked.headers.get("Set-Cookie")).toBeNull();
+    // The attribution still reaches this request's handler (a same-request sale is credited).
+    expect(seen).toBe("clk_abcdef");
+    const allowed = await of.withTrackingCookie(new Request("https://shop.test/?via=alex"), async () => new Response("ok"), { visitorCountry: "FR", consentGiven: true });
+    expect(allowed.headers.get("Set-Cookie")).toContain("_of_clk=clk_abcdef");
   });
 
   it("click forwarding uses the secret key when one is configured; the publishable key only without one", async () => {
