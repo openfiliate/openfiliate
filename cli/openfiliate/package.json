@@ -1,6 +1,6 @@
 {
   "name": "@openfiliate/cli",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "OpenFiliate developer CLI: sign in, wire tracking into your app, test conversions and webhooks, and connect AI agents (MCP + skills).",
   "type": "module",
   "license": "MIT",

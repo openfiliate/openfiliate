@@ -18,6 +18,7 @@ import { init } from "./commands/init.mjs";
 import { mcp } from "./commands/mcp.mjs";
 import { completion, open, update } from "./commands/misc.mjs";
 import { findResource, logs, resourceCommand } from "./commands/resources.mjs";
+import { sandbox } from "./commands/sandbox.mjs";
 import { skills } from "./commands/skills.mjs";
 import { webhooks } from "./commands/webhooks.mjs";
 import { commandHelp, helpJson, MAIN_HELP } from "./help.mjs";
@@ -34,6 +35,7 @@ const COMMANDS = {
   workspace: workspaces,
   mode,
   init,
+  sandbox,
   api,
   test: testCommand,
   doctor,

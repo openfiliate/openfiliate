@@ -45,6 +45,7 @@ export const COMMAND_WORDS = {
   mode: ["test", "live"],
   workspaces: [],
   init: [],
+  sandbox: ["create", "status", "claim"],
   programs: ["list", "get", "create", "use"],
   partners: ["list", "create"],
   links: ["list", "create", "delete"],

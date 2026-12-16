@@ -1865,6 +1865,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       effectiveCtx = await ports.tenant.resolveFromRequest(new Request(c.req.url, { headers: scopedHeaders }));
     }
 
+    if (effectiveCtx.visitorSurfacesDisabled) {
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      c.header("Cache-Control", "no-store");
+      return c.json({ error: { code: "link_not_active", message: "This referral link isn't active yet" } }, 404);
+    }
+
     const resolveSafeFallbackDest = (): string | null => {
       const rawTarget = link.destination_url || link.primary_landing_url;
       try {

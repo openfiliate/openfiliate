@@ -30,6 +30,7 @@ Usage: openfiliate <command> [subcommand] [flags]
 
 Get started
   login          Sign in with your browser (or store an API key for CI)
+  sandbox        Test workspace without an account; a person claims it later
   init           Detect your framework and add tracking, conversions and webhooks
   doctor         Check your setup and print how to fix what is missing
   test           Run a test click → conversion round trip (test conversion)
@@ -60,6 +61,7 @@ More
 
 Examples
   $ openfiliate login
+  $ openfiliate sandbox create        # no account yet: a test workspace to claim later
   $ openfiliate init --yes --write
   $ openfiliate webhooks trigger conversion.created --forward-to localhost:3000/api/openfiliate/webhook
   $ openfiliate test conversion
@@ -97,6 +99,31 @@ ${examples.join("\n")}`;
 }
 
 export const COMMAND_HELP = {
+  sandbox: `openfiliate sandbox — a test workspace on OpenFiliate Cloud without an account
+
+Usage
+  openfiliate sandbox create            Create one (or reuse your unclaimed one) and make it the current profile
+  openfiliate sandbox create --fresh    Always create a new one
+  openfiliate sandbox status            Unclaimed, claimed or gone
+  openfiliate sandbox claim             Open the claim link
+
+Flags
+  --name NAME          Workspace name
+  --profile NAME       Profile to save it under (default: sandbox)
+
+For AI agents and first tries before anyone signs up. You get test keys (the secret key is saved,
+never printed) and a claim link for the person; agents also get it as one JSON line on stderr
+({"status":"action_required","reason":"claim_sandbox",...}) to relay.
+
+Until it is claimed: test mode only, Free plan limits, no email, no public short links or partner
+pages, and it is erased after 7 days. Claiming needs an account (sign in or sign up on the claim
+page); the person becomes the owner and the sandbox's secret key is revoked, so run
+\`openfiliate login\` afterwards. Limits: 3 sandboxes an hour and 10 a day per address.
+
+Examples
+  $ openfiliate sandbox create --json
+  $ openfiliate programs create --name "My program" --url https://example.com
+  $ openfiliate sandbox status`,
   login: `openfiliate login — sign in
 
 Usage

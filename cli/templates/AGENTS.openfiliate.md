@@ -6,7 +6,8 @@ API: {{API_URL}} · Docs for agents: {{DOCS_URL}}/llms.txt · Developer quicksta
 
 Rules for coding agents:
 - Sign in with `npx @openfiliate/cli@latest login` (on a machine without a browser it shows a page and a code for the
-  person to approve; relay them). Never ask the person to paste a key into the chat.
+  person to approve; relay them). Never ask the person to paste a key into the chat. No account yet:
+  `npx @openfiliate/cli@latest sandbox create` gives a test workspace; relay its claim link so the person can keep it.
 - Work in test mode. Use test keys (`of_pk_test_…`, `of_sk_test_…`); switch to live keys only when a person asks.
 - Never put a secret key (`of_sk_…`) or webhook secret (`whsec_…`) in client code, public env vars
   (`NEXT_PUBLIC_*`, `VITE_*`, `PUBLIC_*`), the repository, logs or chat. Read them from the server environment:

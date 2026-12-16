@@ -1231,3 +1231,65 @@ describe("help as data (--help --json)", () => {
     expect(JSON.parse(b.out.stdout).command).toBe("login");
   });
 });
+
+describe("sandbox", () => {
+  const SK = "of_sk_test_" + "a".repeat(48);
+  const created = () =>
+    new Response(
+      JSON.stringify({
+        object: "sandbox",
+        orgId: "org_sb",
+        mode: "test",
+        status: "unclaimed",
+        testSecretKey: SK,
+        testPublishableKey: "of_pk_test_" + "b".repeat(48),
+        claimUrl: "https://app.openfiliate.com/sandbox/claim/of_claim_" + "c".repeat(43),
+        expiresAt: Date.UTC(2030, 0, 8),
+      }),
+      { status: 201, headers: { "Content-Type": "application/json" } },
+    );
+
+  it("creates a test workspace without an account, saves the key (never printed) and tells the agent what the person must do", async () => {
+    const { io, out, calls } = makeIo({ fetch: async (url, init) => (url.pathname === "/control/sandboxes" && init.method === "POST" ? created() : undefined) });
+    expect(await run(["sandbox", "create", "--json"], io)).toBe(0);
+    expect(calls[0]!.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(calls[0]!.body)).toMatchObject({ source: "openfiliate-cli" });
+    const result = JSON.parse(out.stdout);
+    expect(result).toMatchObject({ profile: "sandbox", orgId: "org_sb", mode: "test", status: "unclaimed" });
+    expect(out.stdout + out.stderr).not.toContain(SK);
+    const action = JSON.parse(out.stderr.trim().split("\n").pop()!);
+    expect(action).toMatchObject({ status: "action_required", reason: "claim_sandbox" });
+    expect(action.claim_url).toContain("/sandbox/claim/");
+    const cfg = readCfg();
+    expect(cfg.currentProfile).toBe("sandbox");
+    expect(cfg.profiles.sandbox).toMatchObject({ mode: "test", auth: { type: "api_key", key: SK }, sandbox: { orgId: "org_sb" } });
+  });
+
+  it("reuses an unclaimed sandbox instead of making another, and reports a claimed one", async () => {
+    let state = "unclaimed";
+    const fetch = async (url: URL, init: RequestInit) => {
+      if (url.pathname === "/control/sandboxes" && init.method === "POST") return created();
+      if (url.pathname === "/control/sandboxes/current") return new Response(JSON.stringify({ object: "sandbox", orgId: "org_sb", status: state }), { status: 200, headers: { "Content-Type": "application/json" } });
+      return undefined;
+    };
+    await run(["sandbox", "create", "--json"], makeIo({ fetch }).io);
+    const again = makeIo({ fetch });
+    expect(await run(["sandbox", "create", "--json"], again.io)).toBe(0);
+    expect(JSON.parse(again.out.stdout)).toMatchObject({ reused: true, orgId: "org_sb" });
+    expect(again.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    expect(again.calls[0]!.headers.Authorization).toBe(`Bearer ${SK}`);
+    state = "claimed";
+    const st = makeIo({ fetch });
+    expect(await run(["sandbox", "status"], st.io)).toBe(0);
+    expect(st.out.stdout).toContain("openfiliate login");
+  });
+
+  it("explains rate limits and servers without sandboxes", async () => {
+    const limited = makeIo({ fetch: async () => new Response(JSON.stringify({ error: { code: "sandbox_rate_limited", message: "Three sandboxes an hour per address." } }), { status: 429, headers: { "Content-Type": "application/json" } }) });
+    expect(await run(["sandbox", "create", "--fresh"], limited.io)).toBe(4);
+    expect(limited.out.stderr).toContain("Three sandboxes an hour");
+    const none = makeIo({ fetch: async () => new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } }) });
+    expect(await run(["sandbox", "create", "--url", "https://aff.example.com"], none.io)).toBe(2);
+    expect(none.out.stderr).toContain("OpenFiliate Cloud feature");
+  });
+});

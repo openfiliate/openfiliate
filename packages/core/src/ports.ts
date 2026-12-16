@@ -17,6 +17,12 @@ export interface TenantContext {
   actorType?: "merchant_user" | "api_key" | "affiliate_user" | "system_workflow" | "bootstrap_open";
   actorId?: string;
   restrictedProgramId?: string | null;
+  /**
+   * The host has turned off this workspace's visitor-facing redirects (referral short links), for
+   * example a trial workspace nobody has claimed yet: the API still works, but its links answer 404
+   * instead of sending visitors anywhere. Self-hosted deployments never set it.
+   */
+  visitorSurfacesDisabled?: boolean;
 }
 
 /**
