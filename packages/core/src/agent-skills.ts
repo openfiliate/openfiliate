@@ -660,7 +660,7 @@ export async function buildAgentSkillsDiscoveryIndex(
 }
 
 /** MCP server versions: the same in `initialize`, `server/discover`, result `_meta` and the server cards. */
-export const OPENFILIATE_MCP_SERVER_VERSION = "2.4.0";
+export const OPENFILIATE_MCP_SERVER_VERSION = "2.5.0";
 export const OPENFILIATE_PARTNER_MCP_SERVER_VERSION = "1.1.0";
 /** Every MCP protocol revision the servers answer (newest first): 2026-07-28 statelessly, older ones after `initialize`. */
 export const OPENFILIATE_MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;

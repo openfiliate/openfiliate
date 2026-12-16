@@ -187,10 +187,24 @@ export interface PathCustomer {
   creditedAffiliateId: string | null;
 }
 
+/** Credit a partner would get under one attribution model: fractional first sales and revenue. */
+export interface ModelCredit {
+  sales: number;
+  revenueMinor: number;
+}
+
+/**
+ * What-if attribution: the same paths credited by other models. Never changes commissions.
+ * first/last: all credit to the first/last touch; linear: equal shares per touch; position: 40% first,
+ * 40% last, 20% shared by the touches in between (50/50 for two touches).
+ */
+export type AttributionModelName = "first" | "last" | "linear" | "position";
+
 export interface PartnerPathRoles {
   affiliateId: string;
   credited: number;
   creditedRevenueMinor: number;
+  models: Record<AttributionModelName, ModelCredit>;
   solo: number;
   introducer: number;
   influencer: number;
@@ -236,7 +250,21 @@ export function summarizeConversionPaths(customers: PathCustomer[], opts: { topN
   const partners = new Map<string, PartnerPathRoles>();
   const p = (id: string) => {
     let r = partners.get(id);
-    if (!r) partners.set(id, (r = { affiliateId: id, credited: 0, creditedRevenueMinor: 0, solo: 0, introducer: 0, influencer: 0, closer: 0, assists: 0 }));
+    if (!r)
+      partners.set(
+        id,
+        (r = {
+          affiliateId: id,
+          credited: 0,
+          creditedRevenueMinor: 0,
+          models: { first: { sales: 0, revenueMinor: 0 }, last: { sales: 0, revenueMinor: 0 }, linear: { sales: 0, revenueMinor: 0 }, position: { sales: 0, revenueMinor: 0 } },
+          solo: 0,
+          introducer: 0,
+          influencer: 0,
+          closer: 0,
+          assists: 0,
+        }),
+      );
     return r;
   };
   const durations: number[] = [];
@@ -266,6 +294,25 @@ export function summarizeConversionPaths(customers: PathCustomer[], opts: { topN
     row.customers++;
     row.revenueMinor += c.revenueMinor;
     paths.set(key, row);
+    if (n) {
+      const give = (model: AttributionModelName, id: string, share: number) => {
+        const m = p(id).models[model];
+        m.sales += share;
+        m.revenueMinor += share * c.revenueMinor;
+      };
+      give("first", c.touches[0]!.affiliateId, 1);
+      give("last", c.touches[n - 1]!.affiliateId, 1);
+      for (const t of c.touches) give("linear", t.affiliateId, 1 / n);
+      if (n === 1) give("position", c.touches[0]!.affiliateId, 1);
+      else if (n === 2) {
+        give("position", c.touches[0]!.affiliateId, 0.5);
+        give("position", c.touches[1]!.affiliateId, 0.5);
+      } else {
+        give("position", c.touches[0]!.affiliateId, 0.4);
+        give("position", c.touches[n - 1]!.affiliateId, 0.4);
+        for (const t of c.touches.slice(1, -1)) give("position", t.affiliateId, 0.2 / (n - 2));
+      }
+    }
     if (ids.length === 1) p(ids[0]!).solo++;
     else if (ids.length > 1) {
       const first = c.touches[0]!.affiliateId;
@@ -296,6 +343,11 @@ export function summarizeConversionPaths(customers: PathCustomer[], opts: { topN
     timeToConvert: [...timeBuckets].map(([bucket, n]) => ({ bucket, customers: n })),
     medianTimeToConvertMs: median,
     topPaths: [...paths.values()].sort((a, b) => b.customers - a.customers || b.revenueMinor - a.revenueMinor).slice(0, topN),
-    partners: [...partners.values()].sort((a, b) => b.credited - a.credited || b.assists - a.assists || a.affiliateId.localeCompare(b.affiliateId)),
+    partners: [...partners.values()].map((r) => ({
+      ...r,
+      models: Object.fromEntries(
+        (Object.entries(r.models) as Array<[AttributionModelName, ModelCredit]>).map(([k, v]) => [k, { sales: Math.round(v.sales * 100) / 100, revenueMinor: Math.round(v.revenueMinor) }]),
+      ) as Record<AttributionModelName, ModelCredit>,
+    })).sort((a, b) => b.credited - a.credited || b.assists - a.assists || a.affiliateId.localeCompare(b.affiliateId)),
   };
 }

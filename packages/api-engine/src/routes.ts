@@ -101,7 +101,9 @@ import {
   describeProgramTemplate,
   PROGRAM_TEMPLATES,
   portalSessionRevoked,
+  CHANNEL_RULES_VERSION,
   classifyDevice,
+  classifyTrafficChannel,
   extractUtmTags,
 } from "@openfiliate/core";
 import {
@@ -1989,8 +1991,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .prepare(
         `INSERT INTO attributed_clicks
          (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
-          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, channel, channel_rules_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         clickId,
@@ -2017,6 +2019,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         campaign.utmTerm,
         device.type,
         device.os,
+        classifyTrafficChannel({ utmSource: campaign.utmSource, utmMedium: campaign.utmMedium, utmCampaign: campaign.utmCampaign, referrerDomain: refHost }),
+        CHANNEL_RULES_VERSION,
       )
       .run();
 
@@ -2328,8 +2332,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .prepare(
         `INSERT INTO attributed_clicks
          (id, org_id, program_id, env_mode, affiliate_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
-          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, previous_click_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, previous_click_id, channel, channel_rules_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         clickId,
@@ -2356,6 +2360,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         device.type,
         device.os,
         previousClickId,
+        classifyTrafficChannel({ utmSource: campaign.utmSource, utmMedium: campaign.utmMedium, utmCampaign: campaign.utmCampaign, referrerDomain: refDomain }),
+        CHANNEL_RULES_VERSION,
       )
       .run();
 
@@ -10552,7 +10558,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       await db
         .prepare(
           `SELECT l.*,
-                  COALESCE((SELECT COUNT(*) FROM attributed_clicks ac WHERE ac.link_id = l.id), 0) as click_count
+                  COALESCE((SELECT COUNT(*) FROM attributed_clicks ac WHERE ac.link_id = l.id), 0) + COALESCE(l.archived_clicks, 0) as click_count
            FROM referral_links l
            WHERE l.affiliate_id = ?
            ORDER BY l.created_at DESC`,

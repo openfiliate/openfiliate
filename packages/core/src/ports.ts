@@ -329,14 +329,19 @@ export type QuotaFeature =
   /** The hosted console AI assistant (a Cloud feature; self-hosted deployments don't offer it). */
   | "ai_assistant"
   | "ingest_conversion"
-  | "mutate_workspace";
+  | "mutate_workspace"
+  /**
+   * How far back analytics reports (conversion paths, funnel) can look. Always allowed; `limitDays`
+   * is the history the plan includes (none = unlimited). Customer journeys are never limited.
+   */
+  | "analytics_history";
 
 export interface QuotaGatePort {
   check(
     ctx: TenantContext,
     feature: QuotaFeature,
     currentCount?: number,
-  ): Promise<{ allowed: boolean; reason?: string; upgradeTier?: string }>;
+  ): Promise<{ allowed: boolean; reason?: string; upgradeTier?: string; limitDays?: number }>;
   recordAttributedConversion?(
     ctx: TenantContext,
     attributedRevenueUsdMinor: number,

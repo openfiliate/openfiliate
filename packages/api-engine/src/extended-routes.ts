@@ -133,9 +133,10 @@ import {
   validationErrorBody,
   normalizeCustomHostname,
 } from "./validation.js";
-import { isSafeOutboundWebhookUrl, type EngineBindings, type OpenFiliateService } from "./service.js";
+import { CLICK_RETENTION_DEFAULT_MONTHS, CLICK_RETENTION_MAX_MONTHS, CLICK_RETENTION_MIN_MONTHS, isSafeOutboundWebhookUrl, type EngineBindings, type OpenFiliateService } from "./service.js";
 import { partnerSuppliedApplicationAnswers, preferredCouponCodeTakenError } from "./partner-application.js";
 import { loadConversionPaths, loadCustomerJourney, recordCustomerEvent } from "./journey-store.js";
+import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 
 export interface ExtendedRouteHelpers {
   initRequest: (req: Request) => Promise<{
@@ -3750,7 +3751,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                 (SELECT COUNT(*) FROM attributed_clicks ck
                  WHERE ck.env_mode = ?
                    AND (ck.link_id = rl.id
-                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, ''))))) as clicks_count
+                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')))))
+                  + COALESCE(rl.archived_clicks, 0) as clicks_count
          FROM referral_links rl
          LEFT JOIN affiliates a ON a.id = rl.affiliate_id
          WHERE rl.org_id = ? AND (? IS NULL OR rl.program_id = ?)
@@ -3773,7 +3775,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                 (SELECT COUNT(*) FROM attributed_clicks ck
                  WHERE ck.env_mode = ?
                    AND (ck.link_id = rl.id
-                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, ''))))) as clicks_count
+                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')))))
+                  + COALESCE(rl.archived_clicks, 0) as clicks_count
          FROM referral_links rl
          LEFT JOIN affiliates a ON a.id = rl.affiliate_id
          WHERE rl.id = ? AND rl.org_id = ? AND (? IS NULL OR rl.program_id = ?)
@@ -4216,20 +4219,72 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return c.json({ data: { id: res.id, customerId: cust.id, eventName, occurredAt, duplicate: !res.recorded } }, res.recorded ? 201 : 200);
   });
 
+  /**
+   * The history a plan's analytics reports may query (quota port `analytics_history`): a range that
+   * starts earlier is cut to the limit and the answer says so (`historyLimit`), so the console can
+   * show what more history needs instead of failing. Self-hosted: unlimited.
+   */
+  const applyAnalyticsHistory = async (
+    ports: { quota: { check: (ctx: TenantContext, f: "analytics_history") => Promise<{ limitDays?: number; upgradeTier?: string }> } },
+    ctx: TenantContext,
+    range: { fromMs: number | null; toMs: number | null },
+  ) => {
+    const gate = await ports.quota.check(ctx, "analytics_history").catch(() => ({}) as { limitDays?: number; upgradeTier?: string });
+    if (!gate.limitDays) return { range, historyLimit: null };
+    const earliestMs = Date.now() - gate.limitDays * 86_400_000;
+    const clamped = range.fromMs == null || range.fromMs < earliestMs;
+    return {
+      range: { fromMs: clamped ? earliestMs : range.fromMs, toMs: range.toMs },
+      historyLimit: { days: gate.limitDays, earliestMs, clamped, upgradeTier: gate.upgradeTier ?? null },
+    };
+  };
+
   // Conversion paths across customers whose first sale falls in the range.
   app.get("/v1/analytics/conversion-paths", async (c) => {
-    const { ctx, db } = await initRequest(c.req.raw);
-    const range = parseReportRangeQuery(c);
+    const { ctx, db, ports } = await initRequest(c.req.raw);
     const requested = c.req.query("programId") ?? null;
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
+    const { range, historyLimit } = await applyAnalyticsHistory(ports, ctx, parseReportRangeQuery(c));
     const data = await loadConversionPaths(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
       programId: ctx.restrictedProgramId ?? requested,
       fromMs: range.fromMs,
       toMs: range.toMs,
     });
-    return c.json({ dateRange: range, data });
+    return c.json({ dateRange: range, historyLimit, data });
+  });
+
+  // Funnel: clicks → sign-ups → first sales in the range, optionally by partner, channel, country or device.
+  app.get("/v1/analytics/funnel", async (c) => {
+    const { ctx, db, ports } = await initRequest(c.req.raw);
+    const requested = c.req.query("programId") ?? null;
+    if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
+      return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
+    }
+    const rawGroup = c.req.query("groupBy");
+    if (rawGroup && !(FUNNEL_GROUPS as readonly string[]).includes(rawGroup)) {
+      return c.json(validationErrorBody([{ field: "groupBy", message: `Use one of: ${FUNNEL_GROUPS.join(", ")}` }]), 400);
+    }
+    const { range, historyLimit } = await applyAnalyticsHistory(ports, ctx, parseReportRangeQuery(c));
+    const data = await loadFunnel(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
+      programId: ctx.restrictedProgramId ?? requested,
+      fromMs: range.fromMs,
+      toMs: range.toMs,
+      groupBy: (rawGroup as FunnelGroupBy | undefined) ?? null,
+    });
+    return c.json({ dateRange: range, historyLimit, data });
+  });
+
+  // Tracking health: is data arriving and complete (last 30 days against the 30 before)?
+  app.get("/v1/analytics/tracking-health", async (c) => {
+    const { ctx, db } = await initRequest(c.req.raw);
+    const requested = c.req.query("programId") ?? null;
+    if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
+      return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
+    }
+    const data = await loadTrackingHealth(db, { orgId: ctx.orgId, envMode: ctx.envMode }, { programId: ctx.restrictedProgramId ?? requested });
+    return c.json({ data });
   });
   app.get("/v1/commissions/:id", retrieveScopedRow("commissions", "commission"));
 
@@ -4588,7 +4643,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                       SELECT COUNT(*) FROM attributed_clicks ck
                       WHERE ck.link_id = rl.id AND ck.env_mode = ?
                         AND (? IS NULL OR ck.clicked_at >= ?) AND (? IS NULL OR ck.clicked_at <= ?)
-                    ), 0) as clicks,
+                    ), 0) + (CASE WHEN ? IS NULL THEN COALESCE(rl.archived_clicks, 0) ELSE 0 END) as clicks,
                     COALESCE((
                       SELECT COUNT(*) FROM conversions cv
                       WHERE cv.org_id = rl.org_id AND cv.env_mode = ?
@@ -4621,6 +4676,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             fromMs,
             toMs,
             toMs,
+            fromMs,
             ctx.envMode,
             fromMs,
             fromMs,
@@ -7370,9 +7426,18 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       aiScreeningCriteria?: string | null;
       /** Partners may not run paid social ads: orders from such clicks wait for review. */
       prohibitPaidSocialAds?: boolean;
+      /** Months raw clicks are kept (13-60); null = the default. Clicks tied to a customer or sale are kept. */
+      clickRetentionMonths?: number | null;
     };
     {
       const reviewErrors: Array<{ field: string; message: string }> = [];
+      const crm = body.clickRetentionMonths;
+      if (crm !== undefined && crm !== null && (typeof crm !== "number" || !Number.isInteger(crm) || crm < CLICK_RETENTION_MIN_MONTHS || crm > CLICK_RETENTION_MAX_MONTHS)) {
+        reviewErrors.push({
+          field: "clickRetentionMonths",
+          message: `A whole number of months from ${CLICK_RETENTION_MIN_MONTHS} to ${CLICK_RETENTION_MAX_MONTHS}, or null for the default (${CLICK_RETENTION_DEFAULT_MONTHS}).`,
+        });
+      }
       if (body.prohibitPaidSocialAds !== undefined && typeof body.prohibitPaidSocialAds !== "boolean") {
         reviewErrors.push({ field: "prohibitPaidSocialAds", message: "Use true or false." });
       }
@@ -7538,6 +7603,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       await db
         .prepare("UPDATE program_guardrails SET prohibit_paid_social_ads = ? WHERE program_id = ? AND org_id = ?")
         .bind(body.prohibitPaidSocialAds ? 1 : 0, programId, ctx.orgId)
+        .run();
+    }
+    if (body.clickRetentionMonths !== undefined) {
+      await db
+        .prepare("UPDATE program_guardrails SET click_retention_months = ? WHERE program_id = ? AND org_id = ?")
+        .bind(body.clickRetentionMonths, programId, ctx.orgId)
         .run();
     }
     await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "program.guardrails_updated", "program", programId, body);

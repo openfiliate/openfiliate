@@ -49,8 +49,46 @@ customer's, and each sale records the click it was credited to.
 - API: `GET /v1/customers/{id}/journey`, `GET /v1/analytics/conversion-paths`, and `POST /v1/events` for milestones
   such as "Onboarding completed" (send an `eventId` so retries count once; milestones never create commissions).
   MCP: `get_customer_journey`, `get_conversion_paths`.
-- Erasing a customer (`DELETE /v1/customers/{id}/gdpr-erase`) removes their milestones and strips landing pages,
-  campaign tags, country and device from their clicks; the clicks stay as counts in partner reports.
+- Erasing a customer (`DELETE /v1/customers/{id}/gdpr-erase`) removes their milestones, their saved path and the click
+  record on their sales, and strips landing pages, campaign tags, country and device from their clicks; the clicks
+  stay as counts in partner reports.
+
+### Traffic channels, funnel and tracking health
+
+Each click gets a traffic channel from its UTM tags and referrer, following Google Analytics 4's default channel
+group order: paid search, paid social, paid video, paid shopping, display, other paid, then search, social, video,
+shopping, AI assistants (ChatGPT, Perplexity, Gemini, Claude…), email, SMS, websites (referral) and no referrer
+(direct). The rules live in `packages/core/src/channels.ts`; each click stores the rules version, and older clicks are
+reclassified by the hourly job.
+
+- **Reports → Funnel** (`GET /v1/analytics/funnel`): partner clicks, sign-ups credited to partners and first sales in
+  the period, with the median and slowest-10% time between steps, broken down by partner, channel, country or device.
+  Rates on fewer than 30 visitors or 5 conversions show the counts instead (hover for the 95% range).
+- **Reports → Tracking health** (`GET /v1/analytics/tracking-health`): whether clicks are arriving, sign-ups are
+  identified, sign-ups carry a click, how many clicks come without a referrer or as bots, how sales were credited and
+  which milestones arrive.
+- **Reports → Conversion paths** also compares attribution rules (first touch, last touch, equal split, 40/20/40)
+  per partner. It is a what-if: commissions always follow the program's rule.
+- MCP: `get_program_metrics` returns the funnel (`funnelBy`) and, with `includeTrackingHealth`, the checks.
+
+### What is kept, and for how long
+
+| Data | Kept |
+| --- | --- |
+| Network-address hash on a click (same-day unique visitors, fraud checks) | 90 days after the click |
+| Clicks nobody bought through | 13 months by default; per program 3–25 months (`clickRetentionMonths` on `PUT /v1/programs/{id}/guardrails`, or Customers → Click data retention), never before the attribution window plus 30 days |
+| Clicks behind a sale | until 540 days (the longest card-dispute window) after the customer's last sale or refund |
+| The sale's record of its click (time, partner, link, landing page, campaign, country, device; no network hash) | with the sale |
+| Each customer's path to their first sale, journey events | until the customer is erased |
+| Daily click counts per partner, link click totals | kept (counts only) |
+
+Deleted clicks are counted on their link first, so link totals never change. The rules are in
+`runDataRetentionSweep` / `pruneOldClicks` (`packages/api-engine/src/service.ts`).
+
+**Consent (EU/UK):** France's data protection authority (CNIL) treats affiliate tracking cookies as needing consent,
+and other EU regulators take similar views. Load the script with `data-consent="opt-in"`, `"gcm"` (Google Consent
+Mode) or `"tcf"`; it then stores nothing until consent is given, and click ids passed through checkout links still
+let your server attribute sales.
 
 ## SDKs
 

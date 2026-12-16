@@ -17,12 +17,34 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { classifyDevice, extractUtmTags, signPayloadToken, summarizeConversionPaths, buildJourney } from "../packages/core/src/index.js";
+import { classifyDevice, classifyTrafficChannel, extractUtmTags, signPayloadToken, summarizeConversionPaths, buildJourney } from "../packages/core/src/index.js";
 import { CouponCoordinatorDO } from "../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
 import { createDoSqlCtx, createMemoryD1 } from "./helpers/access-matrix.js";
 
 type J = Record<string, any>;
+
+describe("traffic channels (GA4 default channel group order)", () => {
+  it("classifies paid before organic, then AI assistants, email, referral and direct", () => {
+    const c = (utmSource: string | null, utmMedium: string | null, referrerDomain: string | null, utmCampaign: string | null = null) =>
+      classifyTrafficChannel({ utmSource, utmMedium, referrerDomain, utmCampaign });
+    expect(c("google", "cpc", null)).toBe("paid_search");
+    expect(c("facebook", "paid_social", null)).toBe("paid_social");
+    expect(c("youtube", "cpc", null)).toBe("paid_video");
+    expect(c("newsletter", "cpc", null)).toBe("paid_other");
+    expect(c(null, "banner", "ads.example")).toBe("display");
+    expect(c(null, null, "www.google.co.uk")).toBe("organic_search");
+    expect(c(null, null, "l.instagram.com")).toBe("organic_social");
+    expect(c("youtube", "video", null)).toBe("organic_video");
+    expect(c(null, null, "chatgpt.com")).toBe("ai_assistant");
+    expect(c("newsletter", "email", null)).toBe("email");
+    expect(c(null, null, "mail.google.com")).toBe("email");
+    expect(c(null, null, "blog.partner.example")).toBe("referral");
+    expect(c(null, null, null)).toBe("direct");
+    expect(c("amazon", "cpc", null)).toBe("paid_shopping");
+    expect(c("partner", "referral", null, "black-friday-shop")).toBe("organic_shopping");
+  });
+});
 
 describe("journey helpers", () => {
   it("reads UTM tags from the visitor's link first, then the destination", () => {
@@ -169,6 +191,27 @@ it("records a two-partner path end to end and erases it on request", async () =>
   expect(paths.partners.find((p: J) => p.affiliateId === ben)).toMatchObject({ closer: 1, credited: 1 });
   expect(paths.partnerNames).toMatchObject({ [amy]: "Amy", [ben]: "Ben" });
 
+  // What-if attribution: Amy introduced, Ben closed; linear splits the sale.
+  const ben2 = paths.partners.find((p: J) => p.affiliateId === ben);
+  const amy2 = paths.partners.find((p: J) => p.affiliateId === amy);
+  expect(amy2.models).toMatchObject({ first: { sales: 1, revenueMinor: 4900 }, last: { sales: 0 }, linear: { sales: 0.5, revenueMinor: 2450 }, position: { sales: 0.5 } });
+  expect(ben2.models).toMatchObject({ first: { sales: 0 }, last: { sales: 1 }, linear: { sales: 0.5 } });
+  expect(sq.prepare("SELECT channel FROM attributed_clicks WHERE id = ?").get(c1.json.clickId)).toEqual({ channel: "organic_video" });
+  expect(sq.prepare("SELECT touches_json FROM customer_paths WHERE customer_id = ?").get(cid)).toBeTruthy();
+  expect(JSON.parse((sq.prepare("SELECT click_evidence_json AS e FROM conversions WHERE customer_id = ?").get(cid) as { e: string }).e)).toMatchObject({ clickId: c2.json.clickId, device: "mobile" });
+
+  const funnel = (await call("GET", `/v1/analytics/funnel?programId=${pid}&groupBy=partner`)).json.data;
+  expect(funnel.totals).toMatchObject({ signups: 1, firstSales: 1, revenueMinor: 4900 });
+  expect(funnel.totals.clicks).toBeGreaterThanOrEqual(2);
+  expect(funnel.groups.find((g: J) => g.key === ben)).toMatchObject({ label: "Ben", signups: 1, firstSales: 1, revenueMinor: 4900 });
+  const byChannel = (await call("GET", `/v1/analytics/funnel?programId=${pid}&groupBy=channel`)).json.data;
+  expect(byChannel.usesClickDetail).toBe(true);
+  expect(byChannel.groups.find((g: J) => g.key === "organic_video")).toMatchObject({ clicks: 1 });
+  expect((await call("GET", `/v1/analytics/funnel?groupBy=planet`)).status).toBe(400);
+  const health = (await call("GET", `/v1/analytics/tracking-health?programId=${pid}`)).json.data;
+  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "sales_by_method", "custom_events"]);
+  expect(health.checks.find((h: J) => h.id === "custom_events").detail).toMatchObject({ "Onboarding completed": 1 });
+
   const list = (await call("GET", `/v1/customers?programId=${pid}&q=user_4`)).json;
   expect(list.data.map((c: J) => c.id)).toEqual([cid]);
   expect((await call("GET", `/v1/customers?programId=${pid}&q=%25`)).json.data).toEqual([]);
@@ -179,3 +222,74 @@ it("records a two-partner path end to end and erases it on request", async () =>
   // Counts stay: both clicks still exist for partner reports.
   expect(sq.prepare("SELECT COUNT(*) AS n FROM attributed_clicks WHERE customer_id = ?").get(cid)).toEqual({ n: 2 });
 }, 60_000);
+
+describe("journey i18n helpers", () => {
+  it("uses each language's plural rules, its own number words for durations, and whole sentences", async () => {
+    const { pluralT, formatJourneyDuration, richT } = await import("../packages/ui/src/components/CustomerJourney.tsx");
+    const catalog: Record<string, string> = {
+      "x.n_zero": "Z {{n}}",
+      "x.n_one": "O {{n}}",
+      "x.n_two": "T {{n}}",
+      "x.n_few": "F {{n}}",
+      "x.n_many": "M {{n}}",
+      "x.n_other": "X {{n}}",
+      "journey.creditedSentence": "Die Provision geht über {{how}} an {{partner}}.",
+    };
+    const t = (k: string, vars?: Record<string, string | number>, fb?: string) =>
+      (catalog[k] ?? fb ?? k).replace(/\{\{(\w+)\}\}/g, (_, n) => String(vars?.[n] ?? ""));
+    // Arabic picks all six CLDR categories (digits follow the locale's default numbering system).
+    expect([0, 1, 2, 3, 11, 100].map((n) => pluralT(t, "ar", "x.n", n).split(" ")[0])).toEqual(["Z", "O", "T", "F", "M", "X"]);
+    expect([1, 2].map((n) => pluralT(t, "en", "x.n", n))).toEqual(["O 1", "X 2"]);
+    expect(pluralT(t, "ja", "x.n", 1)).toBe("X 1");
+    expect(pluralT((k, v, fb) => (fb ?? k).replace("{{n}}", String(v?.n)), "en", "missing", 3, {}, "{{n}} things")).toBe("3 things");
+    expect(formatJourneyDuration(3 * 86_400_000, t, "en")).toBe("3 days");
+    expect(formatJourneyDuration(86_400_000, t, "en")).toBe("1 day");
+    expect(formatJourneyDuration(3 * 86_400_000, t, "de")).toBe("3 Tage");
+    expect(formatJourneyDuration(5 * 60_000, t, "fr")).toBe("5 minutes");
+    expect(formatJourneyDuration(30_000, t, "en")).toBe("under a minute");
+    const parts = richT(t, "journey.creditedSentence", { partner: "<Ben>" }, { how: "einen Link" });
+    const text = parts.map((p) => (typeof p === "string" ? p : String((p as { props: { children: unknown } }).props.children))).join("");
+    expect(text).toBe("Die Provision geht über einen Link an <Ben>.");
+  });
+});
+
+it("click retention: deletes old clicks no recent sale depends on, keeps link totals and each program's window", async () => {
+  const { OpenFiliateService } = await import("../packages/api-engine/src/service.ts");
+  const { db, sq } = createMemoryD1() as ReturnType<typeof createMemoryD1> & { sq: any };
+  await applyDataPlaneSchema(db);
+  const now = Date.UTC(2026, 11, 16);
+  const month = 2_629_800_000;
+  const day = 86_400_000;
+  sq.exec(`INSERT INTO programs (id, org_id, slug, name, primary_landing_url, cookie_window_days, created_at, updated_at) VALUES ('prg_a','org_default','a','A','https://a.io',30,0,0), ('prg_b','org_default','b','B','https://b.io',30,0,0), ('prg_c','org_default','c','C','https://c.io',365,0,0)`);
+  sq.exec(`INSERT INTO affiliates (id, org_id, program_id, referral_handle, email, normalized_email, display_name, status, created_at) VALUES ('aff_a','org_default','prg_a','amy','a@x.io','a@x.io','Amy','active',0), ('aff_b','org_default','prg_b','bo','b@x.io','b@x.io','Bo','active',0), ('aff_c','org_default','prg_c','cy','c@x.io','c@x.io','Cy','active',0)`);
+  sq.exec(`INSERT INTO referral_links (id, org_id, program_id, affiliate_id, short_slug, destination_url, created_at) VALUES ('lnk_a','org_default','prg_a','aff_a','amy','https://a.io',0), ('lnk_b','org_default','prg_b','aff_b','bo','https://b.io',0), ('lnk_c','org_default','prg_c','aff_c','cy','https://c.io',0)`);
+  // Program B keeps raw clicks 24 months; C uses the default but has a 365-day window (minimum window + 30 days).
+  sq.exec(`INSERT INTO program_guardrails (program_id, org_id, click_retention_months, updated_at) VALUES ('prg_b','org_default',24,0)`);
+  const click = (id: string, prog: string, aff: string, link: string | null, ageMonths: number, customer: string | null = null) =>
+    sq.prepare("INSERT INTO attributed_clicks (id, org_id, program_id, env_mode, affiliate_id, link_id, clicked_at, expires_at, customer_id, ip_subnet_hash) VALUES (?, 'org_default', ?, 'live', ?, ?, ?, ?, ?, 'h')").run(id, prog, aff, link, now - ageMonths * month, now - ageMonths * month + 30 * day, customer);
+  const customer = (id: string) => sq.prepare("INSERT INTO customers (id, org_id, program_id, env_mode, external_id, affiliate_id, attribution_method, subscription_status, created_at, updated_at) VALUES (?, 'org_default', 'prg_a', 'live', ?, 'aff_a', 'link_click', 'active', 0, 0)").run(id, id);
+  const sale = (id: string, cus: string, clickId: string, ageDays: number) =>
+    sq.prepare("INSERT INTO conversions (id, org_id, program_id, env_mode, external_event_id, external_order_id, customer_id, affiliate_id, channel, event_kind, original_currency, original_gross_minor, base_currency, gross_amount_minor, net_basis_amount_minor, status, matures_at, created_at, click_id) VALUES (?, 'org_default', 'prg_a', 'live', ?, ?, ?, 'aff_a', 'web', 'initial', 'USD', 100, 'USD', 100, 100, 'approved', 0, ?, ?)").run(id, id, id, cus, now - ageDays * day, clickId);
+  customer("cus_lead");
+  customer("cus_recent_buyer");
+  customer("cus_old_buyer");
+  click("old_link", "prg_a", "aff_a", "lnk_a", 14);
+  click("old_script", "prg_a", "aff_a", null, 14);
+  click("old_lead_only", "prg_a", "aff_a", "lnk_a", 14, "cus_lead");
+  click("old_recent_sale", "prg_a", "aff_a", "lnk_a", 14, "cus_recent_buyer");
+  sale("cnv_recent", "cus_recent_buyer", "old_recent_sale", 100);
+  click("old_stale_sale", "prg_a", "aff_a", "lnk_a", 30, "cus_old_buyer");
+  sale("cnv_stale", "cus_old_buyer", "old_stale_sale", 600);
+  click("recent", "prg_a", "aff_a", "lnk_a", 3);
+  click("b_14_months", "prg_b", "aff_b", "lnk_b", 14);
+  click("c_12_months", "prg_c", "aff_c", "lnk_c", 12.5);
+  const total = (link: string) => (sq.prepare("SELECT (SELECT COUNT(*) FROM attributed_clicks k WHERE k.link_id = ? OR (k.link_id IS NULL AND k.affiliate_id = (SELECT affiliate_id FROM referral_links WHERE id = ?))) + archived_clicks AS n FROM referral_links WHERE id = ?").get(link, link, link) as { n: number }).n;
+  const before = total("lnk_a");
+  const service = new OpenFiliateService({ DB: db } as never, {} as never);
+  expect(await service.pruneOldClicks(db, now)).toEqual({ deleted: 4 });
+  const left = (sq.prepare("SELECT id FROM attributed_clicks ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
+  expect(left).toEqual(["b_14_months", "c_12_months", "old_recent_sale", "recent"]);
+  expect(total("lnk_a")).toBe(before);
+  expect(sq.prepare("SELECT archived_clicks FROM referral_links WHERE id = 'lnk_a'").get()).toEqual({ archived_clicks: 4 });
+  expect(await service.pruneOldClicks(db, now)).toEqual({ deleted: 0 });
+});

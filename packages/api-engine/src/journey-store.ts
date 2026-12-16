@@ -4,6 +4,8 @@
  * journey or the paths report back. Every query is scoped by org and test/live mode.
  */
 import {
+  CHANNEL_RULES_VERSION,
+  classifyTrafficChannel,
   buildJourney,
   createId,
   summarizeConversionPaths,
@@ -191,7 +193,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
     db
       .prepare(
         `SELECT k.id, k.affiliate_id, k.link_id, k.sub1, k.landing_url, k.referrer_domain, k.country_code, k.clicked_at,
-                k.utm_source, k.utm_medium, k.utm_campaign, k.device_type, k.device_os, a.display_name
+                k.utm_source, k.utm_medium, k.utm_campaign, k.device_type, k.device_os, k.channel, a.display_name
          FROM attributed_clicks k LEFT JOIN affiliates a ON a.id = k.affiliate_id
          WHERE k.org_id = ? AND k.env_mode = ? AND (k.customer_id = ? OR k.id = ?)
          ORDER BY k.clicked_at DESC LIMIT ?`,
@@ -211,6 +213,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
         utm_campaign: string | null;
         device_type: string | null;
         device_os: string | null;
+        channel: string | null;
         display_name: string | null;
       }>(),
     db
@@ -235,7 +238,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
       }>(),
     db
       .prepare(
-        `SELECT v.id, v.affiliate_id, v.coupon_id, v.click_id, v.event_kind, v.channel, v.gross_amount_minor, v.base_currency, v.status, v.created_at,
+        `SELECT v.id, v.affiliate_id, v.coupon_id, v.click_id, v.click_evidence_json, v.event_kind, v.channel, v.gross_amount_minor, v.base_currency, v.status, v.created_at,
                 a.display_name, cp.code
          FROM conversions v LEFT JOIN affiliates a ON a.id = v.affiliate_id LEFT JOIN coupons cp ON cp.id = v.coupon_id
          WHERE v.org_id = ? AND v.env_mode = ? AND v.customer_id = ? ORDER BY v.created_at ASC LIMIT 500`,
@@ -246,6 +249,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
         affiliate_id: string | null;
         coupon_id: string | null;
         click_id: string | null;
+        click_evidence_json: string | null;
         event_kind: string;
         channel: string | null;
         gross_amount_minor: number;
@@ -279,6 +283,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
       details: {
         landingPage: cust.gdpr_redacted_at ? null : hostOf(k.landing_url),
         referrer: k.referrer_domain,
+        channel: k.channel,
         country: k.country_code,
         device: k.device_type,
         os: k.device_os,
@@ -288,6 +293,40 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
         sub1: cust.gdpr_redacted_at ? null : k.sub1,
       },
     });
+  }
+  // A sale's click whose raw row was removed by click retention: rebuilt from the evidence kept on the sale.
+  const shownClicks = new Set(clicks.results.map((k) => k.id));
+  for (const v of conversions.results) {
+    if (!v.click_evidence_json || (v.click_id && shownClicks.has(v.click_id))) continue;
+    try {
+      const ev = JSON.parse(v.click_evidence_json) as Record<string, string | number | null>;
+      const id = String(ev.clickId ?? "");
+      if (!id || shownClicks.has(id) || !ev.at) continue;
+      shownClicks.add(id);
+      out.push({
+        type: "click",
+        at: Number(ev.at),
+        id,
+        affiliateId: (ev.affiliateId as string) ?? v.affiliate_id,
+        affiliateName: v.display_name,
+        credited: true,
+        label: ev.linkId ? "link" : "script",
+        details: {
+          landingPage: cust.gdpr_redacted_at ? null : (ev.landingPage as string | null),
+          referrer: ev.referrer as string | null,
+          channel: (ev.channel as string | null) ?? null,
+          country: ev.country as string | null,
+          device: ev.device as string | null,
+          os: ev.os as string | null,
+          utmSource: ev.utmSource as string | null,
+          utmMedium: ev.utmMedium as string | null,
+          utmCampaign: ev.utmCampaign as string | null,
+          archived: true,
+        },
+      });
+    } catch {
+      /* malformed evidence: skip */
+    }
   }
   const hasSignupEvent = events.results.some((e) => e.event_type === "signup");
   const hasTrialEvent = events.results.some((e) => e.event_type === "trial_started");
@@ -395,9 +434,24 @@ export async function loadConversionPaths(
   }
   const ids = [...byCustomer.keys()];
   const touchesRaw: Array<{ customer_id: string; affiliate_id: string; at: number; kind: "link" | "code" }> = [];
+  const snapshotted = new Set<string>();
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
     const ph = chunk.map(() => "?").join(",");
+    // Paths saved at each first sale come first; they outlive the raw clicks.
+    const snaps = await db
+      .prepare(`SELECT customer_id, touches_json FROM customer_paths WHERE org_id = ? AND env_mode = ? AND customer_id IN (${ph})`)
+      .bind(scope.orgId, scope.envMode, ...chunk)
+      .all<{ customer_id: string; touches_json: string }>();
+    for (const sn of snaps.results) {
+      try {
+        const list = JSON.parse(sn.touches_json) as Array<{ affiliateId: string; kind: "link" | "code"; at: number }>;
+        snapshotted.add(sn.customer_id);
+        for (const t of list) touchesRaw.push({ customer_id: sn.customer_id, affiliate_id: t.affiliateId, at: Number(t.at), kind: t.kind });
+      } catch {
+        /* recompute from clicks below */
+      }
+    }
     const [clicks, codes, legacy] = await Promise.all([
       db
         .prepare(`SELECT customer_id, affiliate_id, clicked_at AS at FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND customer_id IN (${ph})`)
@@ -419,8 +473,8 @@ export async function loadConversionPaths(
         .bind(scope.orgId, scope.envMode, ...chunk)
         .all<{ customer_id: string; affiliate_id: string; at: number }>(),
     ]);
-    for (const k of [...clicks.results, ...legacy.results]) touchesRaw.push({ ...k, at: Number(k.at), kind: "link" });
-    for (const k of codes.results) touchesRaw.push({ ...k, at: Number(k.at), kind: "code" });
+    for (const k of [...clicks.results, ...legacy.results]) if (!snapshotted.has(k.customer_id)) touchesRaw.push({ ...k, at: Number(k.at), kind: "link" });
+    for (const k of codes.results) if (!snapshotted.has(k.customer_id)) touchesRaw.push({ ...k, at: Number(k.at), kind: "code" });
   }
   touchesRaw.sort((a, b) => a.at - b.at);
   for (const t of touchesRaw) {
@@ -448,6 +502,66 @@ export async function loadConversionPaths(
   return { ...report, sampled, partnerNames };
 }
 
+/**
+ * The click behind a sale, copied onto the sale (conversions.click_evidence_json) so the attribution
+ * evidence outlives the raw click: when, which partner and link, landing path, campaign, country and
+ * device. Never the network hash.
+ */
+export function clickEvidenceJson(click: Record<string, unknown> | null | undefined): string | null {
+  if (!click || typeof click.id !== "string") return null;
+  const str = (k: string) => (typeof click[k] === "string" && click[k] ? (click[k] as string) : null);
+  return JSON.stringify({
+    clickId: click.id,
+    at: Number(click.clicked_at) || null,
+    affiliateId: str("affiliate_id"),
+    linkId: str("link_id"),
+    landingPage: hostOf(str("landing_url")),
+    referrer: str("referrer_domain"),
+    utmSource: str("utm_source"),
+    utmMedium: str("utm_medium"),
+    utmCampaign: str("utm_campaign"),
+    country: str("country_code"),
+    channel: str("channel"),
+    device: str("device_type"),
+    os: str("device_os"),
+  });
+}
+
+/**
+ * Saves the customer's path to their first sale (partner clicks and codes, in order) once, when that
+ * sale arrives, so the paths report keeps working after click retention deletes the raw clicks.
+ */
+export async function saveCustomerPathAtFirstSale(db: D1Database, scope: Scope, input: { customerId: string; programId: string; saleAt: number }): Promise<void> {
+  const sales = await db
+    .prepare("SELECT COUNT(*) AS n FROM conversions WHERE org_id = ? AND env_mode = ? AND customer_id = ? AND event_kind != 'lead'")
+    .bind(scope.orgId, scope.envMode, input.customerId)
+    .first<{ n: number }>();
+  if (Number(sales?.n ?? 0) !== 1) return;
+  const [clicks, codes] = await Promise.all([
+    db
+      .prepare("SELECT affiliate_id, clicked_at AS at FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND customer_id = ? AND clicked_at <= ? ORDER BY clicked_at ASC LIMIT 200")
+      .bind(scope.orgId, scope.envMode, input.customerId, input.saleAt)
+      .all<{ affiliate_id: string; at: number }>(),
+    db
+      .prepare(
+        "SELECT affiliate_id, occurred_at AS at FROM customer_events WHERE org_id = ? AND env_mode = ? AND customer_id = ? AND event_type = 'coupon' AND affiliate_id IS NOT NULL AND occurred_at <= ? LIMIT 50",
+      )
+      .bind(scope.orgId, scope.envMode, input.customerId, input.saleAt)
+      .all<{ affiliate_id: string; at: number }>(),
+  ]);
+  const touches = [
+    ...clicks.results.map((k) => ({ affiliateId: k.affiliate_id, kind: "link" as const, at: Number(k.at) })),
+    ...codes.results.map((k) => ({ affiliateId: k.affiliate_id, kind: "code" as const, at: Number(k.at) })),
+  ].sort((a, b) => a.at - b.at);
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO customer_paths (customer_id, org_id, program_id, env_mode, first_touch_at, first_sale_at, touches_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(input.customerId, scope.orgId, input.programId, scope.envMode, touches[0]?.at ?? null, input.saleAt, JSON.stringify(touches), Date.now())
+    .run();
+}
+
 /** GDPR erase: the customer's clicks keep their counts but lose where the person came from. */
 export async function redactCustomerJourney(db: D1Database, scope: { orgId: string }, customerId: string): Promise<void> {
   await db.batch([
@@ -460,5 +574,34 @@ export async function redactCustomerJourney(db: D1Database, scope: { orgId: stri
       )
       .bind(scope.orgId, customerId, customerId, scope.orgId),
     db.prepare("DELETE FROM customer_events WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
+    db.prepare("DELETE FROM customer_paths WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
+    db.prepare("UPDATE conversions SET click_evidence_json = NULL WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
   ]);
+}
+
+/**
+ * Classifies clicks recorded before channels existed (or under an older rules version), a batch per
+ * hourly run, so channel reports cover old clicks too.
+ */
+export async function backfillClickChannels(db: D1Database, batch = 2000): Promise<number> {
+  const rows = (
+    await db
+      .prepare(
+        "SELECT id, utm_source, utm_medium, utm_campaign, referrer_domain FROM attributed_clicks WHERE channel IS NULL OR channel_rules_version IS NULL OR channel_rules_version < ? LIMIT ?",
+      )
+      .bind(CHANNEL_RULES_VERSION, batch)
+      .all<{ id: string; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; referrer_domain: string | null }>()
+  ).results;
+  if (!rows.length) return 0;
+  const stmts = rows.map((r) =>
+    db
+      .prepare("UPDATE attributed_clicks SET channel = ?, channel_rules_version = ? WHERE id = ?")
+      .bind(
+        classifyTrafficChannel({ utmSource: r.utm_source, utmMedium: r.utm_medium, utmCampaign: r.utm_campaign, referrerDomain: r.referrer_domain }),
+        CHANNEL_RULES_VERSION,
+        r.id,
+      ),
+  );
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  return rows.length;
 }

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ColumnChart, Legend, SegmentedBar } from "./Charts.js";
+import { HistoryLimitNotice, type HistoryLimit } from "./AnalyticsPanels.js";
 
 /**
  * Conversion paths in the brand console (self-hosted and Cloud): the Customers page (search, then a
@@ -107,14 +109,66 @@ function Styles() {
 
 const DAY = 86_400_000;
 
-/** "4 min", "3 h", "2 days", "5 weeks": the gap between two steps or the time to a first sale. */
-export function formatJourneyDuration(ms: number, t: T): string {
+/**
+ * A number with its unit in the viewer's language ("3 days", "٣ أيام", "3日"): Intl.NumberFormat's
+ * unit style applies each language's plural rules, which a single translated string can't.
+ */
+function formatUnit(n: number, unit: "minute" | "hour" | "day" | "week", locale?: string): string | null {
+  try {
+    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 0 }).format(n);
+  } catch {
+    return null;
+  }
+}
+
+/** "4 minutes", "3 hours", "2 days", "5 weeks": the gap between two steps or the time to a first sale. */
+export function formatJourneyDuration(ms: number, t: T, locale?: string): string {
   if (ms < 60_000) return t("journey.durSeconds", undefined, "under a minute");
-  if (ms < 3_600_000) return t("journey.durMinutes", { n: Math.round(ms / 60_000) }, "{{n}} min");
-  if (ms < DAY) return t("journey.durHours", { n: Math.round(ms / 3_600_000) }, "{{n}} h");
-  const days = Math.round(ms / DAY);
-  if (days < 14) return days === 1 ? t("journey.durDay", undefined, "1 day") : t("journey.durDays", { n: days }, "{{n}} days");
-  return t("journey.durWeeks", { n: Math.round(days / 7) }, "{{n}} weeks");
+  const [n, unit, key, fb] =
+    ms < 3_600_000
+      ? ([Math.round(ms / 60_000), "minute", "journey.durMinutes", "{{n}} min"] as const)
+      : ms < DAY
+        ? ([Math.round(ms / 3_600_000), "hour", "journey.durHours", "{{n}} h"] as const)
+        : ms < 14 * DAY
+          ? ([Math.round(ms / DAY), "day", "journey.durDays", "{{n}} days"] as const)
+          : ([Math.round(ms / (7 * DAY)), "week", "journey.durWeeks", "{{n}} weeks"] as const);
+  return formatUnit(n, unit, locale) ?? t(key, { n }, fb);
+}
+
+const MISSING = "\u0000";
+
+/**
+ * A message that depends on a count, chosen by the language's CLDR plural category: keys
+ * `<key>_zero|_one|_two|_few|_many|_other` (Arabic uses all six, Japanese only `_other`).
+ * `{{n}}` is the count formatted for the locale.
+ */
+export function pluralT(t: T, locale: string | undefined, key: string, n: number, vars: Record<string, string | number> = {}, fallbackOther = ""): string {
+  let cat = "other";
+  try {
+    cat = new Intl.PluralRules(locale).select(n);
+  } catch {
+    cat = n === 1 ? "one" : "other";
+  }
+  let shown: string = String(n);
+  try {
+    shown = new Intl.NumberFormat(locale).format(n);
+  } catch {
+    shown = String(n);
+  }
+  const all: Record<string, string | number> = { ...vars, n: shown };
+  const exact = t(`${key}_${cat}`, all, MISSING);
+  return exact !== MISSING ? exact : t(`${key}_other`, all, fallbackOther.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(all[k] ?? "")));
+}
+
+/**
+ * A whole translated sentence with React elements in it ("Commission goes to {{partner}} through
+ * {{how}}."): translators see and reorder the full sentence instead of fragments joined in code.
+ */
+export function richT(t: T, key: string, nodes: Record<string, React.ReactNode>, vars: Record<string, string | number> = {}, fallback = ""): React.ReactNode[] {
+  const marks: Record<string, string> = {};
+  for (const name of Object.keys(nodes)) marks[name] = `\u0001${name}\u0001`;
+  const text = t(key, { ...vars, ...marks }, fallback);
+  return text.split(/\u0001(\w+)\u0001/).map((part, i) => (i % 2 === 1 ? <React.Fragment key={i}>{nodes[part] ?? part}</React.Fragment> : part));
 }
 
 const fmtTime = (ms: number, locale?: string) => {
@@ -249,18 +303,21 @@ export function CustomerJourneyView({
   const s = journey.summary;
   const partnerName = (id: string | null) => (id ? journey.events.find((e) => e.affiliateId === id && e.affiliateName)?.affiliateName ?? id : null);
   const credited = partnerName(s.creditedAffiliateId);
-  const model =
-    journey.attributionModel === "first_touch" ? t("journey.modelFirst", undefined, "first click") : t("journey.modelLast", undefined, "last click");
-  const method = journey.customer.attributionMethod;
-  const how =
-    method === "coupon"
-      ? t("journey.howCoupon", undefined, "a promo code")
-      : method === "split"
-        ? t("journey.howSplit", undefined, "a split between a link and a code")
-        : method === "manual"
-          ? t("journey.howManual", undefined, "a manual assignment")
-          : t("journey.howClick", { model }, "a link ({{model}})");
-
+  // One whole sentence per way of crediting (translators see the full sentence, never fragments).
+  const method = journey.customer.attributionMethod ?? "";
+  const lastClick = journey.attributionModel !== "first_touch";
+  const sentence =
+    method === "web_coupon" || method === "mobile_coupon"
+      ? (["journey.creditedSentence_coupon", "Commission goes to {{partner}} through their promo code."] as const)
+      : method === "apple_offer_code"
+        ? (["journey.creditedSentence_offerCode", "Commission goes to {{partner}} through their App Store offer code."] as const)
+        : method === "manual_api"
+          ? (["journey.creditedSentence_manual", "Commission goes to {{partner}}, assigned by hand or through the API."] as const)
+          : method === "deal_registration"
+            ? (["journey.creditedSentence_deal", "Commission goes to {{partner}} through a deal they registered."] as const)
+            : lastClick
+              ? (["journey.creditedSentence_lastClick", "Commission goes to {{partner}} through their link (last click)."] as const)
+              : (["journey.creditedSentence_firstClick", "Commission goes to {{partner}} through their link (first click)."] as const);
   return (
     <section className="of-card of-stack ofj" style={{ gap: 14 }} aria-labelledby="ofj-journey-title" data-testid="customer-journey">
       <Styles />
@@ -283,7 +340,7 @@ export function CustomerJourneyView({
 
       <div className="ofj-kpis">
         <div className="ofj-kpi">
-          <b>{s.timeToConvertMs == null ? "—" : formatJourneyDuration(s.timeToConvertMs, t)}</b>
+          <b>{s.timeToConvertMs == null ? "—" : formatJourneyDuration(s.timeToConvertMs, t, locale)}</b>
           <span>{t("journey.kpiTimeToSale", undefined, "First touch to first sale")}</span>
         </div>
         <div className="ofj-kpi">
@@ -303,15 +360,25 @@ export function CustomerJourneyView({
       <p style={{ margin: 0, fontSize: 13.5 }} data-testid="customer-journey-credit">
         {credited ? (
           <>
-            {t("journey.creditedTo", undefined, "Commission goes to")}{" "}
-            {onOpenPartner && s.creditedAffiliateId ? (
-              <button type="button" className="of-btn of-btn-sm of-btn-ghost" style={{ padding: "0 4px" }} onClick={() => onOpenPartner(s.creditedAffiliateId!)}>
-                {credited}
-              </button>
-            ) : (
-              <strong>{credited}</strong>
-            )}{" "}
-            {t("journey.creditedVia", { how }, "through {{how}}.")}
+            {richT(
+              t,
+              sentence[0],
+              {
+                partner: (
+                  <bdi>
+                    {onOpenPartner && s.creditedAffiliateId ? (
+                      <button type="button" className="of-btn of-btn-sm of-btn-ghost" style={{ padding: "0 4px" }} onClick={() => onOpenPartner(s.creditedAffiliateId!)}>
+                        {credited}
+                      </button>
+                    ) : (
+                      <strong>{credited}</strong>
+                    )}
+                  </bdi>
+                ),
+              },
+              {},
+              sentence[1],
+            )}
             {s.partners > 1 ? ` ${t("journey.otherPartnersNote", undefined, "Other partners in the path are shown for context; they don't earn on this customer.")}` : ""}
           </>
         ) : (
@@ -322,7 +389,7 @@ export function CustomerJourneyView({
       <ol className="ofj-tl" aria-label={t("journey.timelineLabel", undefined, "Journey, oldest first")}>
         {journey.omittedClicks > 0 ? (
           <li className="ofj-gap" style={{ paddingInlineStart: 38 }} data-testid="customer-journey-omitted">
-            {t("journey.omitted", { n: journey.omittedClicks }, "{{n}} earlier clicks are not shown.")}
+            {pluralT(t, locale, "journey.omitted", journey.omittedClicks, {}, "{{n}} earlier clicks are not shown.")}
           </li>
         ) : null}
         {journey.events.map((e, i) => {
@@ -332,7 +399,7 @@ export function CustomerJourneyView({
             <React.Fragment key={`${e.type}:${e.id}`}>
               {prev && gap >= 60_000 ? (
                 <li className="ofj-gap" aria-hidden="true">
-                  {t("journey.later", { d: formatJourneyDuration(gap, t) }, "{{d}} later")}
+                  {t("journey.later", { d: formatJourneyDuration(gap, t, locale) }, "{{d}} later")}
                 </li>
               ) : null}
               <li className="ofj-step" data-type={e.type} data-credited={e.credited && e.type !== "sale" ? "true" : "false"} data-testid={`journey-step-${e.type}`}>
@@ -376,6 +443,8 @@ export function CustomersPanel({
   selectedCustomerId,
   onSelectCustomer,
   onOpenPartner,
+  canEditRetention,
+  notify,
 }: {
   t: T;
   apiFetch: ApiFetch;
@@ -387,6 +456,9 @@ export function CustomersPanel({
   selectedCustomerId?: string | null;
   onSelectCustomer: (customerId: string | null) => void;
   onOpenPartner?: (affiliateId: string) => void;
+  /** Show the program's click retention setting (editable when true). */
+  canEditRetention?: boolean;
+  notify?: (msg: string, kind?: "info" | "error") => void;
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -545,6 +617,7 @@ export function CustomersPanel({
           />
         ) : null}
       </div>
+      {programId ? <ClickRetentionCard t={t} apiFetch={apiFetch} programId={programId} canWrite={Boolean(canEditRetention)} notify={notify} locale={locale} /> : null}
     </div>
   );
 }
@@ -557,26 +630,19 @@ interface PathsReport {
   timeToConvert: Array<{ bucket: string; customers: number }>;
   medianTimeToConvertMs: number | null;
   topPaths: Array<{ path: string[]; customers: number; revenueMinor: number }>;
-  partners: Array<{ affiliateId: string; credited: number; creditedRevenueMinor: number; solo: number; introducer: number; influencer: number; closer: number; assists: number }>;
+  partners: Array<{
+    affiliateId: string;
+    credited: number;
+    creditedRevenueMinor: number;
+    solo: number;
+    introducer: number;
+    influencer: number;
+    closer: number;
+    assists: number;
+    models?: Record<"first" | "last" | "linear" | "position", { sales: number; revenueMinor: number }>;
+  }>;
   partnerNames: Record<string, string>;
   sampled: boolean;
-}
-
-function Bars({ rows, label }: { rows: Array<{ label: string; n: number }>; label: string }) {
-  const max = Math.max(1, ...rows.map((r) => r.n));
-  return (
-    <div className="ofj-bars" role="list" aria-label={label}>
-      {rows.map((r) => (
-        <div key={r.label} className="ofj-bar" role="listitem">
-          <span>{r.label}</span>
-          <span aria-hidden="true">
-            <i style={{ width: `${(r.n / max) * 100}%` }} />
-          </span>
-          <em>{r.n}</em>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /** Reports → Conversion paths. */
@@ -588,6 +654,8 @@ export function ConversionPathsReport({
   toMs,
   formatMoney,
   currency,
+  locale,
+  upgradeHref,
   onOpenPartner,
 }: {
   t: T;
@@ -597,9 +665,14 @@ export function ConversionPathsReport({
   toMs?: number | null;
   formatMoney: Money;
   currency?: string;
+  locale?: string;
+  /** Where the plan's history notice links (Cloud billing). */
+  upgradeHref?: string;
   onOpenPartner?: (affiliateId: string) => void;
 }) {
   const [data, setData] = useState<PathsReport | null>(null);
+  const [limit, setLimit] = useState<HistoryLimit | null>(null);
+  const [minPaths, setMinPaths] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -609,8 +682,8 @@ export function ConversionPathsReport({
     if (toMs != null) p.set("toMs", String(toMs));
     setData(null);
     setError(null);
-    apiFetch<{ data: PathsReport }>(`/v1/analytics/conversion-paths?${p}`)
-      .then((r) => live && setData(r.data))
+    apiFetch<{ data: PathsReport; historyLimit?: HistoryLimit | null }>(`/v1/analytics/conversion-paths?${p}`)
+      .then((r) => live && (setData(r.data), setLimit(r.historyLimit ?? null)))
       .catch((err) => live && setError(err instanceof Error && err.message ? err.message : t("journey.reportFailed", undefined, "Couldn't load conversion paths.")));
     return () => {
       live = false;
@@ -619,6 +692,21 @@ export function ConversionPathsReport({
   }, [programId, fromMs, toMs]);
 
   const name = (id: string) => data?.partnerNames[id] ?? id;
+  const roleNames = [
+    t("journey.colSolo", undefined, "Solo"),
+    t("journey.colIntroducer", undefined, "Introduced"),
+    t("journey.colInfluencer", undefined, "Influenced"),
+    t("journey.colCloser", undefined, "Closed"),
+  ];
+  const fmtShare = (v: number) => {
+    try {
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v);
+    } catch {
+      return String(Math.round(v * 10) / 10);
+    }
+  };
+  // Impact-style guard: roles of a partner seen in very few paths say little.
+  const visiblePartners = (data?.partners ?? []).filter((p) => !minPaths || p.solo + p.introducer + p.influencer + p.closer + p.assists >= 10);
   const pct = (n: number) => (data && data.customers ? `${Math.round((n / data.customers) * 100)}%` : "—");
   const touchLabel = (b: string) =>
     b === "0" ? t("journey.bucketNoTouch", undefined, "No tracked touch") : b === "4+" ? t("journey.bucket4", undefined, "4 or more") : b;
@@ -647,6 +735,7 @@ export function ConversionPathsReport({
           )}
         </p>
       </div>
+      <HistoryLimitNotice limit={limit} t={t} upgradeHref={upgradeHref} />
       {error ? (
         <p role="alert" style={{ margin: 0 }}>
           {error}
@@ -667,7 +756,7 @@ export function ConversionPathsReport({
               <span>{t("journey.kpiFirstSales", undefined, "Customers with a first sale")}</span>
             </div>
             <div className="ofj-kpi">
-              <b>{data.medianTimeToConvertMs == null ? "—" : formatJourneyDuration(data.medianTimeToConvertMs, t)}</b>
+              <b>{data.medianTimeToConvertMs == null ? "—" : formatJourneyDuration(data.medianTimeToConvertMs, t, locale)}</b>
               <span>{t("journey.kpiMedianTime", undefined, "Median first touch to sale")}</span>
             </div>
             <div className="ofj-kpi">
@@ -685,14 +774,32 @@ export function ConversionPathsReport({
             </p>
           ) : null}
           <div className="ofj-two">
-            <div className="of-stack" style={{ gap: 6 }}>
-              <strong style={{ fontSize: 13 }}>{t("journey.touchesTitle", undefined, "Touches before the first sale")}</strong>
-              <Bars label={t("journey.touchesTitle", undefined, "Touches before the first sale")} rows={data.touchesToConvert.map((b) => ({ label: touchLabel(b.bucket), n: b.customers }))} />
-            </div>
-            <div className="of-stack" style={{ gap: 6 }}>
-              <strong style={{ fontSize: 13 }}>{t("journey.timeTitle", undefined, "Time from first touch to sale")}</strong>
-              <Bars label={t("journey.timeTitle", undefined, "Time from first touch to sale")} rows={data.timeToConvert.filter((b) => b.customers > 0 || b.bucket !== "unknown").map((b) => ({ label: timeLabel(b.bucket), n: b.customers }))} />
-            </div>
+            <ColumnChart
+              t={t}
+              title={t("journey.touchesTitle", undefined, "Touches before the first sale")}
+              summary={t(
+                "journey.touchesSummary",
+                { pct: pct(data.multiTouchCustomers) },
+                "Column chart: {{pct}} of customers needed more than one partner touch before their first sale.",
+              )}
+              valueHeader={t("journey.colCustomers", undefined, "Customers")}
+              rows={data.touchesToConvert.map((b) => ({ key: b.bucket, label: touchLabel(b.bucket), value: b.customers, display: String(b.customers) }))}
+              testId="conversion-paths-touches"
+            />
+            <ColumnChart
+              t={t}
+              title={t("journey.timeTitle", undefined, "Time from first touch to sale")}
+              summary={t(
+                "journey.timeSummary",
+                { d: data.medianTimeToConvertMs == null ? "—" : formatJourneyDuration(data.medianTimeToConvertMs, t, locale) },
+                "Column chart: half of customers bought within {{d}} of their first partner touch.",
+              )}
+              valueHeader={t("journey.colCustomers", undefined, "Customers")}
+              rows={data.timeToConvert
+                .filter((b) => b.customers > 0 || b.bucket !== "unknown")
+                .map((b) => ({ key: b.bucket, label: timeLabel(b.bucket), value: b.customers, display: String(b.customers) }))}
+              testId="conversion-paths-time"
+            />
           </div>
           <div className="of-stack" style={{ gap: 6 }}>
             <strong style={{ fontSize: 13 }}>{t("journey.topPathsTitle", undefined, "Most common paths")}</strong>
@@ -714,7 +821,7 @@ export function ConversionPathsReport({
                       })}
                     </span>
                     <span className="of-muted" style={{ fontSize: 12.5 }}>
-                      {t("journey.pathCustomers", { n: p.customers, revenue: formatMoney(p.revenueMinor, currency) }, "{{n}} customers · {{revenue}}")}
+                      {pluralT(t, locale, "journey.pathCustomers", p.customers, { revenue: formatMoney(p.revenueMinor, currency) }, "{{n}} customers · {{revenue}}")}
                     </span>
                   </div>
                 </li>
@@ -722,12 +829,20 @@ export function ConversionPathsReport({
             </ol>
           </div>
           <div className="of-stack" style={{ gap: 6 }}>
-            <strong style={{ fontSize: 13 }}>{t("journey.rolesTitle", undefined, "Partner roles")}</strong>
+            <div className="of-row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <strong style={{ fontSize: 13 }}>{t("journey.rolesTitle", undefined, "Partner roles")}</strong>
+              <label style={{ fontSize: 12.5, display: "inline-flex", gap: 6, alignItems: "center" }}>
+                <input type="checkbox" checked={minPaths} onChange={() => setMinPaths((v) => !v)} data-testid="conversion-paths-min" />
+                {t("journey.minPaths", undefined, "Only partners in 10 or more paths")}
+              </label>
+            </div>
+            <Legend items={roleNames} />
             <div className="ofj-tablewrap">
               <table className="ofj-table" data-testid="conversion-paths-partners">
                 <thead>
                   <tr>
                     <th scope="col">{t("journey.colPartner", undefined, "Partner")}</th>
+                    <th scope="col">{t("journey.colRoleMix", undefined, "Role mix")}</th>
                     <th scope="col" className="num">{t("journey.colCredited", undefined, "Credited sales")}</th>
                     <th scope="col" className="num">{t("journey.colRevenue", undefined, "Credited revenue")}</th>
                     <th scope="col" className="num" title={t("journey.soloHint", undefined, "The only partner in the path")}>{t("journey.colSolo", undefined, "Solo")}</th>
@@ -738,7 +853,7 @@ export function ConversionPathsReport({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.partners.slice(0, 50).map((p) => (
+                  {visiblePartners.slice(0, 50).map((p) => (
                     <tr key={p.affiliateId}>
                       <td>
                         {onOpenPartner ? (
@@ -748,6 +863,17 @@ export function ConversionPathsReport({
                         ) : (
                           name(p.affiliateId)
                         )}
+                      </td>
+                      <td style={{ minWidth: 90 }}>
+                        <SegmentedBar
+                          label={name(p.affiliateId)}
+                          parts={[
+                            { key: "solo", label: roleNames[0]!, value: p.solo },
+                            { key: "introducer", label: roleNames[1]!, value: p.introducer },
+                            { key: "influencer", label: roleNames[2]!, value: p.influencer },
+                            { key: "closer", label: roleNames[3]!, value: p.closer },
+                          ]}
+                        />
                       </td>
                       <td className="num">{p.credited}</td>
                       <td className="num">{formatMoney(p.creditedRevenueMinor, currency)}</td>
@@ -761,9 +887,150 @@ export function ConversionPathsReport({
                 </tbody>
               </table>
             </div>
+            {minPaths && visiblePartners.length === 0 ? (
+              <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
+                {t("journey.minPathsEmpty", undefined, "No partner is in 10 or more paths in this period yet.")}
+              </p>
+            ) : null}
           </div>
+          {data.partners.some((p) => p.models) ? (
+            <div className="of-stack" style={{ gap: 6 }}>
+              <strong style={{ fontSize: 13 }}>{t("journey.modelsTitle", undefined, "If credit followed a different rule")}</strong>
+              <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
+                {t(
+                  "journey.modelsIntro",
+                  undefined,
+                  "What-if only: first sales each partner would be credited with under other attribution rules, next to what they're credited with today. Commissions don't change.",
+                )}
+              </p>
+              <div className="ofj-tablewrap">
+                <table className="ofj-table" data-testid="conversion-paths-models">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("journey.colPartner", undefined, "Partner")}</th>
+                      <th scope="col" className="num">{t("journey.modelCurrent", undefined, "Today")}</th>
+                      <th scope="col" className="num" title={t("journey.modelFirstHint", undefined, "All credit to the first partner touch")}>{t("journey.modelFirstCol", undefined, "First touch")}</th>
+                      <th scope="col" className="num" title={t("journey.modelLastHint", undefined, "All credit to the last partner touch")}>{t("journey.modelLastCol", undefined, "Last touch")}</th>
+                      <th scope="col" className="num" title={t("journey.modelLinearHint", undefined, "Equal shares for every partner touch")}>{t("journey.modelLinearCol", undefined, "Equal split")}</th>
+                      <th scope="col" className="num" title={t("journey.modelPositionHint", undefined, "40% first, 40% last, 20% shared by the touches in between")}>{t("journey.modelPositionCol", undefined, "First & last weighted")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visiblePartners.slice(0, 50).map((p) => (
+                      <tr key={p.affiliateId}>
+                        <td>{name(p.affiliateId)}</td>
+                        <td className="num">{fmtShare(p.credited)}</td>
+                        {(["first", "last", "linear", "position"] as const).map((m) => {
+                          const v = p.models?.[m]?.sales ?? 0;
+                          const delta = v - p.credited;
+                          return (
+                            <td key={m} className="num">
+                              {fmtShare(v)}
+                              {Math.abs(delta) >= 0.05 ? (
+                                <span style={{ display: "block", fontSize: 11, color: "var(--muted, #6b6b66)" }}>
+                                  {delta > 0 ? "▲ +" : "▼ −"}
+                                  {fmtShare(Math.abs(delta))}
+                                </span>
+                              ) : null}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
         </>
       )}
+    </section>
+  );
+}
+
+const RETENTION_CHOICES = [3, 6, 12, 13, 18, 24, 25] as const;
+
+/**
+ * Program setting: how long raw clicks nobody bought through are kept (GDPR storage limitation).
+ * PUT /v1/programs/:id/guardrails { clickRetentionMonths }.
+ */
+const formatMonths = (n: number, t: T, locale?: string) => {
+  try {
+    return new Intl.NumberFormat(locale, { style: "unit", unit: "month", unitDisplay: "long" }).format(n);
+  } catch {
+    return t("journey.retentionMonths", { n }, "{{n}} months");
+  }
+};
+
+export function ClickRetentionCard({
+  t,
+  apiFetch,
+  programId,
+  canWrite,
+  notify,
+  locale,
+}: {
+  t: T;
+  apiFetch: ApiFetch;
+  programId: string;
+  canWrite: boolean;
+  locale?: string;
+  notify?: (msg: string, kind?: "info" | "error") => void;
+}) {
+  const [value, setValue] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    apiFetch<{ data: { click_retention_months?: number | null } }>(`/v1/programs/${encodeURIComponent(programId)}/guardrails`)
+      .then((r) => live && setValue(r.data.click_retention_months == null ? "" : String(r.data.click_retention_months)))
+      .catch(() => live && setValue(""));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programId]);
+  const save = async (next: string) => {
+    if (busy || !canWrite) return;
+    setBusy(true);
+    const prev = value;
+    setValue(next);
+    try {
+      await apiFetch(`/v1/programs/${encodeURIComponent(programId)}/guardrails`, {
+        method: "PUT",
+        body: JSON.stringify({ clickRetentionMonths: next === "" ? null : Number(next) }),
+      });
+      notify?.(t("journey.retentionSaved", undefined, "Click retention saved."));
+    } catch (err) {
+      setValue(prev);
+      notify?.(err instanceof Error && err.message ? err.message : t("journey.retentionFailed", undefined, "Couldn't save click retention."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (value == null) return null;
+  return (
+    <section className="of-card of-stack" style={{ gap: 8 }} aria-labelledby="ofj-retention-title" data-testid="click-retention">
+      <h3 id="ofj-retention-title" className="of-card-title" style={{ margin: 0, fontSize: 15 }}>
+        {t("journey.retentionTitle", undefined, "Click data retention")}
+      </h3>
+      <p className="of-muted" style={{ margin: 0, fontSize: 13 }}>
+        {t(
+          "journey.retentionIntro",
+          undefined,
+          "Clicks nobody bought through are deleted after this period, never before the program's attribution window plus 30 days. Clicks behind a sale are kept until 540 days after the customer's last sale or refund, and each sale keeps a short record of its click. Link totals and daily counts are always kept.",
+        )}
+      </p>
+      <label className="of-row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+        <span>{t("journey.retentionLabel", undefined, "Keep raw clicks for")}</span>
+        <select className="of-select" style={{ width: "auto" }} value={value} disabled={!canWrite || busy} onChange={(e) => void save(valueOf(e))} data-testid="click-retention-select">
+          <option value="">{t("journey.retentionDefault", { months: formatMonths(13, t, locale) }, "{{months}} (default)")}</option>
+          {RETENTION_CHOICES.filter((m) => m !== 13).map((m) => (
+            <option key={m} value={String(m)}>
+              {formatMonths(m, t, locale)}
+            </option>
+          ))}
+        </select>
+      </label>
     </section>
   );
 }

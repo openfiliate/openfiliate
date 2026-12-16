@@ -37,6 +37,8 @@ import {
   type TrendChartMetric,
   type TrendSeriesPoint,
   ConversionPathsReport,
+  FunnelReport,
+  TrackingHealthCard,
 } from "@openfiliate/ui";
 import { DataTable } from "../../components/DataTable";
 import { ApiActivityPanel } from "./ApiActivityPanel";
@@ -485,6 +487,17 @@ export function AnalyticsTab({
           />
         </div>
       </div>
+      <TrackingHealthCard t={t} apiFetch={(path, init) => apiFetch(path, init)} programId={program?.id ?? null} locale={locale} />
+      <FunnelReport
+        t={t}
+        apiFetch={(path, init) => apiFetch(path, init)}
+        programId={program?.id ?? null}
+        fromMs={bounds.fromMs ?? null}
+        toMs={bounds.toMs ?? null}
+        formatMoney={(minor, cur) => formatMoney(minor, cur ?? program?.currency ?? "USD")}
+        currency={program?.currency ?? "USD"}
+        locale={locale}
+      />
       <ConversionPathsReport
         t={t}
         apiFetch={(path, init) => apiFetch(path, init)}
@@ -492,6 +505,7 @@ export function AnalyticsTab({
         fromMs={bounds.fromMs ?? null}
         toMs={bounds.toMs ?? null}
         formatMoney={(minor, cur) => formatMoney(minor, cur ?? currency)}
+        locale={locale}
         currency={currency}
       />
     </div>

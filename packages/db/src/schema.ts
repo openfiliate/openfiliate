@@ -1259,6 +1259,19 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_events_dedupe ON customer_events(org_id, env_mode, dedupe_key)`,
   `CREATE INDEX IF NOT EXISTS idx_customer_events_customer ON customer_events(org_id, customer_id, occurred_at)`,
+  // A customer's path to their first sale (partner touches in order), saved at that sale so the paths
+  // report outlives the raw clicks (deleted by click retention). Erased with the customer.
+  `CREATE TABLE IF NOT EXISTS customer_paths (
+    customer_id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    env_mode TEXT NOT NULL DEFAULT 'live',
+    first_touch_at INTEGER,
+    first_sale_at INTEGER NOT NULL,
+    touches_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_customer_paths_sale ON customer_paths(org_id, env_mode, first_sale_at)`,
   `CREATE TABLE IF NOT EXISTS creator_campaign_applications (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -1509,6 +1522,17 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE conversions ADD COLUMN click_id TEXT",
     "CREATE INDEX IF NOT EXISTS idx_clicks_customer ON attributed_clicks(org_id, customer_id, clicked_at) WHERE customer_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_clicks_previous ON attributed_clicks(previous_click_id) WHERE previous_click_id IS NOT NULL",
+    // Click retention: raw clicks no customer or sale depends on are deleted after the program's
+    // retention (program_guardrails.click_retention_months, default in service.ts); their count is kept
+    // on the link (archived_clicks) and in the daily rollups.
+    "ALTER TABLE referral_links ADD COLUMN archived_clicks INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE program_guardrails ADD COLUMN click_retention_months INTEGER",
+    "CREATE INDEX IF NOT EXISTS idx_clicks_clicked_at ON attributed_clicks(clicked_at)",
+    // The click behind a sale, kept on the sale as attribution evidence after raw clicks are deleted.
+    "ALTER TABLE conversions ADD COLUMN click_evidence_json TEXT",
+    // Traffic channel of each click (GA4 default channel group order; core/channels.ts) and the rules version.
+    "ALTER TABLE attributed_clicks ADD COLUMN channel TEXT",
+    "ALTER TABLE attributed_clicks ADD COLUMN channel_rules_version INTEGER",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN paused_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN is_approved_agency INTEGER NOT NULL DEFAULT 0",
@@ -1826,10 +1850,11 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           default_sub1 TEXT,
           created_at INTEGER NOT NULL,
           slug_registered_at INTEGER,
+          archived_clicks INTEGER NOT NULL DEFAULT 0,
           UNIQUE (org_id, short_slug)
         )`),
         db.prepare(
-          "INSERT OR IGNORE INTO referral_links_v2 (id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, default_sub1, created_at, slug_registered_at) SELECT id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, default_sub1, created_at, created_at FROM referral_links",
+          "INSERT OR IGNORE INTO referral_links_v2 (id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, default_sub1, created_at, slug_registered_at, archived_clicks) SELECT id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, default_sub1, created_at, created_at, COALESCE(archived_clicks, 0) FROM referral_links",
         ),
         db.prepare("DROP TABLE referral_links"),
         db.prepare("ALTER TABLE referral_links_v2 RENAME TO referral_links"),
@@ -2406,6 +2431,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           approved_at INTEGER,
           created_at INTEGER NOT NULL,
           click_id TEXT,
+          click_evidence_json TEXT,
           UNIQUE (org_id, program_id, env_mode, external_event_id)
         )`),
         db.prepare(
@@ -2415,14 +2441,14 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
              original_currency, original_gross_minor, base_currency, fx_rate_micros,
              gross_amount_minor, tax_amount_minor, store_fee_amount_minor, net_basis_amount_minor,
              refunded_amount_minor, status, risk_score, risk_reasons_json,
-             matures_at, approved_at, created_at, click_id
+             matures_at, approved_at, created_at, click_id, click_evidence_json
            ) SELECT
              id, org_id, program_id, COALESCE(env_mode, 'live'), external_event_id, external_order_id, alternate_order_id,
              customer_id, affiliate_id, coupon_id, channel, event_kind, sku_code,
              original_currency, original_gross_minor, base_currency, COALESCE(fx_rate_micros, 1000000),
              gross_amount_minor, COALESCE(tax_amount_minor, 0), COALESCE(store_fee_amount_minor, 0), net_basis_amount_minor,
              COALESCE(refunded_amount_minor, 0), status, COALESCE(risk_score, 0), COALESCE(risk_reasons_json, '[]'),
-             matures_at, approved_at, created_at, click_id
+             matures_at, approved_at, created_at, click_id, click_evidence_json
            FROM conversions`,
         ),
         db.prepare("DROP TABLE conversions"),

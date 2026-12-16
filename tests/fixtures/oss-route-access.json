@@ -657,6 +657,12 @@
   "GET /v1/analytics/conversion-paths": {
     "class": "merchant"
   },
+  "GET /v1/analytics/funnel": {
+    "class": "merchant"
+  },
+  "GET /v1/analytics/tracking-health": {
+    "class": "merchant"
+  },
   "POST /v1/customers": {
     "class": "merchant"
   },

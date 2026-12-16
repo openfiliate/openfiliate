@@ -130,9 +130,26 @@ import {
   type EffectivePayoutSettings,
   type NormalizedBillingEvent,
 } from "@openfiliate/integrations";
-import { linkClicksToCustomer, recordCustomerEvent, redactCustomerJourney } from "./journey-store.js";
+import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
 import { insertDefaultReferralLink } from "./short-slugs.js";
 import { normalizeCustomHostname } from "./validation.js";
+
+/**
+ * Raw click retention (GDPR storage limitation). Clicks nobody bought through are deleted after the
+ * program's retention (default 13 months, the CNIL's tracker lifetime), never before the program's
+ * attribution window plus 30 days has passed; a program may choose 3 to 25 months (the CNIL's ceiling
+ * for analytics data). Clicks behind a sale are kept until 540 days (the longest card-dispute window)
+ * after the customer's last sale or refund; the sale keeps a small evidence copy for as long as the
+ * ledger. Daily per-partner rollups are anonymous counts and are kept.
+ */
+export const CLICK_RETENTION_DEFAULT_MONTHS = 13;
+export const CLICK_RETENTION_MIN_MONTHS = 3;
+export const CLICK_RETENTION_MAX_MONTHS = 25;
+/** Clicks behind a sale stay this long after the customer's last sale or refund. */
+export const CLICK_EVIDENCE_HOLD_DAYS = 540;
+/** The network hash (unique visitors, fraud checks) is blanked this long after the click. */
+export const CLICK_NETWORK_HASH_DAYS = 90;
+const MONTH_MS = 2_629_800_000; // 30.4375 days
 
 /** `created_by_user_id` / actor id of payout batches created by the scheduled (cron) payout run. */
 export const SCHEDULED_PAYOUT_ACTOR_ID = "cron_scheduler";
@@ -1431,6 +1448,72 @@ export class OpenFiliateService {
    * Hourly privacy housekeeping: payloads captured from no-code webhook sources (they can hold customer
    * data) are kept 7 days at most, even for a source that never receives another delivery.
    */
+  /**
+   * Click retention (see CLICK_RETENTION_DEFAULT_MONTHS): deletes raw clicks past the program's
+   * retention unless a sale or refund within CLICK_EVIDENCE_HOLD_DAYS depends on them. Each deleted
+   * click is first counted on its link (referral_links.archived_clicks), so link totals don't change;
+   * daily rollups hold per-partner counts, sales keep their click evidence, and customer_paths keeps
+   * each customer's path to the first sale. At most `batch` clicks per run.
+   */
+  async pruneOldClicks(db: D1Database, now = Date.now(), batch = 2000): Promise<{ deleted: number }> {
+    const rows = (
+      await db
+        .prepare(
+          `SELECT k.id, k.link_id, k.affiliate_id, k.org_id
+           FROM attributed_clicks k
+           LEFT JOIN program_guardrails g ON g.program_id = k.program_id
+           LEFT JOIN programs p ON p.id = k.program_id
+           WHERE k.clicked_at < ? - MAX(COALESCE(g.click_retention_months, ?) * ?, (COALESCE(p.cookie_window_days, 30) + 30) * 86400000)
+             AND NOT EXISTS (
+               SELECT 1 FROM conversions v
+               WHERE v.org_id = k.org_id AND v.event_kind != 'lead' AND v.created_at > ? - ? * 86400000
+                 AND (v.click_id = k.id OR v.customer_id = k.customer_id OR v.customer_id IN (SELECT c.id FROM customers c WHERE c.click_id = k.id))
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM refund_events r JOIN conversions v ON v.id = r.conversion_id AND v.org_id = r.org_id
+               WHERE r.org_id = k.org_id AND r.created_at > ? - ? * 86400000
+                 AND (v.click_id = k.id OR v.customer_id = k.customer_id)
+             )
+           LIMIT ?`,
+        )
+        .bind(now, CLICK_RETENTION_DEFAULT_MONTHS, MONTH_MS, now, CLICK_EVIDENCE_HOLD_DAYS, now, CLICK_EVIDENCE_HOLD_DAYS, batch)
+        .all<{ id: string; link_id: string | null; affiliate_id: string; org_id: string }>()
+    ).results;
+    if (!rows.length) return { deleted: 0 };
+    // Clicks without a link (the tracking script's) count toward the partner's handle link, as the link
+    // lists count them.
+    const byLink = new Map<string, number>();
+    const byHandle = new Map<string, { orgId: string; affiliateId: string; n: number }>();
+    for (const r of rows) {
+      if (r.link_id) byLink.set(r.link_id, (byLink.get(r.link_id) ?? 0) + 1);
+      else {
+        const key = `${r.org_id}:${r.affiliate_id}`;
+        const e = byHandle.get(key) ?? { orgId: r.org_id, affiliateId: r.affiliate_id, n: 0 };
+        e.n++;
+        byHandle.set(key, e);
+      }
+    }
+    const stmts: D1PreparedStatement[] = [];
+    for (const [linkId, n] of byLink) stmts.push(db.prepare("UPDATE referral_links SET archived_clicks = archived_clicks + ? WHERE id = ?").bind(n, linkId));
+    for (const e of byHandle.values()) {
+      stmts.push(
+        db
+          .prepare(
+            `UPDATE referral_links SET archived_clicks = archived_clicks + ?
+             WHERE id = (SELECT rl.id FROM referral_links rl JOIN affiliates a ON a.id = rl.affiliate_id
+                         WHERE rl.org_id = ? AND rl.affiliate_id = ? AND LOWER(rl.short_slug) = LOWER(a.referral_handle) LIMIT 1)`,
+          )
+          .bind(e.n, e.orgId, e.affiliateId),
+      );
+    }
+    for (let i = 0; i < rows.length; i += 90) {
+      const chunk = rows.slice(i, i + 90).map((r) => r.id);
+      stmts.push(db.prepare(`DELETE FROM attributed_clicks WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk));
+    }
+    await db.batch(stmts);
+    return { deleted: rows.length };
+  }
+
   async runDataRetentionSweep(db: D1Database, opts: { now?: number } = {}): Promise<{ payloadsCleared: number }> {
     const now = opts.now ?? Date.now();
     const res = await db
@@ -1463,16 +1546,21 @@ export class OpenFiliateService {
         .run()
         .catch(() => {});
     }
-    // Clicks: 90 days after a click's attribution window ends, its network hash (used only for unique
-    // visitors and fraud checks inside the window) is dropped. Counts, partner, campaign tags and the
-    // customer link stay for reports and conversion paths. At most 5,000 rows per hourly run.
+    // Clicks: the network hash (same-day unique visitors and fraud review) is blanked 90 days after the
+    // click. Counts, partner, campaign tags and the customer link stay. At most 5,000 rows per hourly run.
     await db
       .prepare(
-        "UPDATE attributed_clicks SET ip_subnet_hash = NULL WHERE id IN (SELECT id FROM attributed_clicks WHERE expires_at < ? AND ip_subnet_hash IS NOT NULL LIMIT 5000)",
+        "UPDATE attributed_clicks SET ip_subnet_hash = NULL WHERE id IN (SELECT id FROM attributed_clicks WHERE clicked_at < ? AND ip_subnet_hash IS NOT NULL LIMIT 5000)",
       )
-      .bind(now - 90 * 86_400_000)
+      .bind(now - CLICK_NETWORK_HASH_DAYS * 86_400_000)
       .run()
       .catch(() => null);
+    await backfillClickChannels(db).catch((err) =>
+      console.warn("[retention] click channel backfill failed", err instanceof Error ? err.message : String(err)),
+    );
+    await this.pruneOldClicks(db, now).catch((err) =>
+      console.warn("[retention] click pruning failed", err instanceof Error ? err.message : String(err)),
+    );
     // Partner postback delivery log (holds click and sub-IDs): 30 days.
     await db
       .prepare("DELETE FROM partner_postback_deliveries WHERE created_at < ? AND status != 'retrying'")
@@ -4389,6 +4477,19 @@ export class OpenFiliateService {
     const holdDays = input.channel === "ios" || input.channel === "android" ? Math.max(baseHoldDays, 30) : baseHoldDays;
     const maturesAt = now + holdDays * 86_400_000;
 
+    // The click behind this sale (also when the sale names no click: the customer's credited one),
+    // copied onto the sale as attribution evidence that outlives click retention.
+    const evidenceClickId = effectiveClickRow?.id ?? primaryWinner.clickId ?? existingCustomer.click_id ?? null;
+    const evidenceClickRow =
+      (effectiveClickRow as Record<string, unknown> | null) ??
+      (evidenceClickId
+        ? await db
+            .prepare("SELECT * FROM attributed_clicks WHERE id = ? AND org_id = ? AND env_mode = ? LIMIT 1")
+            .bind(evidenceClickId, ctx.orgId, ctx.envMode)
+            .first<Record<string, unknown>>()
+            .catch(() => null)
+        : null);
+
     // 8. Persist Conversion row
     await db
       .prepare(
@@ -4398,8 +4499,8 @@ export class OpenFiliateService {
            original_currency, original_gross_minor, base_currency, fx_rate_micros,
            gross_amount_minor, tax_amount_minor, store_fee_amount_minor,
            net_basis_amount_minor, refunded_amount_minor, status, risk_score,
-           risk_reasons_json, matures_at, created_at, click_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+           risk_reasons_json, matures_at, created_at, click_id, click_evidence_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         proposedConversionId,
@@ -4428,7 +4529,8 @@ export class OpenFiliateService {
         JSON.stringify(fraudResult.signals),
         maturesAt,
         now,
-        effectiveClickRow?.id ?? primaryWinner.clickId ?? existingCustomer.click_id ?? null,
+        evidenceClickId,
+        clickEvidenceJson(evidenceClickRow),
       )
       .run();
 
@@ -4451,6 +4553,7 @@ export class OpenFiliateService {
           occurredAt: now,
         });
       }
+      if (input.eventKind !== "lead") await saveCustomerPathAtFirstSale(db, scope, { customerId: existingCustomer.id, programId: program.id, saleAt: now });
     } catch (err) {
       console.warn("[journey] could not record conversion path", err instanceof Error ? err.message : String(err));
     }

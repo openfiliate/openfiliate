@@ -1121,6 +1121,8 @@ export function ConsolePage() {
                   selectedCustomerId={route.customerId ?? null}
                   onSelectCustomer={(id) => goToTarget(id ? { section: "customers", customerId: id } : { section: "customers" })}
                   onOpenPartner={(affiliateId) => goToTarget({ section: "partners", partnerId: affiliateId })}
+                  canEditRetention={rbac.canWritePrograms}
+                  notify={notify}
                 />
               )}
               {section === "ledger" && (

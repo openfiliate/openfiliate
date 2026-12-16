@@ -361,10 +361,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "updateProgramGuardrails",
     summary: "Set guardrails: blocked referrers, double-sided rewards, application rules, AI screening criteria, network postback",
     description:
-      "Fields include `blockedReferrers`, `blockedUtmTerms`, `prohibitPaidSocialAds` (orders from paid social ad clicks — TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest click ids, or a paid `utm_medium` with a Meta/social `utm_source` — wait for review; never rejected automatically), `doubleSidedEnabled`, `buyerDiscountLabel`, `buyerDiscountPercent`, `autoIssueCouponOnApprove`, `autoCreateShortLink`, `customSignupFields`, `s2sPostbackUrl` (one program-wide network postback), `requireBusinessEmail`, `pendingAutoExpireDays` and `aiScreeningCriteria` (ideal-partner description used by `POST /v1/affiliates/{id}/screening`). Only the fields sent change.",
+      "Fields include `blockedReferrers`, `blockedUtmTerms`, `prohibitPaidSocialAds` (orders from paid social ad clicks — TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest click ids, or a paid `utm_medium` with a Meta/social `utm_source` — wait for review; never rejected automatically), `doubleSidedEnabled`, `buyerDiscountLabel`, `buyerDiscountPercent`, `autoIssueCouponOnApprove`, `autoCreateShortLink`, `customSignupFields`, `s2sPostbackUrl` (one program-wide network postback), `requireBusinessEmail`, `pendingAutoExpireDays`, `aiScreeningCriteria` (ideal-partner description used by `POST /v1/affiliates/{id}/screening`) and `clickRetentionMonths` (3-25; null = the default 13: raw clicks nobody bought through are deleted after this, never before the attribution window plus 30 days; link totals and daily counts are kept). Only the fields sent change.",
     auth: "secret",
     scope: "programs:write",
-    body: obj({ s2sPostbackUrl: { type: ["string", "null"] }, aiScreeningCriteria: { type: ["string", "null"], maxLength: 1500 }, blockedReferrers: arr(str()), prohibitPaidSocialAds: bool() }, [], { additionalProperties: true }),
+    body: obj({ s2sPostbackUrl: { type: ["string", "null"] }, aiScreeningCriteria: { type: ["string", "null"], maxLength: 1500 }, blockedReferrers: arr(str()), prohibitPaidSocialAds: bool(), clickRetentionMonths: { type: ["integer", "null"], minimum: 3, maximum: 25 } }, [], { additionalProperties: true }),
     responses: { "200": "Saved guardrails", "400": "`validation_failed`" },
   },
   {
@@ -2199,6 +2199,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         schema: obj(
           {
             dateRange: obj({}, [], { additionalProperties: true }),
+            historyLimit: { type: ["object", "null"], description: "OpenFiliate Cloud: the plan's analytics history; a range starting earlier was cut to it (`clamped`)." },
             data: obj(
               {
                 customers: int(),
@@ -2208,7 +2209,14 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
                 touchesToConvert: { type: "array", items: obj({ bucket: str(), customers: int() }) },
                 timeToConvert: { type: "array", items: obj({ bucket: str(), customers: int() }) },
                 topPaths: { type: "array", items: obj({ path: { type: "array", items: str() }, customers: int(), revenueMinor: int() }) },
-                partners: { type: "array", items: obj({ affiliateId: str(), credited: int(), creditedRevenueMinor: int(), solo: int(), introducer: int(), influencer: int(), closer: int(), assists: int() }) },
+                partners: {
+                  type: "array",
+                  items: obj(
+                    { affiliateId: str(), credited: int(), creditedRevenueMinor: int(), solo: int(), introducer: int(), influencer: int(), closer: int(), assists: int() },
+                    [],
+                    { additionalProperties: true, description: "`models`: what-if credit (fractional first sales and revenue) under first, last, linear and position-based (40/20/40) attribution." },
+                  ),
+                },
                 partnerNames: obj({}, [], { additionalProperties: { type: "string" } }),
                 sampled: { type: "boolean" },
               },
@@ -2218,6 +2226,61 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
           },
           ["data"],
         ),
+      },
+      "403": "`forbidden_program_scope`",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/analytics/funnel",
+    tag: "Programs",
+    operationId: "getFunnel",
+    summary: "Funnel: clicks → sign-ups → first sales, with the time between steps, optionally by partner, channel, country or device",
+    description:
+      "Each stage is counted by when it happened in the range: clicks (daily rollups, bots excluded and counted separately), sign-ups credited to a partner, and customers whose first sale is in the range, with net revenue. Times are the median and 90th percentile from the first partner touch to sign-up and from sign-up to first sale. `groupBy=channel|country|device` uses click detail, kept for the click retention period (`usesClickDetail`). Sign-ups after `maturingSinceMs` may still buy. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`).",
+    auth: "secret",
+    scope: "programs:read",
+    query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "groupBy", schema: str(undefined, { enum: ["partner", "channel", "country", "device"] }) }],
+    responses: {
+      "200": {
+        description: "`{ dateRange, historyLimit, data }`",
+        schema: obj(
+          {
+            dateRange: obj({}, [], { additionalProperties: true }),
+            historyLimit: { type: ["object", "null"], properties: { days: int(), earliestMs: int(), clamped: { type: "boolean" }, upgradeTier: { type: ["string", "null"] } } },
+            data: obj(
+              {
+                totals: obj({ clicks: int(), botFiltered: int(), signups: int(), firstSales: int(), revenueMinor: int(), medianClickToSignupMs: { type: ["integer", "null"] }, p90ClickToSignupMs: { type: ["integer", "null"] }, medianSignupToSaleMs: { type: ["integer", "null"] }, p90SignupToSaleMs: { type: ["integer", "null"] } }),
+                groupBy: { type: ["string", "null"] },
+                groups: { type: "array", items: obj({ key: str(), label: { type: ["string", "null"] }, clicks: int(), signups: int(), firstSales: int(), revenueMinor: int() }) },
+                maturingSinceMs: { type: ["integer", "null"] },
+                usesClickDetail: { type: "boolean" },
+              },
+              ["totals", "groups"],
+            ),
+          },
+          ["data"],
+        ),
+      },
+      "400": "`validation_failed` (groupBy)",
+      "403": "`forbidden_program_scope`",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/analytics/tracking-health",
+    tag: "Programs",
+    operationId: "getTrackingHealth",
+    summary: "Tracking health: is click, sign-up and sale data arriving and complete (last 30 days vs the 30 before)",
+    description:
+      "Checks: `clicks_arriving` (hours since the last click), `signups_identified` (sign-ups per click; 0 with traffic usually means identify isn't installed), `signups_without_click` (customers credited without a click: codes, manual, API), `clicks_without_referrer`, `bot_filtered` (share of clicks dropped as bots), `sales_by_method` (link, code, manual…), `custom_events` (milestone names seen). Each has `status` ok, warn or info.",
+    auth: "secret",
+    scope: "programs:read",
+    query: [programIdQuery],
+    responses: {
+      "200": {
+        description: "`{ data: { checks, windowDays } }`",
+        schema: obj({ data: obj({ windowDays: int(), checks: { type: "array", items: obj({ id: str(), status: str(undefined, { enum: ["ok", "warn", "info"] }), value: { type: ["number", "null"] }, unit: str(undefined, { enum: ["share", "count", "hours"] }) }, ["id", "status"], { additionalProperties: true }) } }, ["checks"]) }, ["data"]),
       },
       "403": "`forbidden_program_scope`",
     },

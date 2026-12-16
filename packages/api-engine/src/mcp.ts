@@ -19,6 +19,7 @@ import {
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
 } from "@openfiliate/core";
 import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
+import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 import type { OpenFiliateService } from "./service.js";
 import { LEGACY_MCP_PROTOCOL_VERSIONS, buildMcpDiscoverResult, type McpCachePolicy, type McpServerIdentity } from "./mcp-protocol.js";
 import { checkAuthRateLimit, hasActorPermission, type AuthenticatedActor } from "./auth.js";
@@ -305,7 +306,7 @@ const MCP_TOOLS = [
     name: "get_program_metrics",
     title: "Get Program Attribution Metrics",
     description:
-      "Attributed gross revenue, App Store / Play Store fees, net commission basis and conversion counts by channel (web, ios, android), plus customer funnel counts. Pass `from`/`to` for a period (e.g. last 7 days for a weekly brief); without them the totals are all-time.",
+      "Attributed gross revenue, App Store / Play Store fees, net commission basis and conversion counts by channel (web, ios, android), customer status counts, and the funnel: clicks → sign-ups → first sales with the median and 90th-percentile time between steps, optionally broken down by partner, traffic channel, country or device (`funnelBy`). `includeTrackingHealth` adds checks on whether tracking data is arriving and complete. Pass `from`/`to` for a period (e.g. last 7 days for a weekly brief); without them the totals are all-time.",
     annotations: { ...READ_ANNOTATIONS, title: "Get Program Attribution Metrics" },
     _meta: { ui: { resourceUri: PROGRAM_PULSE_UI_URI } },
     inputSchema: {
@@ -317,6 +318,8 @@ const MCP_TOOLS = [
         },
         from: { type: "string", description: "Period start (inclusive): ISO-8601 date/time or millisecond timestamp." },
         to: { type: "string", description: "Period end (exclusive): ISO-8601 date/time or millisecond timestamp." },
+        funnelBy: { type: "string", enum: ["partner", "channel", "country", "device"], description: "Break the clicks → sign-ups → first sales funnel down by this dimension." },
+        includeTrackingHealth: { type: "boolean", description: "Also return tracking health checks for the last 30 days (data arriving, sign-ups identified, bot share)." },
       },
       additionalProperties: false,
     },
@@ -327,6 +330,8 @@ const MCP_TOOLS = [
         envMode: { type: "string" },
         channels: { type: "array", items: { type: "object" } },
         customerFunnel: { type: "array", items: { type: "object" } },
+        funnel: { type: "object" },
+        trackingHealth: { type: "object" },
       },
       required: ["programId", "envMode", "channels", "customerFunnel"],
     },
@@ -2232,12 +2237,20 @@ export async function handleMcpRequest(
           )
           .bind(ctx.orgId, programId, ctx.envMode, fromMs, fromMs, toMs, toMs)
           .all();
+        const funnelGroup = typeof args.funnelBy === "string" && (FUNNEL_GROUPS as readonly string[]).includes(args.funnelBy) ? (args.funnelBy as FunnelGroupBy) : null;
+        const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
+        const [funnel, health] = await Promise.all([
+          loadFunnel(db, scope, { programId, fromMs, toMs, groupBy: funnelGroup }),
+          args.includeTrackingHealth === true ? loadTrackingHealth(db, scope, { programId }) : Promise.resolve(null),
+        ]);
         data = {
           programId,
           envMode: ctx.envMode,
           period: { from: fromMs, to: toMs, allTime: fromMs === null && toMs === null },
           channels: rev.results,
           customerFunnel: trials.results,
+          funnel: { ...funnel, groups: funnel.groups.slice(0, 25) },
+          ...(health ? { trackingHealth: health } : {}),
         };
       } else if (toolName === "search_partners") {
         const programId = await resolveDefaultProgramId(db, ctx.orgId, args.programId, ctx.restrictedProgramId);
@@ -3175,7 +3188,10 @@ export async function handleMcpRequest(
         }
         data = { envMode: ctx.envMode, ...journey };
       } else if (toolName === "get_conversion_paths") {
-        const days = Math.min(730, Math.max(1, Number(args.days) || 90));
+        const requestedDays = Math.min(730, Math.max(1, Number(args.days) || 90));
+        // The plan's analytics history (Cloud): a longer look-back is cut to it and the answer says so.
+        const gate = ports ? await ports.quota.check(ctx, "analytics_history").catch(() => ({}) as { limitDays?: number; upgradeTier?: string }) : {};
+        const days = gate.limitDays ? Math.min(requestedDays, gate.limitDays) : requestedDays;
         const programArg = ctx.restrictedProgramId ?? (typeof args.programId === "string" && args.programId ? args.programId : null);
         const report = await loadConversionPaths(db, { orgId: ctx.orgId, envMode: ctx.envMode }, { programId: programArg, fromMs: Date.now() - days * 86_400_000, toMs: null });
         const name = (step: string) => {
@@ -3194,6 +3210,7 @@ export async function handleMcpRequest(
           topPaths: report.topPaths.map((p) => ({ ...p, steps: p.path.map(name) })),
           partners: report.partners.map((p) => ({ ...p, name: report.partnerNames[p.affiliateId] ?? null })),
           sampled: report.sampled,
+          ...(days < requestedDays ? { historyLimit: { days, upgradeTier: gate.upgradeTier ?? null, note: `This plan's reports cover the last ${days} days.` } } : {}),
         };
       } else if (toolName === "search_docs") {
         const docsOrigin = /^https:\/\/(app\.)?openfiliate\.com$/.test(originUrl) ? "https://docs.openfiliate.com" : `${originUrl.replace(/\/+$/, "")}/docs`;
