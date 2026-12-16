@@ -21,6 +21,13 @@ export interface ProgramRow {
   mlm_tier2_rate_bps: number;
   allow_reattribution_after_churn_days?: number | null;
   post_termination_sunset_days?: number | null;
+  /** One-time purchases (credit packs, add-ons): "as_payment" (NULL), "first_purchase_only" or "exclude". */
+  one_time_purchase_policy?: string | null;
+  /** Days from referral to the customer's first payment; NULL = no limit. */
+  first_purchase_window_days?: number | null;
+  /** Refunds: "always" (NULL), "until_paid" or "within_days" (with refund_clawback_days). */
+  refund_clawback_policy?: string | null;
+  refund_clawback_days?: number | null;
   custom_domain?: string | null;
   auto_coupon_template: string | null;
   branding_json: string;

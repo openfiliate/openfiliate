@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "拒否する",
     "stripeLinkConfirmed": "Stripe アカウントを承認しました。24時間の安全待機の後に支払いが始まります。",
     "stripeLinkRejected": "Stripe アカウントを拒否しました。変更はありません。",
-    "stripeLinkFailed": "回答を保存できませんでした。もう一度お試しください。"
+    "stripeLinkFailed": "回答を保存できませんでした。もう一度お試しください。",
+    "ruleFirstPurchaseWindow": "紹介した顧客が登録から {{days}} 日以内に初回の支払いをした場合にのみ計上されます。",
+    "ruleOneTimeExclude": "クレジットパックやアドオンなどの単発購入はコミッションの対象外です。サブスクリプションの支払いは対象です。",
+    "ruleOneTimeFirstOnly": "クレジットパックやアドオンなどの単発購入は、顧客の初回購入の場合のみコミッションの対象です。",
+    "ruleHoldOnly": "コミッションは {{days}} 日後に出金可能になります。",
+    "ruleRefundUntilPaid": "コミッションが支払われた後は、その後の返金で取り消されることはありません。",
+    "ruleRefundWithinDays": "売上から {{days}} 日以内の返金のみコミッションが取り消されます。それ以降の返金では取り消されません。",
+    "ruleRefundAfterPaid": "コミッションの支払い後に注文が返金された場合、その金額は次回以降の支払いから差し引かれます。",
+    "ruleChargeback": "チャージバック（購入者が銀行に申し立てた支払い）の場合は、常にコミッションが取り消されます。"
   },
   "docs": {
     "title": "導入・連携ガイド",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "例：パートナー契約",
     "contractBodyPlaceholder": "契約書を貼り付けるか入力してください。Markdown を使えます。",
     "sumProgramId": "プログラムID",
-    "programIdHint": "リンク、API、AIエージェントで使う固定のIDです。プログラム名を変更しても変わりません。"
+    "programIdHint": "リンク、API、AIエージェントで使う固定のIDです。プログラム名を変更しても変わりません。",
+    "oneTimeLabel": "単発購入（クレジットパック、アドオン）",
+    "oneTimeAsPayment": "通常の支払いと同様に報酬対象",
+    "oneTimeFirstOnly": "顧客の初回購入の場合のみ報酬対象",
+    "oneTimeExclude": "報酬対象外（サブスクリプションのみ）",
+    "oneTimeHelp": "サブスクリプションの支払い以外の購入です。更新は上の「支払い対象」に従います。",
+    "firstPurchaseLabel": "初回支払いの期限（日）",
+    "noLimit": "制限なし",
+    "firstPurchaseHelp": "登録日から数えます。これより後に初めて支払った紹介顧客は、パートナーの報酬になりません。空欄 = 制限なし。",
+    "refundLabel": "売上が返金されたとき",
+    "refundAlways": "支払い済みでもコミッションを取り消す",
+    "refundUntilPaid": "支払い前のみ取り消す",
+    "refundWithinDays": "一定の日数内のみ取り消す",
+    "refundDaysLabel": "売上からの日数",
+    "refundAlwaysHelp": "支払い済みのコミッションは、パートナーの次回以降の支払いから差し引かれます。チャージバックは常に取り消されます。",
+    "refundOtherHelp": "チャージバックは常にコミッションを取り消します。"
   },
   "simplify": {
     "reportsDesc": "選択したプログラムと期間のクリック、売上、コミッションです。",

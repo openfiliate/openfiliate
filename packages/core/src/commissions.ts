@@ -24,6 +24,48 @@ export interface MlmProgramConfig {
   tier2RateBps: number;
 }
 
+/**
+ * Program-level policies that decide whether a payment earns commission at all (before any rule):
+ * - `oneTimePurchases`: how one-time purchases (credit packs, add-ons, top-ups, lifetime deals; event
+ *   kind `one_time`) are treated. `as_payment` (default): like any other payment, within the rule's
+ *   commission duration. `first_purchase_only`: only when it is the customer's first payment.
+ *   `exclude`: never (subscription payments only).
+ * - `firstPurchaseWindowDays`: a referred customer's first payment must come within this many days of
+ *   the referral (when the customer was linked to the partner); null = no limit.
+ */
+export type OneTimePurchasePolicy = "as_payment" | "first_purchase_only" | "exclude";
+export const ONE_TIME_PURCHASE_POLICIES: readonly OneTimePurchasePolicy[] = ["as_payment", "first_purchase_only", "exclude"];
+
+export interface ProgramCommissionPolicy {
+  oneTimePurchases?: OneTimePurchasePolicy | null;
+  firstPurchaseWindowDays?: number | null;
+  /** When the customer was linked to the partner (ms). */
+  referredAtMs?: number | null;
+}
+
+/** Why a payment earns nothing under the program's policy, or null when it may earn commission. */
+export function programPolicyExclusion(
+  input: Pick<CommissionCalcInput, "eventKind" | "priorPaidInvoiceCount" | "nowMs" | "policy">,
+): string | null {
+  const policy = input.policy;
+  if (!policy || input.eventKind === "lead") return null;
+  if (input.eventKind === "one_time") {
+    if (policy.oneTimePurchases === "exclude") return "one_time_purchases_excluded";
+    if (policy.oneTimePurchases === "first_purchase_only" && input.priorPaidInvoiceCount >= 1) {
+      return "one_time_purchase_not_first";
+    }
+  }
+  if (
+    input.priorPaidInvoiceCount === 0 &&
+    policy.firstPurchaseWindowDays != null &&
+    policy.referredAtMs != null &&
+    input.nowMs - policy.referredAtMs > policy.firstPurchaseWindowDays * 86_400_000
+  ) {
+    return "first_purchase_window_expired";
+  }
+  return null;
+}
+
 export interface CommissionCalcInput {
   netBasisAmountMinor: number;
   currency: string;
@@ -47,6 +89,8 @@ export interface CommissionCalcInput {
   nowMs: number;
   rules: CommissionRuleRecord[];
   mlm: MlmProgramConfig;
+  /** Program-level policies (one-time purchases, first-purchase window); absent = no restriction. */
+  policy?: ProgramCommissionPolicy | null;
 }
 
 export interface ComputedCommissionLine {
@@ -136,6 +180,11 @@ export function calculateCommissions(input: CommissionCalcInput): CommissionCalc
   const isLeadEvent = input.eventKind === "lead";
   if (input.netBasisAmountMinor <= 0 && !isLeadEvent) {
     return { lines: [], cappedOut: false, effectivePoolMinor: 0 };
+  }
+
+  const policyExclusion = programPolicyExclusion(input);
+  if (policyExclusion) {
+    return { lines: [], cappedOut: true, capReason: policyExclusion, effectivePoolMinor: 0 };
   }
 
   const rule = selectCommissionRule(input.rules, {
@@ -376,4 +425,36 @@ export function calculateMultiItemCommissions(
     effectivePoolMinor: mergedLines.length === 0 ? 0 : totalEffectivePoolMinor,
     ...(mergedLines.length === 0 && lastCapReason ? { capReason: lastCapReason } : {}),
   };
+}
+
+/**
+ * What a refund does to commission already earned on the sale.
+ * - `always` (default): the commission shrinks in proportion to the refund; if it was already paid,
+ *   the amount is taken from the partner's next payouts (a negative balance carries over).
+ * - `until_paid`: refunds reduce commission only until it has been paid (or is in a payout being sent);
+ *   after that the partner keeps it.
+ * - `within_days`: refunds reduce commission only when they come within `refundClawbackDays` of the sale.
+ * Chargebacks (disputes lost) always take the commission back: they usually mean the sale wasn't genuine.
+ */
+export type RefundClawbackPolicy = "always" | "until_paid" | "within_days";
+export const REFUND_CLAWBACK_POLICIES: readonly RefundClawbackPolicy[] = ["always", "until_paid", "within_days"];
+
+export function refundReducesCommission(input: {
+  policy: RefundClawbackPolicy | null | undefined;
+  clawbackDays: number | null | undefined;
+  commissionStatus: string;
+  saleAtMs: number;
+  refundAtMs: number;
+  isChargeback: boolean;
+}): boolean {
+  if (input.isChargeback) return true;
+  const policy = input.policy ?? "always";
+  if (policy === "until_paid") {
+    return input.commissionStatus !== "paid" && input.commissionStatus !== "locked_in_batch";
+  }
+  if (policy === "within_days") {
+    if (input.clawbackDays == null) return true;
+    return input.refundAtMs - input.saleAtMs <= input.clawbackDays * 86_400_000;
+  }
+  return true;
 }

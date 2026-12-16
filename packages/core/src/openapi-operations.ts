@@ -325,7 +325,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     path: "/v1/programs/{id}",
     tag: "Programs",
     operationId: "updateProgram",
-    summary: "Change program settings (name, status, windows, attribution, commission basis, domain)",
+    summary: "Change program settings (name, status, windows, attribution, commission basis, one-time purchases, refunds, domain)",
     description: "Only the fields sent change. Invalid values are listed together in a `validation_failed` reply.",
     auth: "secret",
     scope: "programs:write",
@@ -340,6 +340,14 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       attributionModel: str(undefined, { enum: ["last_touch", "first_touch"] }),
       couponVsClickPriority: str(undefined, { enum: ["coupon_wins", "click_wins", "split_50_50"] }),
       commissionBasis: str(undefined, { enum: ["net_proceeds", "net_excl_tax", "gross"] }),
+      oneTimePurchasePolicy: str("One-time purchases (credit packs, add-ons, top-ups): `as_payment` (default), `first_purchase_only` or `exclude`", {
+        enum: ["as_payment", "first_purchase_only", "exclude"],
+      }),
+      firstPurchaseWindowDays: { type: ["integer", "null"], description: "Days from referral to the customer's first payment for it to earn commission; null = no limit" },
+      refundClawbackPolicy: str("Refunds take back commission `always` (default; from later payouts once paid), `until_paid` or `within_days`. Chargebacks always do.", {
+        enum: ["always", "until_paid", "within_days"],
+      }),
+      refundClawbackDays: { type: ["integer", "null"], description: "Required with `within_days`: days after the sale during which refunds take back commission" },
       customDomain: { type: ["string", "null"] },
     }),
     responses: { "200": "Updated program", "400": "`validation_failed`", "404": notFound },

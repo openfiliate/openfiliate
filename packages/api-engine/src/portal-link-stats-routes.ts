@@ -55,9 +55,22 @@ export function registerPortalLinkStatsRoutes(
     if (!auth.ok) return c.json({ error: { code: auth.code, message: auth.message } }, auth.status);
     const aff = auth.affiliate;
     const prog = await db
-      .prepare("SELECT cookie_window_days, attribution_model, coupon_vs_click_priority, hold_window_days FROM programs WHERE id = ? AND org_id = ?")
+      .prepare(
+        `SELECT cookie_window_days, attribution_model, coupon_vs_click_priority, hold_window_days,
+                one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days
+         FROM programs WHERE id = ? AND org_id = ?`,
+      )
       .bind(aff.program_id, aff.org_id)
-      .first<{ cookie_window_days: number | null; attribution_model: string | null; coupon_vs_click_priority: string | null; hold_window_days: number | null }>();
+      .first<{
+        cookie_window_days: number | null;
+        attribution_model: string | null;
+        coupon_vs_click_priority: string | null;
+        hold_window_days: number | null;
+        one_time_purchase_policy: string | null;
+        first_purchase_window_days: number | null;
+        refund_clawback_policy: string | null;
+        refund_clawback_days: number | null;
+      }>();
     const newCustomersOnly = await db
       .prepare("SELECT COUNT(*) AS n FROM coupons WHERE org_id = ? AND affiliate_id = ? AND status = 'active' AND new_customers_only = 1 AND COALESCE(is_safelink, 0) = 0")
       .bind(aff.org_id, aff.id)
@@ -69,6 +82,10 @@ export function registerPortalLinkStatsRoutes(
         attributionModel: prog?.attribution_model ?? "last_touch",
         couponVsClickPriority: prog?.coupon_vs_click_priority ?? "coupon_wins",
         holdWindowDays: prog?.hold_window_days ?? null,
+        oneTimePurchasePolicy: prog?.one_time_purchase_policy ?? "as_payment",
+        firstPurchaseWindowDays: prog?.first_purchase_window_days ?? null,
+        refundClawbackPolicy: prog?.refund_clawback_policy ?? "always",
+        refundClawbackDays: prog?.refund_clawback_days ?? null,
         /** Purchases by the partner themselves are always blocked. */
         selfReferralBlocked: true,
         couponsNewCustomersOnly: Number(newCustomersOnly?.n ?? 0) > 0,

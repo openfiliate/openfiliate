@@ -70,6 +70,10 @@ export interface ProgramSettingsInput {
   mlmTier2RateBps?: unknown;
   allowReattributionAfterChurnDays?: unknown;
   postTerminationSunsetDays?: unknown;
+  oneTimePurchasePolicy?: unknown;
+  firstPurchaseWindowDays?: unknown;
+  refundClawbackPolicy?: unknown;
+  refundClawbackDays?: unknown;
   defaultRateBps?: unknown;
   maxRecurringPayments?: unknown;
   termsMarkdown?: unknown;
@@ -109,6 +113,16 @@ export function validateProgramSettings(body: ProgramSettingsInput, opts: { part
   checkIntRange(errors, "mlmTier2RateBps", body.mlmTier2RateBps, 0, 10_000, "basis points");
   checkIntRange(errors, "allowReattributionAfterChurnDays", body.allowReattributionAfterChurnDays, 0, 3650, "days");
   checkIntRange(errors, "postTerminationSunsetDays", body.postTerminationSunsetDays, 0, 3650, "days");
+  checkEnum(errors, "oneTimePurchasePolicy", body.oneTimePurchasePolicy, ["as_payment", "first_purchase_only", "exclude"]);
+  checkIntRange(errors, "firstPurchaseWindowDays", body.firstPurchaseWindowDays, 1, 3650, "days");
+  checkEnum(errors, "refundClawbackPolicy", body.refundClawbackPolicy, ["always", "until_paid", "within_days"]);
+  checkIntRange(errors, "refundClawbackDays", body.refundClawbackDays, 1, 3650, "days");
+  if (body.refundClawbackPolicy === "within_days" && (body.refundClawbackDays === undefined || body.refundClawbackDays === null)) {
+    errors.push({
+      field: "refundClawbackDays",
+      message: "refundClawbackDays is required with refundClawbackPolicy \"within_days\" (days after the sale during which refunds take back commission)",
+    });
+  }
   checkIntRange(errors, "defaultRateBps", body.defaultRateBps, 0, 10_000, "basis points");
   checkIntRange(errors, "maxRecurringPayments", body.maxRecurringPayments, 1, 1200);
   if (body.termsMarkdown !== undefined && body.termsMarkdown !== null) {

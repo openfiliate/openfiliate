@@ -79,6 +79,10 @@ export interface ProgramItem {
   min_payout_minor: number;
   auto_approve_affiliates?: number;
   allow_reattribution_after_churn_days?: number | null;
+  one_time_purchase_policy?: string | null;
+  first_purchase_window_days?: number | null;
+  refund_clawback_policy?: string | null;
+  refund_clawback_days?: number | null;
   allow_house_promo_stacking?: number;
   commission_basis: string;
   coupon_vs_click_priority: string;
@@ -1717,6 +1721,10 @@ type ProgramForm = {
   holdDays: string;
   minPayoutMinor: number;
   autoApprove: boolean;
+  oneTimePurchases: "as_payment" | "first_purchase_only" | "exclude";
+  firstPurchaseDays: string;
+  refundPolicy: "always" | "until_paid" | "within_days";
+  refundDays: string;
   mlmEnabled: boolean;
   mlmMode: "revenue_bps" | "commission_share_bps";
   mlmBps: number;
@@ -1743,6 +1751,20 @@ function programToForm(p: ProgramItem): ProgramForm {
     holdDays: String(p.hold_window_days ?? 30),
     minPayoutMinor: p.min_payout_minor ?? 5000,
     autoApprove: p.auto_approve_affiliates !== 0,
+    oneTimePurchases:
+      p.one_time_purchase_policy === "exclude"
+        ? "exclude"
+        : p.one_time_purchase_policy === "first_purchase_only"
+          ? "first_purchase_only"
+          : "as_payment",
+    firstPurchaseDays: p.first_purchase_window_days != null ? String(p.first_purchase_window_days) : "",
+    refundPolicy:
+      p.refund_clawback_policy === "until_paid"
+        ? "until_paid"
+        : p.refund_clawback_policy === "within_days"
+          ? "within_days"
+          : "always",
+    refundDays: p.refund_clawback_days != null ? String(p.refund_clawback_days) : "",
     mlmEnabled: p.mlm_enabled === 1,
     mlmMode: p.mlm_tier2_mode === "commission_share_bps" ? "commission_share_bps" : "revenue_bps",
     mlmBps: p.mlm_tier2_rate_bps ?? 500,
@@ -1755,7 +1777,16 @@ function programToForm(p: ProgramItem): ProgramForm {
 type SectionKey = "basics" | "rules" | "terms" | "advanced";
 const SECTION_FIELDS: Record<SectionKey, Array<keyof ProgramForm>> = {
   basics: ["name", "landingUrl"],
-  rules: ["cookieDays", "holdDays", "minPayoutMinor", "autoApprove"],
+  rules: [
+    "cookieDays",
+    "holdDays",
+    "minPayoutMinor",
+    "autoApprove",
+    "oneTimePurchases",
+    "firstPurchaseDays",
+    "refundPolicy",
+    "refundDays",
+  ],
   terms: ["terms"],
   advanced: ["status", "iosUrl", "androidUrl", "attribution", "basis", "priority", "mlmEnabled", "mlmMode", "mlmBps", "churnDays"],
 };
@@ -1772,6 +1803,11 @@ function programPatchFor(form: ProgramForm, sections: SectionKey[]): Record<stri
     body.holdWindowDays = Number(form.holdDays);
     body.minPayoutMinor = form.minPayoutMinor;
     body.autoApproveAffiliates = form.autoApprove;
+    body.oneTimePurchasePolicy = form.oneTimePurchases;
+    body.firstPurchaseWindowDays = form.firstPurchaseDays.trim() !== "" ? Number(form.firstPurchaseDays) : null;
+    body.refundClawbackPolicy = form.refundPolicy;
+    body.refundClawbackDays =
+      form.refundPolicy === "within_days" && form.refundDays.trim() !== "" ? Number(form.refundDays) : null;
   }
   if (sections.includes("terms")) body.termsMarkdown = form.terms;
   if (sections.includes("advanced")) {
@@ -1920,6 +1956,8 @@ export function ProgramsTab({
         cookieDays: wholeNumberError(form.cookieDays, 1, 730),
         holdDays: wholeNumberError(form.holdDays, 0, 365),
         churnDays: wholeNumberError(form.churnDays, 1, null, true),
+        firstPurchaseDays: wholeNumberError(form.firstPurchaseDays, 1, 3650, true),
+        refundDays: form.refundPolicy === "within_days" ? wholeNumberError(form.refundDays, 1, 3650) : null,
         capMonths: reward.recurrence === "recurring_capped" ? wholeNumberError(reward.capMonths, 1, 120) : null,
       }
     : {};
@@ -1929,6 +1967,8 @@ export function ProgramsTab({
     cookieDays: "of-prog-edit-cookie",
     holdDays: "of-prog-edit-hold",
     churnDays: "of-prog-edit-churn",
+    firstPurchaseDays: "of-prog-edit-firstpurchase",
+    refundDays: "of-prog-edit-refunddays",
     capMonths: "of-prog-edit-capmonths",
   };
   const sectionDirty = (s: SectionKey) =>
@@ -2622,6 +2662,106 @@ export function ProgramsTab({
                     <option value="auto">{t("console.progAutoApprove", undefined, "Approve automatically")}</option>
                     <option value="manual">{t("console.progManualReview", undefined, "I'll review each one")}</option>
                   </select>
+                </div>
+              </div>
+              <div className="of-grid-3" style={{ gap: 10, alignItems: "start", marginTop: 10 }} data-testid="program-commission-policy">
+                <div className="of-field">
+                  <label className="of-label" htmlFor="of-prog-edit-onetime">
+                    {t("programsPage.oneTimeLabel", undefined, "One-time purchases (credit packs, add-ons)")}
+                  </label>
+                  <select
+                    id="of-prog-edit-onetime"
+                    className="of-select"
+                    value={form.oneTimePurchases}
+                    disabled={!canWritePrograms}
+                    onChange={(e) => setField("oneTimePurchases", e.target.value as ProgramForm["oneTimePurchases"])}
+                    aria-describedby="of-prog-edit-onetime-help"
+                  >
+                    <option value="as_payment">{t("programsPage.oneTimeAsPayment", undefined, "Earn commission like any payment")}</option>
+                    <option value="first_purchase_only">
+                      {t("programsPage.oneTimeFirstOnly", undefined, "Earn only as the customer's first purchase")}
+                    </option>
+                    <option value="exclude">{t("programsPage.oneTimeExclude", undefined, "Never earn (subscriptions only)")}</option>
+                  </select>
+                  <span id="of-prog-edit-onetime-help" className="of-hp-field-help">
+                    {t(
+                      "programsPage.oneTimeHelp",
+                      undefined,
+                      "Purchases that aren't a subscription payment. Subscription renewals follow \"Paid on\" above.",
+                    )}
+                  </span>
+                </div>
+                <div className="of-field">
+                  <label className="of-label" htmlFor="of-prog-edit-firstpurchase">
+                    {t("programsPage.firstPurchaseLabel", undefined, "First payment must come within (days)")}
+                  </label>
+                  <input
+                    id="of-prog-edit-firstpurchase"
+                    className="of-input"
+                    type="number"
+                    min={1}
+                    max={3650}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder={t("programsPage.noLimit", undefined, "No limit")}
+                    value={form.firstPurchaseDays}
+                    disabled={!canWritePrograms}
+                    onChange={(e) => setField("firstPurchaseDays", e.target.value)}
+                    {...fieldErrorProps("firstPurchaseDays", "of-prog-edit-firstpurchase-help")}
+                  />
+                  <span id="of-prog-edit-firstpurchase-help" className="of-hp-field-help">
+                    {t(
+                      "programsPage.firstPurchaseHelp",
+                      undefined,
+                      "Counted from sign-up. A referred customer who first pays later earns the partner nothing. Blank = no limit.",
+                    )}
+                  </span>
+                  {fieldError("firstPurchaseDays")}
+                </div>
+                <div className="of-field">
+                  <label className="of-label" htmlFor="of-prog-edit-refund">
+                    {t("programsPage.refundLabel", undefined, "When a sale is refunded")}
+                  </label>
+                  <div className="of-row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                    <select
+                      id="of-prog-edit-refund"
+                      className="of-select"
+                      value={form.refundPolicy}
+                      disabled={!canWritePrograms}
+                      onChange={(e) => setField("refundPolicy", e.target.value as ProgramForm["refundPolicy"])}
+                      aria-describedby="of-prog-edit-refund-help"
+                    >
+                      <option value="always">{t("programsPage.refundAlways", undefined, "Take back the commission, even after it's paid")}</option>
+                      <option value="until_paid">{t("programsPage.refundUntilPaid", undefined, "Take it back only before it's paid")}</option>
+                      <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a set number of days")}</option>
+                    </select>
+                    {form.refundPolicy === "within_days" && (
+                      <input
+                        id="of-prog-edit-refunddays"
+                        className="of-input"
+                        style={{ width: 80 }}
+                        type="number"
+                        min={1}
+                        max={3650}
+                        inputMode="numeric"
+                        value={form.refundDays}
+                        disabled={!canWritePrograms}
+                        aria-label={t("programsPage.refundDaysLabel", undefined, "Days after the sale")}
+                        onChange={(e) => setField("refundDays", e.target.value)}
+                        {...fieldErrorProps("refundDays")}
+                      />
+                    )}
+                  </div>
+                  <span id="of-prog-edit-refund-help" className="of-hp-field-help">
+                    {form.refundPolicy === "always"
+                      ? t(
+                          "programsPage.refundAlwaysHelp",
+                          undefined,
+                          "Paid commissions are taken from the partner's next payouts. Chargebacks always take it back.",
+                        )
+                      : t("programsPage.refundOtherHelp", undefined, "Chargebacks always take the commission back.")}
+                  </span>
+                  {fieldError("refundDays")}
                 </div>
               </div>
             </div>

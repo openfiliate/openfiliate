@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "Refuser",
     "stripeLinkConfirmed": "Compte Stripe confirmé. Les paiements vers ce compte commencent après un délai de sécurité de 24 heures.",
     "stripeLinkRejected": "Compte Stripe refusé. Rien n’a changé.",
-    "stripeLinkFailed": "Impossible d’enregistrer votre réponse. Réessayez."
+    "stripeLinkFailed": "Impossible d’enregistrer votre réponse. Réessayez.",
+    "ruleFirstPurchaseWindow": "Un client que vous recommandez doit effectuer son premier paiement dans les {{days}} jours suivant son inscription pour que la vente compte.",
+    "ruleOneTimeExclude": "Les achats ponctuels, comme les packs de crédits ou les options, ne rapportent pas de commission ; les paiements d’abonnement, si.",
+    "ruleOneTimeFirstOnly": "Les achats ponctuels, comme les packs de crédits ou les options, ne rapportent une commission que s’il s’agit du premier achat du client.",
+    "ruleHoldOnly": "Les commissions attendent {{days}} jours avant de devenir disponibles.",
+    "ruleRefundUntilPaid": "Une fois la commission versée, un remboursement ultérieur ne la reprend pas.",
+    "ruleRefundWithinDays": "Seuls les remboursements effectués dans les {{days}} jours suivant la vente reprennent la commission ; pas ceux qui viennent plus tard.",
+    "ruleRefundAfterPaid": "Si une commande est remboursée après le versement de sa commission, le montant est déduit de vos prochains paiements.",
+    "ruleChargeback": "Les rétrofacturations (paiements contestés par l’acheteur auprès de sa banque) reprennent toujours la commission."
   },
   "docs": {
     "title": "Guides d'Intégration",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "ex. Contrat de partenariat",
     "contractBodyPlaceholder": "Collez ou rédigez votre contrat. Le Markdown est pris en charge.",
     "sumProgramId": "ID du programme",
-    "programIdHint": "Identifiant stable pour les liens, l'API et les agents IA. Il ne change jamais, même si vous renommez le programme."
+    "programIdHint": "Identifiant stable pour les liens, l'API et les agents IA. Il ne change jamais, même si vous renommez le programme.",
+    "oneTimeLabel": "Achats ponctuels (packs de crédits, options)",
+    "oneTimeAsPayment": "Commission comme pour tout paiement",
+    "oneTimeFirstOnly": "Uniquement s'il s'agit du premier achat du client",
+    "oneTimeExclude": "Jamais (abonnements uniquement)",
+    "oneTimeHelp": "Achats qui ne sont pas un paiement d'abonnement. Les renouvellements suivent « Payé sur » ci-dessus.",
+    "firstPurchaseLabel": "Le premier paiement doit avoir lieu sous (jours)",
+    "noLimit": "Sans limite",
+    "firstPurchaseHelp": "À partir de l'inscription. Un client recommandé qui paie pour la première fois plus tard ne rapporte rien au partenaire. Vide = sans limite.",
+    "refundLabel": "Quand une vente est remboursée",
+    "refundAlways": "Reprendre la commission, même si elle est déjà versée",
+    "refundUntilPaid": "La reprendre seulement avant son versement",
+    "refundWithinDays": "La reprendre seulement pendant un nombre de jours défini",
+    "refundDaysLabel": "Jours après la vente",
+    "refundAlwaysHelp": "Les commissions déjà versées sont déduites des prochains paiements du partenaire. Les rétrofacturations la reprennent toujours.",
+    "refundOtherHelp": "Les rétrofacturations reprennent toujours la commission."
   },
   "simplify": {
     "reportsDesc": "Clics, ventes et commissions pour le programme et les dates sélectionnés.",

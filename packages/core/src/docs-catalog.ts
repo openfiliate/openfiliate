@@ -543,6 +543,7 @@ export async function POST(request: Request) {
         paragraphs: [
           "Within link clicks, choose `last_touch` (most recent valid click inside `cookieWindowDays`) or `first_touch` (locks original referrer until window expiry).",
           "For subscription programs, set `recurrenceMode` to `one_time` (first invoice only), `recurring_capped` (e.g. first 12 paid renewals via `customers.paid_invoice_count`), or `recurring_lifetime` (for as long as the subscription stays active). Optional `churnReattributionDays` (e.g. 180 days after cancellation) allows a genuinely churned buyer who returns months later via a new creator to be freshly re-attributed. The default cookie window (`cookieWindowDays`) is 30 days.",
+          "One-time purchases (credit packs, add-ons, top-ups, lifetime deals; `eventKind: \"one_time\"`) follow the program's `oneTimePurchasePolicy`: `as_payment` (default) treats them like any other payment within the rule's duration, `first_purchase_only` pays only when it is the customer's first purchase, and `exclude` never pays them. `firstPurchaseWindowDays` (for example 90) requires a referred customer's first payment within that many days of being linked to the partner; leave it empty for no limit. Set both under **Programs** → program settings → **Rules**, or with `PATCH /v1/programs/{id}`.",
         ],
       },
     ],
@@ -1189,6 +1190,7 @@ session = Stripe::Checkout::Session.create(
           "Commissions are calculated without tax (`total_tax_amounts` is left out). A new commission is pending for your program's hold period (the refund wait), then becomes payable. Stripe test-mode payments are recorded in test mode and never pay out.",
           "When a `charge.refunded` or `credit_note.created` event arrives, for example a 40% partial refund, OpenFiliate takes back the same share of the commission (a refund clawback). During the hold this reduces or cancels the pending commission. After the hold it is taken from the partner's balance, which can go negative and is recovered from later earnings. See [Payouts](guide:payouts).",
           "A dispute (`charge.dispute.created`) takes the commission back like a refund. If the dispute closes in your favor (`charge.dispute.closed` with `status: \"won\"`), the commission is restored, without counting it twice.",
+          "Your program's refund policy can narrow this: `until_paid` lets partners keep commission that has already been paid, and `within_days` takes commission back only for refunds within `refundClawbackDays` of the sale (`refundClawbackPolicy` on `PATCH /v1/programs/{id}`, or **Programs** → program settings → **Rules** → **When a sale is refunded**). Chargebacks always take the commission back. Partners see the policy in their portal.",
         ],
       },
       {

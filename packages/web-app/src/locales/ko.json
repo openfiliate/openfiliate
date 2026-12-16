@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "거절",
     "stripeLinkConfirmed": "Stripe 계정을 승인했습니다. 24시간 안전 대기 후 지급이 시작됩니다.",
     "stripeLinkRejected": "Stripe 계정을 거절했습니다. 변경된 내용은 없습니다.",
-    "stripeLinkFailed": "응답을 저장하지 못했습니다. 다시 시도하세요."
+    "stripeLinkFailed": "응답을 저장하지 못했습니다. 다시 시도하세요.",
+    "ruleFirstPurchaseWindow": "추천한 고객이 가입 후 {{days}}일 이내에 첫 결제를 해야 판매로 인정됩니다.",
+    "ruleOneTimeExclude": "크레딧 팩이나 부가 기능 같은 단건 구매는 커미션 대상이 아니며, 구독 결제는 대상입니다.",
+    "ruleOneTimeFirstOnly": "크레딧 팩이나 부가 기능 같은 단건 구매는 고객의 첫 구매일 때만 커미션 대상입니다.",
+    "ruleHoldOnly": "커미션은 {{days}}일 후에 출금 가능해집니다.",
+    "ruleRefundUntilPaid": "커미션이 지급된 뒤에는 이후 환불이 있어도 회수되지 않습니다.",
+    "ruleRefundWithinDays": "판매 후 {{days}}일 이내의 환불만 커미션을 회수하며, 그 이후의 환불은 회수하지 않습니다.",
+    "ruleRefundAfterPaid": "커미션이 지급된 뒤 주문이 환불되면 그 금액은 다음 지급액에서 차감됩니다.",
+    "ruleChargeback": "지불 거절(구매자가 은행에 이의를 제기한 결제)은 항상 커미션을 회수합니다."
   },
   "docs": {
     "title": "연동 가이드",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "예: 파트너 계약",
     "contractBodyPlaceholder": "계약서를 붙여 넣거나 작성하세요. Markdown을 지원해요.",
     "sumProgramId": "프로그램 ID",
-    "programIdHint": "링크, API, AI 에이전트에 쓰는 고정 ID입니다. 프로그램 이름을 바꿔도 변하지 않습니다."
+    "programIdHint": "링크, API, AI 에이전트에 쓰는 고정 ID입니다. 프로그램 이름을 바꿔도 변하지 않습니다.",
+    "oneTimeLabel": "단건 구매(크레딧 팩, 부가 기능)",
+    "oneTimeAsPayment": "일반 결제와 똑같이 커미션 지급",
+    "oneTimeFirstOnly": "고객의 첫 구매일 때만 커미션 지급",
+    "oneTimeExclude": "지급 안 함(구독만)",
+    "oneTimeHelp": "구독 결제가 아닌 구매입니다. 구독 갱신은 위의 '지급 대상'을 따릅니다.",
+    "firstPurchaseLabel": "첫 결제 기한(일)",
+    "noLimit": "제한 없음",
+    "firstPurchaseHelp": "가입일부터 셉니다. 추천받은 고객이 이 기간 이후에 처음 결제하면 파트너는 커미션을 받지 않습니다. 비워 두면 제한 없음.",
+    "refundLabel": "판매가 환불되면",
+    "refundAlways": "이미 지급했더라도 커미션 회수",
+    "refundUntilPaid": "지급 전에만 회수",
+    "refundWithinDays": "정한 일수 안에서만 회수",
+    "refundDaysLabel": "판매 후 일수",
+    "refundAlwaysHelp": "이미 지급된 커미션은 파트너의 다음 지급액에서 차감됩니다. 지불 거절(차지백)은 항상 회수합니다.",
+    "refundOtherHelp": "지불 거절(차지백)은 항상 커미션을 회수합니다."
   },
   "simplify": {
     "reportsDesc": "선택한 프로그램과 기간의 클릭, 매출, 커미션이에요.",

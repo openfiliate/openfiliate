@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "拒绝",
     "stripeLinkConfirmed": "已确认 Stripe 账户。24 小时安全等待期后开始向其付款。",
     "stripeLinkRejected": "已拒绝 Stripe 账户。没有任何更改。",
-    "stripeLinkFailed": "无法保存您的回答。请重试。"
+    "stripeLinkFailed": "无法保存您的回答。请重试。",
+    "ruleFirstPurchaseWindow": "你推荐的客户须在注册后 {{days}} 天内完成首次付款，才会计入。",
+    "ruleOneTimeExclude": "积分包、附加项等一次性购买不计佣金；订阅付款计佣。",
+    "ruleOneTimeFirstOnly": "积分包、附加项等一次性购买只有作为客户的首次购买时才计佣金。",
+    "ruleHoldOnly": "佣金需等待 {{days}} 天才能转为可提现。",
+    "ruleRefundUntilPaid": "佣金支付给你之后，之后的退款不会再追回。",
+    "ruleRefundWithinDays": "只有销售后 {{days}} 天内的退款才会追回佣金；之后的退款不会。",
+    "ruleRefundAfterPaid": "如果订单在佣金支付后退款，该金额会从你之后的付款中扣除。",
+    "ruleChargeback": "拒付（买家向银行发起争议的付款）始终会追回佣金。"
   },
   "docs": {
     "title": "集成开发指南",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "例如：合作伙伴协议",
     "contractBodyPlaceholder": "粘贴或撰写你的协议。支持 Markdown。",
     "sumProgramId": "计划 ID",
-    "programIdHint": "用于链接、API 和 AI 智能体的固定 ID。即使重命名计划，它也不会改变。"
+    "programIdHint": "用于链接、API 和 AI 智能体的固定 ID。即使重命名计划，它也不会改变。",
+    "oneTimeLabel": "一次性购买（积分包、附加项）",
+    "oneTimeAsPayment": "与其他付款一样计佣",
+    "oneTimeFirstOnly": "仅作为客户首次购买时计佣",
+    "oneTimeExclude": "不计佣（仅订阅）",
+    "oneTimeHelp": "非订阅付款的购买。订阅续费按上方“支付范围”处理。",
+    "firstPurchaseLabel": "首次付款须在几天内完成",
+    "noLimit": "不限",
+    "firstPurchaseHelp": "从注册开始计算。被推荐的客户若在此之后才首次付款，合作伙伴不获得佣金。留空 = 不限。",
+    "refundLabel": "销售被退款时",
+    "refundAlways": "追回佣金，即使已经支付",
+    "refundUntilPaid": "仅在支付前追回",
+    "refundWithinDays": "仅在一定天数内追回",
+    "refundDaysLabel": "销售后的天数",
+    "refundAlwaysHelp": "已支付的佣金会从合作伙伴之后的付款中扣除。拒付（Chargeback）始终会追回。",
+    "refundOtherHelp": "拒付（Chargeback）始终会追回佣金。"
   },
   "simplify": {
     "reportsDesc": "所选计划和日期范围内的点击、销售和佣金。",

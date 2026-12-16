@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "Rechazar",
     "stripeLinkConfirmed": "Cuenta de Stripe confirmada. Los pagos a ella empiezan tras una espera de seguridad de 24 horas.",
     "stripeLinkRejected": "Cuenta de Stripe rechazada. No cambió nada.",
-    "stripeLinkFailed": "No se pudo guardar tu respuesta. Inténtalo de nuevo."
+    "stripeLinkFailed": "No se pudo guardar tu respuesta. Inténtalo de nuevo.",
+    "ruleFirstPurchaseWindow": "Un cliente que refieras debe hacer su primer pago en un plazo de {{days}} días desde el registro para que cuente.",
+    "ruleOneTimeExclude": "Las compras únicas, como paquetes de créditos o complementos, no generan comisión; los pagos de suscripción sí.",
+    "ruleOneTimeFirstOnly": "Las compras únicas, como paquetes de créditos o complementos, solo generan comisión si son la primera compra del cliente.",
+    "ruleHoldOnly": "Las comisiones esperan {{days}} días antes de quedar disponibles.",
+    "ruleRefundUntilPaid": "Una vez que se te paga una comisión, un reembolso posterior no la recupera.",
+    "ruleRefundWithinDays": "Solo los reembolsos dentro de los {{days}} días posteriores a la venta recuperan la comisión; uno posterior no.",
+    "ruleRefundAfterPaid": "Si un pedido se reembolsa después de pagarse su comisión, el importe se descuenta de tus próximos pagos.",
+    "ruleChargeback": "Los contracargos (pagos que el comprador disputa con su banco) siempre recuperan la comisión."
   },
   "docs": {
     "title": "Guías de Integración",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "p. ej., Acuerdo de socios",
     "contractBodyPlaceholder": "Pega o escribe tu acuerdo. Se admite Markdown.",
     "sumProgramId": "ID del programa",
-    "programIdHint": "ID estable para enlaces, la API y agentes de IA. Nunca cambia, aunque cambies el nombre del programa."
+    "programIdHint": "ID estable para enlaces, la API y agentes de IA. Nunca cambia, aunque cambies el nombre del programa.",
+    "oneTimeLabel": "Compras únicas (paquetes de créditos, complementos)",
+    "oneTimeAsPayment": "Comisión como cualquier pago",
+    "oneTimeFirstOnly": "Solo si es la primera compra del cliente",
+    "oneTimeExclude": "Nunca (solo suscripciones)",
+    "oneTimeHelp": "Compras que no son un pago de suscripción. Las renovaciones siguen «Se paga sobre» de arriba.",
+    "firstPurchaseLabel": "El primer pago debe llegar en (días)",
+    "noLimit": "Sin límite",
+    "firstPurchaseHelp": "Desde el registro. Si un cliente referido paga por primera vez más tarde, el socio no gana nada. Vacío = sin límite.",
+    "refundLabel": "Cuando se reembolsa una venta",
+    "refundAlways": "Recuperar la comisión, aunque ya se haya pagado",
+    "refundUntilPaid": "Recuperarla solo antes de pagarla",
+    "refundWithinDays": "Recuperarla solo durante un número de días",
+    "refundDaysLabel": "Días después de la venta",
+    "refundAlwaysHelp": "Las comisiones ya pagadas se descuentan de los próximos pagos del socio. Los contracargos siempre la recuperan.",
+    "refundOtherHelp": "Los contracargos siempre recuperan la comisión."
   },
   "simplify": {
     "reportsDesc": "Clics, ventas y comisiones del programa y las fechas seleccionados.",

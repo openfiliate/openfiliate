@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "Reject",
     "stripeLinkConfirmed": "Stripe account confirmed. Payouts to it start after a 24-hour safety wait.",
     "stripeLinkRejected": "Stripe account rejected. Nothing changed.",
-    "stripeLinkFailed": "Couldn't save your answer. Try again."
+    "stripeLinkFailed": "Couldn't save your answer. Try again.",
+    "ruleFirstPurchaseWindow": "A customer you refer must make their first payment within {{days}} days of signing up for it to count.",
+    "ruleOneTimeExclude": "One-time purchases, such as credit packs or add-ons, don't earn commission; subscription payments do.",
+    "ruleOneTimeFirstOnly": "One-time purchases, such as credit packs or add-ons, earn commission only as the customer's first purchase.",
+    "ruleHoldOnly": "Commissions wait {{days}} days before they become available.",
+    "ruleRefundUntilPaid": "Once a commission is paid to you, a later refund doesn't take it back.",
+    "ruleRefundWithinDays": "Only refunds within {{days}} days of the sale take back the commission; a later refund doesn't.",
+    "ruleRefundAfterPaid": "If an order is refunded after its commission was paid, the amount is taken from your next payouts.",
+    "ruleChargeback": "Chargebacks (payments the buyer disputes with their bank) always take the commission back."
   },
   "docs": {
     "title": "Integration Guides",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "e.g. Partner agreement",
     "contractBodyPlaceholder": "Paste or write your agreement. Markdown is supported.",
     "sumProgramId": "Program ID",
-    "programIdHint": "Stable ID for links, the API and AI agents. It never changes, even if you rename the program."
+    "programIdHint": "Stable ID for links, the API and AI agents. It never changes, even if you rename the program.",
+    "oneTimeLabel": "One-time purchases (credit packs, add-ons)",
+    "oneTimeAsPayment": "Earn commission like any payment",
+    "oneTimeFirstOnly": "Earn only as the customer's first purchase",
+    "oneTimeExclude": "Never earn (subscriptions only)",
+    "oneTimeHelp": "Purchases that aren't a subscription payment. Subscription renewals follow \"Paid on\" above.",
+    "firstPurchaseLabel": "First payment must come within (days)",
+    "noLimit": "No limit",
+    "firstPurchaseHelp": "Counted from sign-up. A referred customer who first pays later earns the partner nothing. Blank = no limit.",
+    "refundLabel": "When a sale is refunded",
+    "refundAlways": "Take back the commission, even after it's paid",
+    "refundUntilPaid": "Take it back only before it's paid",
+    "refundWithinDays": "Take it back only within a set number of days",
+    "refundDaysLabel": "Days after the sale",
+    "refundAlwaysHelp": "Paid commissions are taken from the partner's next payouts. Chargebacks always take it back.",
+    "refundOtherHelp": "Chargebacks always take the commission back."
   },
   "simplify": {
     "reportsDesc": "Clicks, sales and commissions for the selected program and dates.",

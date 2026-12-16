@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "Ablehnen",
     "stripeLinkConfirmed": "Stripe-Konto bestätigt. Auszahlungen darauf beginnen nach einer 24-stündigen Sicherheitswartezeit.",
     "stripeLinkRejected": "Stripe-Konto abgelehnt. Es hat sich nichts geändert.",
-    "stripeLinkFailed": "Deine Antwort konnte nicht gespeichert werden. Versuche es erneut."
+    "stripeLinkFailed": "Deine Antwort konnte nicht gespeichert werden. Versuche es erneut.",
+    "ruleFirstPurchaseWindow": "Ein von dir geworbener Kunde muss innerhalb von {{days}} Tagen nach der Registrierung zum ersten Mal zahlen, damit es zählt.",
+    "ruleOneTimeExclude": "Einmalkäufe wie Guthabenpakete oder Add-ons bringen keine Provision; Abo-Zahlungen schon.",
+    "ruleOneTimeFirstOnly": "Einmalkäufe wie Guthabenpakete oder Add-ons bringen nur als erster Kauf des Kunden eine Provision.",
+    "ruleHoldOnly": "Provisionen warten {{days}} Tage, bevor sie verfügbar werden.",
+    "ruleRefundUntilPaid": "Sobald dir eine Provision ausgezahlt wurde, holt eine spätere Erstattung sie nicht mehr zurück.",
+    "ruleRefundWithinDays": "Nur Erstattungen innerhalb von {{days}} Tagen nach dem Verkauf holen die Provision zurück; spätere nicht.",
+    "ruleRefundAfterPaid": "Wird eine Bestellung erstattet, nachdem ihre Provision ausgezahlt wurde, wird der Betrag mit deinen nächsten Auszahlungen verrechnet.",
+    "ruleChargeback": "Rückbuchungen (Zahlungen, die der Käufer bei seiner Bank anficht) holen die Provision immer zurück."
   },
   "docs": {
     "title": "Integrationsleitfäden",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "z. B. Partnervereinbarung",
     "contractBodyPlaceholder": "Füge deine Vereinbarung ein oder schreib sie hier. Markdown wird unterstützt.",
     "sumProgramId": "Programm-ID",
-    "programIdHint": "Feste ID für Links, die API und KI-Agenten. Sie ändert sich nie, auch nicht beim Umbenennen des Programms."
+    "programIdHint": "Feste ID für Links, die API und KI-Agenten. Sie ändert sich nie, auch nicht beim Umbenennen des Programms.",
+    "oneTimeLabel": "Einmalkäufe (Guthabenpakete, Add-ons)",
+    "oneTimeAsPayment": "Provision wie bei jeder Zahlung",
+    "oneTimeFirstOnly": "Nur als erster Kauf des Kunden",
+    "oneTimeExclude": "Nie (nur Abo-Zahlungen)",
+    "oneTimeHelp": "Käufe, die keine Abo-Zahlung sind. Abo-Verlängerungen folgen „Gezahlt für“ oben.",
+    "firstPurchaseLabel": "Erste Zahlung muss innerhalb von (Tagen) erfolgen",
+    "noLimit": "Keine Begrenzung",
+    "firstPurchaseHelp": "Gezählt ab der Registrierung. Zahlt ein vermittelter Kunde erst später, bekommt der Partner nichts. Leer = keine Begrenzung.",
+    "refundLabel": "Wenn ein Verkauf erstattet wird",
+    "refundAlways": "Provision zurückholen, auch wenn sie schon ausgezahlt ist",
+    "refundUntilPaid": "Nur zurückholen, solange sie nicht ausgezahlt ist",
+    "refundWithinDays": "Nur innerhalb einer festen Anzahl von Tagen zurückholen",
+    "refundDaysLabel": "Tage nach dem Verkauf",
+    "refundAlwaysHelp": "Ausgezahlte Provisionen werden mit den nächsten Auszahlungen des Partners verrechnet. Bei Rückbuchungen (Chargebacks) wird immer zurückgeholt.",
+    "refundOtherHelp": "Bei Rückbuchungen (Chargebacks) wird die Provision immer zurückgeholt."
   },
   "simplify": {
     "reportsDesc": "Klicks, Verkäufe und Provisionen für das gewählte Programm und den gewählten Zeitraum.",

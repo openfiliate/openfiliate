@@ -988,6 +988,18 @@ const MCP_TOOLS = [
         holdWindowDays: { type: "integer", minimum: 0, maximum: 365 },
         minPayoutMinor: { type: "integer", minimum: 0 },
         payoutScheduleFrequency: { type: "string", enum: ["manual", "weekly", "monthly_1st", "instant_on_request"] },
+        oneTimePurchasePolicy: {
+          type: "string",
+          enum: ["as_payment", "first_purchase_only", "exclude"],
+          description: "One-time purchases such as credit packs or add-ons: earn like any payment (default), only as the customer's first purchase, or never.",
+        },
+        firstPurchaseWindowDays: { type: "integer", minimum: 1, maximum: 3650, description: "Days from sign-up to the first payment for it to earn commission (omit = no limit)." },
+        refundClawbackPolicy: {
+          type: "string",
+          enum: ["always", "until_paid", "within_days"],
+          description: "Refunds take back commission always (default, from later payouts once paid), only before it is paid, or only within refundClawbackDays of the sale. Chargebacks always do.",
+        },
+        refundClawbackDays: { type: "integer", minimum: 1, maximum: 3650 },
         autoApproveAffiliates: { type: "boolean" },
         autoIssueCouponOnApprove: { type: "boolean" },
         doubleSidedEnabled: { type: "boolean" },

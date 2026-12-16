@@ -2619,6 +2619,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       mlmTier2RateBps?: number;
       allowReattributionAfterChurnDays?: number | null;
       postTerminationSunsetDays?: number;
+      oneTimePurchasePolicy?: "as_payment" | "first_purchase_only" | "exclude";
+      firstPurchaseWindowDays?: number | null;
+      refundClawbackPolicy?: "always" | "until_paid" | "within_days";
+      refundClawbackDays?: number | null;
       customDomain?: string | null;
       autoCouponTemplate?: string;
       branding?: Record<string, unknown>;
@@ -2627,7 +2631,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       /** Accepted only unchanged: the slug is fixed at creation so old links that carry it keep working. */
       slug?: string;
     };
-    const progErrors = validateProgramSettings(body, { partial: true });
+    // "within_days" may rely on days already saved on the program.
+    const progErrors = validateProgramSettings(
+      body.refundClawbackPolicy === "within_days" && body.refundClawbackDays === undefined && existing.refund_clawback_days != null
+        ? { ...body, refundClawbackDays: existing.refund_clawback_days }
+        : body,
+      { partial: true },
+    );
     if (body.slug !== undefined && String(body.slug).trim() !== existing.slug) {
       progErrors.push({
         field: "slug",
@@ -2739,6 +2749,54 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ctx.orgId,
       )
       .run();
+
+    const policyChanged =
+      body.oneTimePurchasePolicy !== undefined ||
+      body.firstPurchaseWindowDays !== undefined ||
+      body.refundClawbackPolicy !== undefined ||
+      body.refundClawbackDays !== undefined;
+    if (policyChanged) {
+      await db
+        .prepare(
+          `UPDATE programs SET one_time_purchase_policy = ?, first_purchase_window_days = ?,
+             refund_clawback_policy = ?, refund_clawback_days = ?, updated_at = ?
+           WHERE id = ? AND org_id = ?`,
+        )
+        .bind(
+          body.oneTimePurchasePolicy !== undefined
+            ? body.oneTimePurchasePolicy === "as_payment"
+              ? null
+              : body.oneTimePurchasePolicy
+            : (existing.one_time_purchase_policy ?? null),
+          body.firstPurchaseWindowDays !== undefined ? body.firstPurchaseWindowDays : (existing.first_purchase_window_days ?? null),
+          body.refundClawbackPolicy !== undefined
+            ? body.refundClawbackPolicy === "always"
+              ? null
+              : body.refundClawbackPolicy
+            : (existing.refund_clawback_policy ?? null),
+          body.refundClawbackDays !== undefined ? body.refundClawbackDays : (existing.refund_clawback_days ?? null),
+          now,
+          id,
+          ctx.orgId,
+        )
+        .run();
+      await service
+        .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "owner", "program.commission_policy_updated", "program", id, {
+          before: {
+            oneTimePurchasePolicy: existing.one_time_purchase_policy ?? "as_payment",
+            firstPurchaseWindowDays: existing.first_purchase_window_days ?? null,
+            refundClawbackPolicy: existing.refund_clawback_policy ?? "always",
+            refundClawbackDays: existing.refund_clawback_days ?? null,
+          },
+          changes: {
+            oneTimePurchasePolicy: body.oneTimePurchasePolicy,
+            firstPurchaseWindowDays: body.firstPurchaseWindowDays,
+            refundClawbackPolicy: body.refundClawbackPolicy,
+            refundClawbackDays: body.refundClawbackDays,
+          },
+        })
+        .catch(() => {});
+    }
 
     if (body.status && body.status !== existing.status) {
       // Shopify discounts of the program's codes follow the program (off while paused/archived).

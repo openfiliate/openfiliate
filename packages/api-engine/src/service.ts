@@ -18,6 +18,9 @@ import {
   buildPendingAdjustmentLines,
   calculateCommissions,
   calculateMultiItemCommissions,
+  refundReducesCommission,
+  type OneTimePurchasePolicy,
+  type RefundClawbackPolicy,
   computeCommissionBasis,
   computeProportionalRefundCommissionDelta,
   convertCurrencyMinor,
@@ -4721,6 +4724,11 @@ export class OpenFiliateService {
             tier2Mode: program.mlm_tier2_mode,
             tier2RateBps: program.mlm_tier2_rate_bps,
           },
+          policy: {
+            oneTimePurchases: (program.one_time_purchase_policy as OneTimePurchasePolicy | null | undefined) ?? null,
+            firstPurchaseWindowDays: program.first_purchase_window_days ?? null,
+            referredAtMs: existingCustomer.created_at ?? null,
+          },
         };
 
         const calc = normalizedLineItems
@@ -5323,6 +5331,8 @@ export class OpenFiliateService {
     conversion: ConversionRow;
     adjustedCommissions: number;
     totalClawedBackMinor: number;
+    /** Commissions the program's refund policy let the partner keep. */
+    keptCommissions?: number;
     idempotentReplay?: boolean;
   }> {
     const initialConv = input.conversionId
@@ -5459,7 +5469,17 @@ export class OpenFiliateService {
     let ledgerPostedDelta = 0;
     let tier1PostedDelta = 0;
     let adjustedCount = 0;
+    let keptCount = 0;
     let anyClawback = false;
+    const refundReasonLower = (input.reason ?? "").toLowerCase();
+    const isChargebackRefund =
+      input.isDispute === true || refundReasonLower.includes("dispute") || refundReasonLower.includes("chargeback");
+    // The program's refund policy decides whether this refund takes back commission at all.
+    const refundPolicyRow = await db
+      .prepare("SELECT refund_clawback_policy, refund_clawback_days FROM programs WHERE id = ? AND org_id = ?")
+      .bind(conv.program_id, ctx.orgId)
+      .first<{ refund_clawback_policy: string | null; refund_clawback_days: number | null }>()
+      .catch(() => null);
 
     for (const initialCom of commissions) {
       // Claim-then-post: the commission row is moved with a compare-and-set on status AND amount
@@ -5469,6 +5489,19 @@ export class OpenFiliateService {
       let com: CommissionRow | null = initialCom;
       for (let casAttempt = 0; com && casAttempt < 4; casAttempt++) {
       if (com.status === "voided" || com.status === "clawed_back") break;
+      if (
+        !refundReducesCommission({
+          policy: (refundPolicyRow?.refund_clawback_policy as RefundClawbackPolicy | null) ?? null,
+          clawbackDays: refundPolicyRow?.refund_clawback_days ?? null,
+          commissionStatus: com.status,
+          saleAtMs: conv.created_at,
+          refundAtMs: now,
+          isChargeback: isChargebackRefund,
+        })
+      ) {
+        keptCount += 1;
+        break;
+      }
 
       const { newEffectiveCommissionMinor, deltaReductionMinor } = computeProportionalRefundCommissionDelta({
         originalOrderBasisMinor: conv.net_basis_amount_minor,
@@ -5639,11 +5672,7 @@ export class OpenFiliateService {
     const effectiveRefundIdemKey =
       scopedIdemKey ?? `${ctx.orgId}:${conv.id}:auto:${conv.refunded_amount_minor}->${newCumulativeRefund}`;
     if (basisDelta > 0 || scopedIdemKey) {
-      const reasonLower = (input.reason ?? "").toLowerCase();
-      const eventKind: "refund" | "dispute" =
-        input.isDispute === true || reasonLower.includes("dispute") || reasonLower.includes("chargeback")
-          ? "dispute"
-          : "refund";
+      const eventKind: "refund" | "dispute" = isChargebackRefund ? "dispute" : "refund";
       await db
         .prepare(
           "INSERT OR IGNORE INTO refund_events (idempotency_key, org_id, program_id, conversion_id, refund_amount_minor, event_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -5700,7 +5729,7 @@ export class OpenFiliateService {
       { conversion: updated, totalClawedBackMinor: totalDelta },
     );
 
-    return { conversion: updated, adjustedCommissions: adjustedCount, totalClawedBackMinor: totalDelta };
+    return { conversion: updated, adjustedCommissions: adjustedCount, totalClawedBackMinor: totalDelta, keptCommissions: keptCount };
   }
 
   /**

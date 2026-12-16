@@ -870,7 +870,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     path: "/portal/api/attribution-rules",
     tag: TAG,
     operationId: "getPortalAttributionRules",
-    summary: "How this program credits sales: cookie window, model, coupon vs link priority, hold window",
+    summary: "How this program credits sales: cookie window, model, coupon vs link priority, hold window, one-time purchases, first-payment window, refunds",
     auth: "portal",
     responses: {
       "200": {
@@ -881,6 +881,10 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
             attributionModel: str(undefined, { examples: ["last_touch"] }),
             couponVsClickPriority: str(undefined, { examples: ["coupon_wins"] }),
             holdWindowDays: int(),
+            oneTimePurchasePolicy: str(undefined, { enum: ["as_payment", "first_purchase_only", "exclude"] }),
+            firstPurchaseWindowDays: { type: ["integer", "null"] },
+            refundClawbackPolicy: str(undefined, { enum: ["always", "until_paid", "within_days"] }),
+            refundClawbackDays: { type: ["integer", "null"] },
             selfReferralBlocked: bool(),
             couponsNewCustomersOnly: bool(),
           }),

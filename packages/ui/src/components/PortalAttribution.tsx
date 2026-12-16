@@ -133,6 +133,10 @@ export interface PortalAttributionRulesData {
   attributionModel?: string | null;
   couponVsClickPriority?: string | null;
   holdWindowDays?: number | null;
+  oneTimePurchasePolicy?: string | null;
+  firstPurchaseWindowDays?: number | null;
+  refundClawbackPolicy?: string | null;
+  refundClawbackDays?: number | null;
   selfReferralBlocked?: boolean;
   couponsNewCustomersOnly?: boolean;
 }
@@ -181,22 +185,64 @@ export function describeAttributionRules(rules: PortalAttributionRulesData, t: T
   } else if (rules.couponVsClickPriority) {
     out.push(t("portal.ruleCouponWins", undefined, "Promo codes come before links: if the buyer enters another partner's code at checkout, that partner gets the sale."));
   }
+  if (typeof rules.firstPurchaseWindowDays === "number" && rules.firstPurchaseWindowDays > 0) {
+    out.push(
+      t(
+        "portal.ruleFirstPurchaseWindow",
+        { days: rules.firstPurchaseWindowDays },
+        "A customer you refer must make their first payment within {{days}} days of signing up for it to count.",
+      ),
+    );
+  }
+  if (rules.oneTimePurchasePolicy === "exclude") {
+    out.push(t("portal.ruleOneTimeExclude", undefined, "One-time purchases, such as credit packs or add-ons, don't earn commission; subscription payments do."));
+  } else if (rules.oneTimePurchasePolicy === "first_purchase_only") {
+    out.push(
+      t("portal.ruleOneTimeFirstOnly", undefined, "One-time purchases, such as credit packs or add-ons, earn commission only as the customer's first purchase."),
+    );
+  }
   if (rules.couponsNewCustomersOnly) {
     out.push(t("portal.ruleNewCustomersOnly", undefined, "Your promo codes only count for new customers."));
   }
   if (rules.selfReferralBlocked !== false) {
     out.push(t("portal.ruleSelfReferral", undefined, "Your own purchases don't count: orders with your email, payment details or network are blocked as self-referrals."));
   }
+  const refundPolicy = rules.refundClawbackPolicy ?? "always";
+  const refundDays = typeof rules.refundClawbackDays === "number" && rules.refundClawbackDays > 0 ? rules.refundClawbackDays : null;
   if (typeof rules.holdWindowDays === "number") {
+    // With a refund deadline shorter than the hold, a refund late in the hold no longer voids anything.
+    const holdVoidsRefunds = !(refundPolicy === "within_days" && refundDays != null && refundDays < rules.holdWindowDays);
     out.push(
       rules.holdWindowDays > 0
-        ? t(
-            "portal.ruleRefundHold",
-            { days: rules.holdWindowDays },
-            "Commissions wait {{days}} days before they become available. If the order is refunded in that time, the commission is voided.",
-          )
+        ? holdVoidsRefunds
+          ? t(
+              "portal.ruleRefundHold",
+              { days: rules.holdWindowDays },
+              "Commissions wait {{days}} days before they become available. If the order is refunded in that time, the commission is voided.",
+            )
+          : t("portal.ruleHoldOnly", { days: rules.holdWindowDays }, "Commissions wait {{days}} days before they become available.")
         : t("portal.ruleNoHold", undefined, "Commissions become available right away; if an order is refunded later, the commission is taken back."),
     );
+  }
+  if (rules.refundClawbackPolicy !== undefined || rules.holdWindowDays !== undefined) {
+    if (refundPolicy === "until_paid") {
+      out.push(t("portal.ruleRefundUntilPaid", undefined, "Once a commission is paid to you, a later refund doesn't take it back."));
+    } else if (refundPolicy === "within_days" && refundDays != null) {
+      out.push(
+        t(
+          "portal.ruleRefundWithinDays",
+          { days: refundDays },
+          "Only refunds within {{days}} days of the sale take back the commission; a later refund doesn't.",
+        ),
+      );
+    } else if (typeof rules.holdWindowDays === "number" && rules.holdWindowDays > 0) {
+      out.push(
+        t("portal.ruleRefundAfterPaid", undefined, "If an order is refunded after its commission was paid, the amount is taken from your next payouts."),
+      );
+    }
+    if (refundPolicy !== "always") {
+      out.push(t("portal.ruleChargeback", undefined, "Chargebacks (payments the buyer disputes with their bank) always take the commission back."));
+    }
   }
   return out;
 }
@@ -204,7 +250,19 @@ export function describeAttributionRules(rules: PortalAttributionRulesData, t: T
 /** Links page: how long a click counts and what wins when a link and a promo code are both used. */
 export function PortalAttributionRulesCard({ rules, t }: { rules: PortalAttributionRulesData | null; t: T }) {
   if (!rules) return null;
-  const lines = describeAttributionRules({ ...rules, selfReferralBlocked: false, holdWindowDays: null, couponsNewCustomersOnly: false }, t);
+  const lines = describeAttributionRules(
+    {
+      ...rules,
+      selfReferralBlocked: false,
+      holdWindowDays: undefined,
+      refundClawbackPolicy: undefined,
+      refundClawbackDays: null,
+      oneTimePurchasePolicy: null,
+      firstPurchaseWindowDays: null,
+      couponsNewCustomersOnly: false,
+    },
+    t,
+  );
   if (lines.length === 0) return null;
   return (
     <section className="of-card of-stack" style={{ gap: 6 }} aria-labelledby="portal-attribution-rules-title">

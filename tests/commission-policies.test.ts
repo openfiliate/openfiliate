@@ -1,0 +1,263 @@
+/**
+ * Program commission policies: one-time purchases (credit packs, add-ons), the window from referral to
+ * the first payment, and what refunds do to commission (always / until paid / within N days;
+ * chargebacks always take it back). Engine rules, the refund rule, the API and the partner wording.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("cloudflare:workers", () => {
+  class Base {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  }
+  return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
+});
+
+import {
+  calculateCommissions,
+  programPolicyExclusion,
+  refundReducesCommission,
+  signPayloadToken,
+  type CommissionCalcInput,
+} from "../packages/core/src/index.js";
+import { describeAttributionRules } from "../packages/ui/src/components/PortalAttribution.js";
+import { CouponCoordinatorDO } from "../packages/durable-objects/src/index.js";
+import { applyDataPlaneSchema } from "../packages/db/src/index.js";
+import { createDoSqlCtx, createMemoryD1 } from "./helpers/access-matrix.js";
+
+type J = Record<string, any>;
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 1);
+
+const base = (over: Partial<CommissionCalcInput> = {}): CommissionCalcInput => ({
+  netBasisAmountMinor: 10_000,
+  currency: "USD",
+  eventKind: "initial",
+  affiliateId: "aff_a",
+  affiliateGroupId: null,
+  parentAffiliateId: null,
+  parentAffiliateActive: false,
+  shareBps: 10_000,
+  couponCommissionOverrideBps: null,
+  priorPaidInvoiceCount: 0,
+  priorCustomerCommissionMinor: 0,
+  firstPaidAtMs: null,
+  nowMs: NOW,
+  rules: [
+    {
+      id: "rul_1",
+      scopeType: "program_default",
+      scopeTargetId: null,
+      priority: 100,
+      calcType: "percentage",
+      initialRateBps: 2000,
+      renewalRateBps: null,
+      flatAmountMinor: 0,
+      recurrenceMode: "recurring_lifetime",
+      maxRecurringPayments: null,
+      maxRecurringDays: null,
+      maxCommissionPerCustomerMinor: null,
+      active: true,
+    },
+  ],
+  mlm: { enabled: false, tier2Mode: null, tier2RateBps: 0 },
+  ...over,
+});
+const paid = (input: CommissionCalcInput) => calculateCommissions(input).lines.reduce((s, l) => s + l.amountMinor, 0);
+
+describe("one-time purchases and the first-payment window", () => {
+  it("treats a credit pack like any payment by default (no policy = unchanged behaviour)", () => {
+    expect(paid(base({ eventKind: "one_time", priorPaidInvoiceCount: 3 }))).toBe(2000);
+    expect(paid(base({ eventKind: "one_time", priorPaidInvoiceCount: 3, policy: { oneTimePurchases: "as_payment" } }))).toBe(2000);
+  });
+
+  it("pays a one-time purchase only as the first purchase when asked to", () => {
+    const policy = { oneTimePurchases: "first_purchase_only" as const };
+    expect(paid(base({ eventKind: "one_time", priorPaidInvoiceCount: 0, policy }))).toBe(2000);
+    const later = calculateCommissions(base({ eventKind: "one_time", priorPaidInvoiceCount: 2, policy }));
+    expect(later).toMatchObject({ lines: [], cappedOut: true, capReason: "one_time_purchase_not_first" });
+    // Subscription renewals are not one-time purchases.
+    expect(paid(base({ eventKind: "renewal", priorPaidInvoiceCount: 2, policy }))).toBe(2000);
+  });
+
+  it("never pays one-time purchases when excluded, but still pays subscriptions", () => {
+    const policy = { oneTimePurchases: "exclude" as const };
+    expect(calculateCommissions(base({ eventKind: "one_time", policy })).capReason).toBe("one_time_purchases_excluded");
+    expect(paid(base({ eventKind: "initial", policy }))).toBe(2000);
+    expect(paid(base({ eventKind: "renewal", priorPaidInvoiceCount: 1, policy }))).toBe(2000);
+  });
+
+  it("requires the first payment within the window from the referral; later payments are unaffected", () => {
+    const policy = { firstPurchaseWindowDays: 30, referredAtMs: NOW - 31 * DAY };
+    expect(calculateCommissions(base({ policy })).capReason).toBe("first_purchase_window_expired");
+    expect(paid(base({ policy: { ...policy, referredAtMs: NOW - 29 * DAY } }))).toBe(2000);
+    // A customer who already paid inside the window keeps earning on renewals.
+    expect(paid(base({ eventKind: "renewal", priorPaidInvoiceCount: 1, policy }))).toBe(2000);
+    // Leads (a sign-up bounty) are not payments.
+    expect(programPolicyExclusion({ eventKind: "lead", priorPaidInvoiceCount: 0, nowMs: NOW, policy })).toBeNull();
+    // No limit or no referral time: nothing excluded.
+    expect(programPolicyExclusion({ eventKind: "initial", priorPaidInvoiceCount: 0, nowMs: NOW, policy: { referredAtMs: 0 } })).toBeNull();
+  });
+});
+
+describe("refund policy", () => {
+  const r = (policy: "always" | "until_paid" | "within_days" | null, status: string, refundAfterDays: number, isChargeback = false, clawbackDays: number | null = 30) =>
+    refundReducesCommission({ policy, clawbackDays, commissionStatus: status, saleAtMs: NOW, refundAtMs: NOW + refundAfterDays * DAY, isChargeback });
+
+  it("always takes commission back by default, even after it's paid", () => {
+    for (const s of ["pending", "approved", "locked_in_batch", "paid"]) expect(r(null, s, 400)).toBe(true);
+    expect(r("always", "paid", 400)).toBe(true);
+  });
+
+  it("until_paid keeps paid commission (and commission in a payout being sent)", () => {
+    expect(r("until_paid", "pending", 1)).toBe(true);
+    expect(r("until_paid", "approved", 60)).toBe(true);
+    expect(r("until_paid", "locked_in_batch", 60)).toBe(false);
+    expect(r("until_paid", "paid", 60)).toBe(false);
+  });
+
+  it("within_days only takes commission back inside the window", () => {
+    expect(r("within_days", "paid", 30)).toBe(true);
+    expect(r("within_days", "pending", 31)).toBe(false);
+    expect(r("within_days", "paid", 31)).toBe(false);
+  });
+
+  it("chargebacks always take the commission back", () => {
+    expect(r("until_paid", "paid", 60, true)).toBe(true);
+    expect(r("within_days", "paid", 200, true)).toBe(true);
+  });
+});
+
+describe("partner wording", () => {
+  const t = (_k: string, vars?: Record<string, unknown>, fallback?: string) =>
+    (fallback ?? "").replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(vars?.[k] ?? ""));
+
+  it("tells partners the program's real policies", () => {
+    const lines = describeAttributionRules(
+      { holdWindowDays: 30, oneTimePurchasePolicy: "exclude", firstPurchaseWindowDays: 60, refundClawbackPolicy: "until_paid", selfReferralBlocked: true },
+      t as never,
+    );
+    const text = lines.join("\n");
+    expect(text).toContain("within 60 days of signing up");
+    expect(text).toContain("don't earn commission; subscription payments do");
+    expect(text).toContain("a later refund doesn't take it back");
+    expect(text).toContain("Chargebacks");
+  });
+
+  it("doesn't promise that refunds void commission during a hold longer than the refund deadline", () => {
+    const lines = describeAttributionRules({ holdWindowDays: 30, refundClawbackPolicy: "within_days", refundClawbackDays: 14 }, t as never).join("\n");
+    expect(lines).toContain("Commissions wait 30 days before they become available.");
+    expect(lines).not.toContain("the commission is voided");
+    expect(lines).toContain("Only refunds within 14 days of the sale");
+  });
+
+  it("says paid commissions come out of later payouts under the default policy", () => {
+    const lines = describeAttributionRules({ holdWindowDays: 30, refundClawbackPolicy: "always" }, t as never).join("\n");
+    expect(lines).toContain("taken from your next payouts");
+    expect(lines).not.toContain("Chargebacks");
+  });
+});
+
+it("applies the policies end to end through the API", async () => {
+  const selfHostMod = await import("../apps/self-host/src/index.ts");
+  const { db, sq } = createMemoryD1() as ReturnType<typeof createMemoryD1> & { sq: any };
+  await applyDataPlaneSchema(db);
+  const wrapDo = (stub: unknown) => ({ idFromName: (n: string) => ({ toString: () => n }), get: () => stub, getByName: () => stub }) as never;
+  const ledgerStub = {
+    postTransaction: async () => ({ seq: 1, txId: "jtx", duplicate: false }),
+    flushOutboxToD1: async () => 1,
+    getAffiliateBalance: async (_a: string, currency: string) => ({ currency, pendingMinor: 0, payableMinor: 0, lockedMinor: 0, lifetimePaidMinor: 0, lastSeq: 1 }),
+  };
+  const secret = "commission_policies_secret_32_bytes!!";
+  const env = {
+    DB: db,
+    LEDGER_DO: wrapDo(ledgerStub),
+    COUPON_DO: wrapDo(new CouponCoordinatorDO(createDoSqlCtx() as never, {} as never)),
+    LIVE_DO: wrapDo({ broadcastEvent: async () => {} }),
+    SIGNING_SECRET: secret,
+  };
+  const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+  const now = Date.now();
+  await db
+    .prepare("INSERT INTO admin_users (id, org_id, email, password_hash, full_name, role, session_version, created_at) VALUES ('adm_cpol', 'org_default', 'o@acme.io', 'h', 'O', 'owner', 1, ?)")
+    .bind(now)
+    .run();
+  const jwt = await signPayloadToken({ sub: "adm_cpol", orgId: "org_default", role: "owner", scope: "merchant_session", ver: 1, iat: now, exp: now + 3600_000 }, secret);
+  const H: Record<string, string> = { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` };
+  const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: J }> => {
+    const res = await selfHostMod.default.fetch(new Request(`https://aff.acme.io${path}`, { method, headers: H, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }), env as never, ctx);
+    return { status: res.status, json: ((await res.json().catch(() => null)) ?? {}) as J };
+  };
+
+  const created = await call("POST", "/v1/programs", {
+    name: "Policies",
+    primaryLandingUrl: "https://acme.io",
+    oneTimePurchasePolicy: "first_purchase_only",
+    refundClawbackPolicy: "until_paid",
+  });
+  expect(created.status).toBeLessThan(300);
+  const pid = created.json.data.id as string;
+  expect(sq.prepare("SELECT one_time_purchase_policy AS o, refund_clawback_policy AS r FROM programs WHERE id = ?").get(pid)).toEqual({ o: "first_purchase_only", r: "until_paid" });
+
+  // within_days needs a number of days; the error names the field.
+  const bad = await call("PATCH", `/v1/programs/${pid}`, { refundClawbackPolicy: "within_days" });
+  expect(bad.status).toBe(400);
+  expect(JSON.stringify(bad.json)).toContain("refundClawbackDays");
+  expect((await call("PATCH", `/v1/programs/${pid}`, { oneTimePurchasePolicy: "sometimes" })).status).toBe(400);
+  const ok = await call("PATCH", `/v1/programs/${pid}`, { firstPurchaseWindowDays: 30 });
+  expect(ok.status).toBe(200);
+  const got = (await call("GET", `/v1/programs/${pid}`)).json.data;
+  expect(got).toMatchObject({ one_time_purchase_policy: "first_purchase_only", first_purchase_window_days: 30, refund_clawback_policy: "until_paid" });
+
+  const amy = (await call("POST", "/v1/affiliates", { programId: pid, email: "amy@creator.io", displayName: "Amy", referralHandle: "amy" })).json.data.id as string;
+  const link = async (externalId: string) => {
+    const r = await call("POST", "/v1/customers", { programId: pid, externalId, affiliateId: amy, reason: "intro" });
+    expect(r.status).toBeLessThan(300);
+  };
+  const sale = async (externalId: string, orderId: string, eventKind: string) => {
+    const r = await call("POST", "/v1/conversions", { programId: pid, customerExternalId: externalId, externalOrderId: orderId, amountMinor: 10_000, currency: "USD", eventKind });
+    expect(r.status).toBeLessThan(300);
+    return (sq.prepare("SELECT COALESCE(SUM(cm.amount_minor), 0) AS n FROM commissions cm JOIN conversions cv ON cv.id = cm.conversion_id WHERE cv.external_order_id = ?").get(orderId) as { n: number }).n;
+  };
+
+  // Subscription first, then a credit pack: the pack earns nothing (first purchase only).
+  await link("user_1");
+  expect(await sale("user_1", "inv_1", "initial")).toBeGreaterThan(0);
+  expect(await sale("user_1", "pack_1", "one_time")).toBe(0);
+  // A credit pack as a brand-new customer's first purchase earns.
+  await link("user_2");
+  expect(await sale("user_2", "pack_2", "one_time")).toBeGreaterThan(0);
+
+  // Referred 40 days ago, first paying today: outside the 30-day window.
+  await link("user_3");
+  sq.prepare("UPDATE customers SET created_at = ? WHERE external_id = 'user_3'").run(Date.now() - 40 * DAY);
+  expect(await sale("user_3", "inv_3", "initial")).toBe(0);
+
+  // Exclude one-time purchases entirely.
+  await call("PATCH", `/v1/programs/${pid}`, { oneTimePurchasePolicy: "exclude" });
+  await link("user_4");
+  expect(await sale("user_4", "pack_4", "one_time")).toBe(0);
+
+  // until_paid: a refund after the commission was paid leaves it alone…
+  sq.prepare("UPDATE commissions SET status = 'paid' WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_1')").run();
+  const refund = await call("POST", "/v1/refunds", { programId: pid, orderId: "inv_1", fullRefund: true, refundId: "re_1" });
+  expect(refund.status).toBe(200);
+  expect(sq.prepare("SELECT status, amount_minor AS a FROM commissions WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_1')").get()).toEqual({ status: "paid", a: 2000 });
+  // …while an unpaid commission is still voided.
+  await call("POST", "/v1/refunds", { programId: pid, orderId: "pack_2", fullRefund: true, refundId: "re_2" });
+  expect(sq.prepare("SELECT status, amount_minor AS a FROM commissions WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'pack_2')").get()).toEqual({ status: "voided", a: 0 });
+
+  // A chargeback takes back even paid commission.
+  await link("user_5");
+  await sale("user_5", "inv_5", "initial");
+  sq.prepare("UPDATE commissions SET status = 'paid' WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_5')").run();
+  await call("POST", "/v1/refunds", { programId: pid, orderId: "inv_5", fullRefund: true, isDispute: true, refundId: "dp_5" });
+  expect(sq.prepare("SELECT status, amount_minor AS a FROM commissions WHERE conversion_id = (SELECT id FROM conversions WHERE external_order_id = 'inv_5')").get()).toEqual({ status: "clawed_back", a: 0 });
+
+  // Changes are audited.
+  expect((sq.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'program.commission_policy_updated'").get() as { n: number }).n).toBeGreaterThanOrEqual(2);
+});

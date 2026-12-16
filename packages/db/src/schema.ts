@@ -1540,6 +1540,13 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     // "auto": visitors from the EEA, UK and Switzerland get nothing stored until consent (new programs);
     // "site" (or NULL, programs created before): the site's script tag decides (data-consent).
     "ALTER TABLE programs ADD COLUMN consent_policy TEXT",
+    // Commission policies: one-time purchases (credit packs, add-ons) "as_payment" (NULL) /
+    // "first_purchase_only" / "exclude"; days from referral to first payment (NULL = no limit);
+    // refunds "always" (NULL) / "until_paid" / "within_days" + refund_clawback_days.
+    "ALTER TABLE programs ADD COLUMN one_time_purchase_policy TEXT",
+    "ALTER TABLE programs ADD COLUMN first_purchase_window_days INTEGER",
+    "ALTER TABLE programs ADD COLUMN refund_clawback_policy TEXT",
+    "ALTER TABLE programs ADD COLUMN refund_clawback_days INTEGER",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN paused_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN is_approved_agency INTEGER NOT NULL DEFAULT 0",

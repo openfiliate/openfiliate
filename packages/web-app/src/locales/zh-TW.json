@@ -1801,7 +1801,15 @@
     "stripeLinkReject": "拒絕",
     "stripeLinkConfirmed": "已確認 Stripe 帳戶。24 小時安全等待期後開始向其撥款。",
     "stripeLinkRejected": "已拒絕 Stripe 帳戶。沒有任何變更。",
-    "stripeLinkFailed": "無法儲存您的回答。請再試一次。"
+    "stripeLinkFailed": "無法儲存您的回答。請再試一次。",
+    "ruleFirstPurchaseWindow": "您推薦的客戶須在註冊後 {{days}} 天內完成首次付款，才會計入。",
+    "ruleOneTimeExclude": "點數包、加購項目等一次性購買不計佣金；訂閱付款會計佣金。",
+    "ruleOneTimeFirstOnly": "點數包、加購項目等一次性購買僅在作為客戶首次購買時計佣金。",
+    "ruleHoldOnly": "佣金需等待 {{days}} 天才會轉為可提領。",
+    "ruleRefundUntilPaid": "佣金支付給您之後，之後的退款不會再追回。",
+    "ruleRefundWithinDays": "只有銷售後 {{days}} 天內的退款才會追回佣金；之後的退款不會。",
+    "ruleRefundAfterPaid": "若訂單在佣金支付後退款，該金額會從您之後的撥款中扣除。",
+    "ruleChargeback": "爭議款（買家向銀行提出爭議的付款）一律追回佣金。"
   },
   "docs": {
     "title": "整合開發指南",
@@ -2529,7 +2537,22 @@
     "contractTitlePlaceholder": "例如：合作夥伴合約",
     "contractBodyPlaceholder": "貼上或撰寫你的合約，支援 Markdown。",
     "sumProgramId": "計畫 ID",
-    "programIdHint": "用於連結、API 與 AI 代理的固定 ID。即使重新命名計畫，它也不會改變。"
+    "programIdHint": "用於連結、API 與 AI 代理的固定 ID。即使重新命名計畫，它也不會改變。",
+    "oneTimeLabel": "一次性購買（點數包、加購項目）",
+    "oneTimeAsPayment": "與其他付款一樣計算佣金",
+    "oneTimeFirstOnly": "僅在客戶首次購買時計算佣金",
+    "oneTimeExclude": "不計佣金（僅訂閱）",
+    "oneTimeHelp": "非訂閱付款的購買。訂閱續訂依上方「支付範圍」處理。",
+    "firstPurchaseLabel": "首次付款須在幾天內完成",
+    "noLimit": "不限",
+    "firstPurchaseHelp": "從註冊開始計算。被推薦的客戶若在此之後才首次付款，合作夥伴不會獲得佣金。留空 = 不限。",
+    "refundLabel": "銷售被退款時",
+    "refundAlways": "追回佣金，即使已經支付",
+    "refundUntilPaid": "僅在支付前追回",
+    "refundWithinDays": "僅在一定天數內追回",
+    "refundDaysLabel": "銷售後的天數",
+    "refundAlwaysHelp": "已支付的佣金會從合作夥伴之後的撥款中扣除。爭議款（Chargeback）一律追回。",
+    "refundOtherHelp": "爭議款（Chargeback）一律追回佣金。"
   },
   "simplify": {
     "reportsDesc": "所選計畫和日期的點擊、銷售與佣金。",

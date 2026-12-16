@@ -51,6 +51,13 @@ export interface CreateProgramInput {
   mlmEnabled?: boolean;
   mlmTier2Mode?: "revenue_bps" | "commission_share_bps";
   mlmTier2RateBps?: number;
+  /** One-time purchases (credit packs, add-ons): "as_payment" (default), "first_purchase_only" or "exclude". */
+  oneTimePurchasePolicy?: "as_payment" | "first_purchase_only" | "exclude";
+  /** Days from referral to the first payment; omitted = no limit. */
+  firstPurchaseWindowDays?: number | null;
+  /** Refunds: "always" (default), "until_paid" or "within_days" (with refundClawbackDays). */
+  refundClawbackPolicy?: "always" | "until_paid" | "within_days";
+  refundClawbackDays?: number | null;
   autoCouponTemplate?: string;
   defaultRateBps?: number;
   recurrenceMode?: "one_time" | "recurring_capped" | "recurring_lifetime";
@@ -233,8 +240,9 @@ export async function createProgram(
          hold_window_days, min_payout_minor, auto_approve_affiliates,
          attribution_model, coupon_vs_click_priority, commission_basis,
          allow_house_promo_stacking, mlm_enabled, mlm_tier2_mode, mlm_tier2_rate_bps,
-         auto_coupon_template, branding_json, created_at, updated_at, consent_policy
-       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')`,
+         auto_coupon_template, branding_json, created_at, updated_at, consent_policy,
+         one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days
+       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -260,6 +268,10 @@ export async function createProgram(
       JSON.stringify(body.branding ?? { primaryColor: "#5b6f00" }),
       now,
       now,
+      body.oneTimePurchasePolicy && body.oneTimePurchasePolicy !== "as_payment" ? body.oneTimePurchasePolicy : null,
+      body.firstPurchaseWindowDays ?? null,
+      body.refundClawbackPolicy && body.refundClawbackPolicy !== "always" ? body.refundClawbackPolicy : null,
+      body.refundClawbackDays ?? null,
     )
     .run();
 
