@@ -102,6 +102,7 @@ import {
   PROGRAM_TEMPLATES,
   portalSessionRevoked,
   CHANNEL_RULES_VERSION,
+  visitorNeedsConsent,
   classifyDevice,
   classifyTrafficChannel,
   extractUtmTags,
@@ -1766,6 +1767,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       primary_landing_url: string;
       cookie_window_days: number;
       attribution_model: "last_touch" | "first_touch";
+      consent_policy?: string | null;
       program_name: string;
       program_status: string;
       ios_app_store_url: string | null;
@@ -1781,7 +1783,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (domainProgramId) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -1796,7 +1798,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!link) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -1811,7 +1813,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!link && !hasExplicitOrg && isDefaultSharedOrg(ctx.orgId)) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -2142,6 +2144,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // (first touch keeps an earlier click), unless the site's script tag sets data-attribution.
     dest.searchParams.set("of_w", String(link.cookie_window_days));
     dest.searchParams.set("of_m", link.attribution_model === "first_touch" ? "first" : "last");
+    // Privacy by default: for EEA / UK / Swiss visitors (consent_policy "auto") the script keeps the click
+    // id in memory until the site's consent banner says yes.
+    if (link.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry"))) dest.searchParams.set("of_c", "1");
     if (sub1) dest.searchParams.set("sub1", sub1);
 
     // Social Snowball-style SafeLinks: dynamically mint a single-use 24h shopper code per click to defeat Honey/RetailMeNot scrapers!
@@ -2245,7 +2250,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // Resolve either modern referral_handle OR legacy Tapfiliate `external_legacy_id` (?tap_s=...)
     const aff = await db
       .prepare(
-        `SELECT a.*, p.cookie_window_days, p.attribution_model, p.id as prog_id, p.status as program_status
+        `SELECT a.*, p.cookie_window_days, p.attribution_model, p.consent_policy, p.id as prog_id, p.status as program_status
          FROM affiliates a
          JOIN programs p ON p.id = a.program_id
          WHERE a.org_id = ? AND a.env_mode = ? AND a.status = 'active'
@@ -2400,6 +2405,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       clickId,
       cookieWindowDays: aff.cookie_window_days,
       attributionModel: aff.attribution_model,
+      // Privacy by default (consent_policy "auto"): this visitor's browser stores nothing until consent.
+      ...((aff as { consent_policy?: string | null }).consent_policy === "auto" && !isSecretKeyS2s && visitorNeedsConsent(c.req.header("cf-ipcountry")) ? { consentRequired: true } : {}),
       affiliateId: aff.id,
       banner: {
         affiliateName: aff.display_name,
@@ -3100,6 +3107,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       identitySignature?: string;
       /** Name of the step shown on the customer's journey ("Sign up", "Demo booked"…). */
       eventName?: string;
+      /** of.js data-consent ("none", "opt-in", "gcm", "tcf"): which consent mode the site runs. */
+      consentMode?: string;
     });
     const resolvedExternalId = (body.externalId ?? body.customerExternalId ?? "").trim();
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
@@ -3186,6 +3195,19 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // customer's; a code entered and a trial start are steps too. Never blocks the response.
     const recordIdentifyJourney = async (customerId: string, affiliateId: unknown) => {
       try {
+        // Which consent mode the site's tracking script runs (for the EU/UK consent health check).
+        const cm = typeof body.consentMode === "string" && /^(none|opt-in|gcm|tcf)$/.test(body.consentMode) ? body.consentMode : null;
+        if (cm && sdkAuth.keyType !== "secret") {
+          await db
+            .prepare(
+              `UPDATE programs SET observed_consent_mode = ?, observed_consent_at = ?
+               WHERE id = (SELECT program_id FROM customers WHERE id = ? AND org_id = ?) AND org_id = ?
+                 AND (observed_consent_mode IS NULL OR observed_consent_mode != ? OR observed_consent_at < ?)`,
+            )
+            .bind(cm, Date.now(), customerId, ctx.orgId, ctx.orgId, cm, Date.now() - 3_600_000)
+            .run()
+            .catch(() => null);
+        }
         const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
         const prog = await db
           .prepare("SELECT program_id FROM customers WHERE id = ? AND org_id = ? LIMIT 1")

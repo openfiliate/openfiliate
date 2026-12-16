@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} 个月",
     "retentionSaved": "点击保留期已保存。",
     "retentionFailed": "无法保存点击保留期。",
-    "retentionTitle": "点击数据保留",
     "retentionIntro": "未带来购买的点击会在此期限后删除，但不会早于计划的归因窗口再加 30 天。促成销售的点击会保留至该客户最后一次销售或退款后 540 天，且每笔销售都会保留其点击的简要记录。链接总计和每日计数始终保留。",
     "retentionLabel": "原始点击保留时长",
     "retentionDefault": "{{months}}（默认）",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "佣金归 {{partner}}，由手动或通过 API 分配。",
     "creditedSentence_deal": "{{partner}} 通过其报备的商机获得佣金。",
     "creditedSentence_lastClick": "{{partner}} 通过其链接获得佣金（末次点击）。",
-    "creditedSentence_firstClick": "{{partner}} 通过其链接获得佣金（首次点击）。"
+    "creditedSentence_firstClick": "{{partner}} 通过其链接获得佣金（首次点击）。",
+    "privacyTitle": "隐私与数据",
+    "consentLabel": "先征得欧盟和英国访客的同意",
+    "consentHelp": "对来自欧盟、欧洲经济区、英国和瑞士的访客，在你的同意横幅获得同意之前不存储任何内容（调用 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。这些地区的监管机构认为联盟营销跟踪 Cookie 需要征得同意。即使没有同意，同一页面上的购买仍会被归因。",
+    "consentSaved": "同意设置已保存。",
+    "consentFailed": "无法保存同意设置。"
   },
   "charts": {
     "ciRange": "95% 区间 {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · 样本量小",
     "showChart": "以图表显示",
     "showTable": "以表格显示",
-    "historyLimited": "显示最近 {{days}} 天，即您的套餐包含的历史记录。",
+    "historyLimited": "显示期间：最近 {{period}}（你的套餐包含的历史记录）",
     "historyUpgrade": "{{plan}} 包含更长的历史记录。",
     "unknown": "未知",
     "loadFailed": "无法加载此报告。",
@@ -3593,7 +3597,7 @@
     "groupDevice": "设备",
     "loading": "加载中…",
     "funnelChartTitle": "从点击到首单",
-    "funnelSummary": "在 {{clicks}} 次合作伙伴点击中，随后产生 {{signups}} 次注册，{{sales}} 位客户完成首单。",
+    "funnelSummary": "合作伙伴点击：{{clicks}}。注册：{{signups}}。完成首次购买的客户：{{sales}}。",
     "colCount": "数量",
     "kpiClickToSignup": "首次点击到注册（中位数）",
     "p90": "最慢的 10%：{{d}} 或更久",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} 项检查需要关注（最近 30 天）。",
     "healthWarn_few": "{{n}} 项检查需要关注（最近 30 天）。",
     "healthWarn_many": "{{n}} 项检查需要关注（最近 30 天）。",
-    "healthWarn_other": "{{n}} 项检查需要关注（最近 30 天）。"
+    "healthWarn_other": "{{n}} 项检查需要关注（最近 30 天）。",
+    "health_eu_consent_title": "已征得欧盟和英国访客的同意",
+    "health_eu_consent_ok": "{{value}} 的点击来自欧盟、英国或瑞士，存储任何内容之前都会先征得这些访客的同意。",
+    "health_eu_consent_warn": "{{value}} 的点击来自欧盟、英国或瑞士，但点击 ID 在未征得同意的情况下被存储。这些地区的联盟营销跟踪 Cookie 需要征得同意：请在“客户”中开启“先征得欧盟和英国访客的同意”，或在脚本标签中添加 data-consent。",
+    "health_eu_consent_info": "{{value}} 的点击来自欧盟、英国或瑞士。如果你在这些地区有访客，请在“客户”中开启“先征得欧盟和英国访客的同意”。"
   }
 }

@@ -154,9 +154,11 @@ it("records a two-partner path end to end and erases it on request", async () =>
   expect(sq.prepare("SELECT previous_click_id FROM attributed_clicks WHERE id = ?").get(c2.json.clickId)).toEqual({ previous_click_id: c1.json.clickId });
 
   // A browser sign-up with only the latest click still ties the earlier click to the customer.
-  const who = await call("POST", "/v1/sdk/customers/identify", { externalId: "user_42", clickId: c2.json.clickId, eventName: "Sign up" }, PK);
+  const who = await call("POST", "/v1/sdk/customers/identify", { externalId: "user_42", clickId: c2.json.clickId, eventName: "Sign up", consentMode: "gcm" }, PK);
   expect(who.json).toMatchObject({ attributed: true, affiliateId: ben });
   const cid = who.json.customerId as string;
+  // The site's consent mode is remembered for the EU/UK consent health check.
+  expect(sq.prepare("SELECT observed_consent_mode AS m FROM programs WHERE id = ?").get(pid)).toEqual({ m: "gcm" });
   expect(sq.prepare("SELECT COUNT(*) AS n FROM attributed_clicks WHERE customer_id = ?").get(cid)).toEqual({ n: 2 });
   // Identify again (a page reload): still one sign-up step.
   await call("POST", "/v1/sdk/customers/identify", { externalId: "user_42", clickId: c2.json.clickId }, PK);
@@ -209,8 +211,29 @@ it("records a two-partner path end to end and erases it on request", async () =>
   expect(byChannel.groups.find((g: J) => g.key === "organic_video")).toMatchObject({ clicks: 1 });
   expect((await call("GET", `/v1/analytics/funnel?groupBy=planet`)).status).toBe(400);
   const health = (await call("GET", `/v1/analytics/tracking-health?programId=${pid}`)).json.data;
-  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "sales_by_method", "custom_events"]);
+  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "eu_consent", "sales_by_method", "custom_events"]);
   expect(health.checks.find((h: J) => h.id === "custom_events").detail).toMatchObject({ "Onboarding completed": 1 });
+
+  // Privacy by default: new programs ask EEA / UK / Swiss visitors for consent before storing a click id.
+  const slug = (sq.prepare("SELECT short_slug FROM referral_links WHERE affiliate_id = ? LIMIT 1").get(amy) as { short_slug: string }).short_slug;
+  const redirect = async (country: string | null) => {
+    const r = await selfHostMod.default.fetch(new Request(`https://aff.acme.io/r/${slug}`, { headers: country ? { "cf-ipcountry": country } : {}, redirect: "manual" }), env as never, ctx);
+    return new URL(r.headers.get("Location") ?? "https://x.invalid").searchParams.get("of_c");
+  };
+  expect(await redirect("FR")).toBe("1");
+  expect(await redirect("GB")).toBe("1");
+  expect(await redirect("XX")).toBe("1");
+  expect(await redirect("US")).toBeNull();
+  expect(await redirect(null)).toBeNull();
+  const euClick = await call("POST", "/v1/sdk/clicks", { handle: "amy", landingUrl: "https://acme.io/" }, { ...PK, "cf-ipcountry": "DE" });
+  expect(euClick.json.consentRequired).toBe(true);
+  const usClick = await call("POST", "/v1/sdk/clicks", { handle: "amy", landingUrl: "https://acme.io/" }, { ...PK, "cf-ipcountry": "US" });
+  expect(usClick.json.consentRequired).toBeUndefined();
+  // A program can hand the decision back to the site's script tag.
+  expect((await call("PUT", `/v1/programs/${pid}/guardrails`, { consentPolicy: "site" })).status).toBe(200);
+  expect(await redirect("FR")).toBeNull();
+  expect((await call("PUT", `/v1/programs/${pid}/guardrails`, { consentPolicy: "maybe" })).status).toBe(400);
+  expect((await call("GET", `/v1/programs/${pid}/guardrails`)).json.data.consent_policy).toBe("site");
 
   const list = (await call("GET", `/v1/customers?programId=${pid}&q=user_4`)).json;
   expect(list.data.map((c: J) => c.id)).toEqual([cid]);

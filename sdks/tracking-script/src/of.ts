@@ -328,6 +328,9 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     // Every new click is stored as the latest (_of_clk); only _of_fclk is written once. Nothing in the URL
     // can stop a later click from being stored: of_m is not read, and of_w only sets how long the browser
     // keeps the id (1-365 days). The server checks every id and its own expiry before crediting it.
+    // of_c: the server knows this visitor is in a region where storing a click id needs consent
+    // (EEA, UK, Switzerland) and the program asks for it: keep ids in memory until consent is given.
+    if (gp("of_c")) consent = !1;
     const winDays = Math.min(365, Math.max(1, +gp(W_Q)! || 30));
     const urlPromo = couponParams.map(gp).find(Boolean) || null;
     const mp = paramNames.find(gp);
@@ -354,6 +357,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
           sub5: gp("sub5"),
           previousClickId: prev,
         });
+        if (j?.consentRequired) consent = !1;
         if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
         if (j?.banner && !urlPromo) renderBnr((memBnr = j.banner));
       } catch {}
@@ -386,7 +390,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   // dropped so it never stands in for a valid click again.
   const send = (p: string, b: any) =>
     tp.then(() =>
-      post(p, { ...b, clickId: getCid(), firstClickId: /^last/.test(attr) ? null : getF(), couponCode: b.couponCode || getCpn() }).then(
+      post(p, { ...b, clickId: getCid(), firstClickId: /^last/.test(attr) ? null : getF(), couponCode: b.couponCode || getCpn(), consentMode: cm || "none" }).then(
         (r) => (r.clone().json().then((j: any) => j?.firstClickInvalid && clr(K_F), () => {}), r),
       ),
     );

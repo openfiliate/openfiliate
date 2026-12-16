@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} months",
     "retentionSaved": "Click retention saved.",
     "retentionFailed": "Couldn't save click retention.",
-    "retentionTitle": "Click data retention",
     "retentionIntro": "Clicks nobody bought through are deleted after this period, never before the program's attribution window plus 30 days. Clicks behind a sale are kept until 540 days after the customer's last sale or refund, and each sale keeps a short record of its click. Link totals and daily counts are always kept.",
     "retentionLabel": "Keep raw clicks for",
     "retentionDefault": "{{months}} (default)",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "Commission goes to {{partner}}, assigned by hand or through the API.",
     "creditedSentence_deal": "Commission goes to {{partner}} through a deal they registered.",
     "creditedSentence_lastClick": "Commission goes to {{partner}} through their link (last click).",
-    "creditedSentence_firstClick": "Commission goes to {{partner}} through their link (first click)."
+    "creditedSentence_firstClick": "Commission goes to {{partner}} through their link (first click).",
+    "privacyTitle": "Privacy & data",
+    "consentLabel": "Ask EU and UK visitors first",
+    "consentHelp": "Visitors from the EU, EEA, UK and Switzerland get nothing stored until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Without consent, a sale on the same page is still credited.",
+    "consentSaved": "Consent setting saved.",
+    "consentFailed": "Couldn't save the consent setting."
   },
   "charts": {
     "ciRange": "95% range {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · small sample",
     "showChart": "Show as chart",
     "showTable": "Show as table",
-    "historyLimited": "Showing the last {{days}} days, the history your plan includes.",
+    "historyLimited": "Showing the last {{period}}: the history your plan includes.",
     "historyUpgrade": "{{plan}} includes more history.",
     "unknown": "Unknown",
     "loadFailed": "Couldn't load this report.",
@@ -3593,7 +3597,7 @@
     "groupDevice": "Device",
     "loading": "Loading…",
     "funnelChartTitle": "Clicks to first sales",
-    "funnelSummary": "Of {{clicks}} partner clicks, {{signups}} sign-ups followed and {{sales}} customers made a first sale.",
+    "funnelSummary": "Partner clicks: {{clicks}}. Sign-ups: {{signups}}. Customers with a first sale: {{sales}}.",
     "colCount": "Count",
     "kpiClickToSignup": "Median first click to sign-up",
     "p90": "Slowest 10%: {{d}} or more",
@@ -3654,6 +3658,10 @@
     "healthWarn_zero": "{{n}} checks need attention (last 30 days).",
     "healthWarn_two": "{{n}} checks need attention (last 30 days).",
     "healthWarn_few": "{{n}} checks need attention (last 30 days).",
-    "healthWarn_many": "{{n}} checks need attention (last 30 days)."
+    "healthWarn_many": "{{n}} checks need attention (last 30 days).",
+    "health_eu_consent_title": "EU and UK visitors are asked for consent",
+    "health_eu_consent_ok": "{{value}} of clicks come from the EU, UK or Switzerland, and those visitors are asked for consent before anything is stored.",
+    "health_eu_consent_warn": "{{value}} of clicks come from the EU, UK or Switzerland, but click ids are stored without asking. Affiliate tracking cookies need consent there: turn on \"Ask EU and UK visitors first\" under Customers, or add data-consent to the script tag.",
+    "health_eu_consent_info": "{{value}} of clicks come from the EU, UK or Switzerland. Turn on \"Ask EU and UK visitors first\" under Customers if you have visitors there."
   }
 }

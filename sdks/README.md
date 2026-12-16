@@ -30,7 +30,20 @@ Official client, mobile and server SDKs (13 packages) plus the browser tracking 
 | Attribute | Effect |
 | --- | --- |
 | `data-consent="opt-in"` | Nothing is stored until your consent banner calls `of("consent", "granted")`. The click is kept in memory until then. |
+| `data-consent="gcm"` | Waits for Google Consent Mode (`ad_storage`, else `analytics_storage`, granted in the `dataLayer`); a later "denied" clears the stored ids. |
+| `data-consent="tcf"` | Waits for IAB TCF purpose 1 consent (`__tcfapi`). |
 | `data-gpc="respect"` | If the visitor's browser sends a [Global Privacy Control](https://globalprivacycontrol.org/) signal, behave as `opt-in` for that visitor. |
+
+**EU, EEA, UK and Switzerland, by default.** Data protection authorities there (for example France's CNIL, FAQ
+question 13, April 2026, and the EDPB's Guidelines 2/2023, which cover tracking links used for affiliate
+marketing) treat affiliate tracking as needing the visitor's prior consent. Programs created from December 2026
+have the consent policy `auto`: for visitors whose country (from the network edge) is in the EEA, the UK or
+Switzerland, or unknown, the server tells the script (`of_c=1` on short-link redirects, `consentRequired` on
+recorded clicks) and the script stores nothing until consent is given as above. The click stays in memory, so a sale
+on the same page is still credited. Older programs keep `site` (the script tag decides) until you switch them in
+Console → Customers → Privacy & data or with `PUT /v1/programs/{id}/guardrails { "consentPolicy": "auto" }`;
+Reports → Tracking health warns when EU/UK traffic is stored without consent. You remain responsible for your
+consent banner and privacy notice; this is not legal advice.
 
 ```html
 <script src="https://t.openfiliate.com/of.js" data-key="of_pk_live_..." data-consent="opt-in" data-gpc="respect" defer></script>

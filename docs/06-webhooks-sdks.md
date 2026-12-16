@@ -85,10 +85,15 @@ reclassified by the hourly job.
 Deleted clicks are counted on their link first, so link totals never change. The rules are in
 `runDataRetentionSweep` / `pruneOldClicks` (`packages/api-engine/src/service.ts`).
 
-**Consent (EU/UK):** France's data protection authority (CNIL) treats affiliate tracking cookies as needing consent,
-and other EU regulators take similar views. Load the script with `data-consent="opt-in"`, `"gcm"` (Google Consent
-Mode) or `"tcf"`; it then stores nothing until consent is given, and click ids passed through checkout links still
-let your server attribute sales.
+**Consent (EU, EEA, UK, Switzerland):** France's CNIL (FAQ question 13, April 2026) and the EDPB (Guidelines 2/2023)
+treat affiliate tracking, including tracking links, as needing the visitor's prior consent. New programs use the
+consent policy `auto`: visitors from those countries (or an unknown country) get nothing stored until consent, while
+the click stays in memory so a sale on the same page is still credited. Give consent from your banner with
+`of("consent", "granted")`, or load the script with `data-consent="gcm"` (Google Consent Mode) or `"tcf"`. Programs
+created earlier keep `site` (the script tag decides) until switched (Customers → Privacy & data, or
+`consentPolicy` on `PUT /v1/programs/{id}/guardrails`); Reports → Tracking health warns when EU/UK clicks are stored
+without consent. See [sdks/README.md](../sdks/README.md#tracking-script-privacy-options). You remain responsible for
+your consent banner and privacy notice; this is not legal advice.
 
 ## SDKs
 

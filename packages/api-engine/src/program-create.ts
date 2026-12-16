@@ -233,8 +233,8 @@ export async function createProgram(
          hold_window_days, min_payout_minor, auto_approve_affiliates,
          attribution_model, coupon_vs_click_priority, commission_basis,
          allow_house_promo_stacking, mlm_enabled, mlm_tier2_mode, mlm_tier2_rate_bps,
-         auto_coupon_template, branding_json, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         auto_coupon_template, branding_json, created_at, updated_at, consent_policy
+       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')`,
     )
     .bind(
       id,

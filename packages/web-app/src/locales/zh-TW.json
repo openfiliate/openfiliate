@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} 個月",
     "retentionSaved": "已儲存點擊保留期限。",
     "retentionFailed": "無法儲存點擊保留期限。",
-    "retentionTitle": "點擊資料保留",
     "retentionIntro": "未帶來購買的點擊會在此期限後刪除，但不會早於計畫的歸因期間再加 30 天。促成銷售的點擊會保留至該客戶最後一次銷售或退款後 540 天，且每筆銷售都會保留其點擊的簡要紀錄。連結總計與每日計數一律保留。",
     "retentionLabel": "原始點擊保留期限",
     "retentionDefault": "{{months}}（預設）",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "佣金歸 {{partner}}，由手動或透過 API 指派。",
     "creditedSentence_deal": "{{partner}} 透過其登錄的商機獲得佣金。",
     "creditedSentence_lastClick": "{{partner}} 透過其連結獲得佣金（最終點擊）。",
-    "creditedSentence_firstClick": "{{partner}} 透過其連結獲得佣金（首次點擊）。"
+    "creditedSentence_firstClick": "{{partner}} 透過其連結獲得佣金（首次點擊）。",
+    "privacyTitle": "隱私與資料",
+    "consentLabel": "先徵得歐盟和英國訪客的同意",
+    "consentHelp": "對來自歐盟、歐洲經濟區、英國和瑞士的訪客，在你的同意橫幅取得同意之前不儲存任何內容（呼叫 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。這些地區的監管機關認為聯盟行銷追蹤 Cookie 需要取得同意。即使沒有同意，同一頁面上的購買仍會被歸因。",
+    "consentSaved": "同意設定已儲存。",
+    "consentFailed": "無法儲存同意設定。"
   },
   "charts": {
     "ciRange": "95% 區間 {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · 樣本數少",
     "showChart": "以圖表顯示",
     "showTable": "以表格顯示",
-    "historyLimited": "顯示最近 {{days}} 天，即您的方案包含的歷史紀錄。",
+    "historyLimited": "顯示期間：最近 {{period}}（你的方案包含的歷史記錄）",
     "historyUpgrade": "{{plan}} 包含更長的歷史紀錄。",
     "unknown": "未知",
     "loadFailed": "無法載入此報表。",
@@ -3593,7 +3597,7 @@
     "groupDevice": "裝置",
     "loading": "載入中…",
     "funnelChartTitle": "從點擊到首次購買",
-    "funnelSummary": "在 {{clicks}} 次合作夥伴點擊中，隨後有 {{signups}} 次註冊，{{sales}} 位客戶完成首次購買。",
+    "funnelSummary": "合作夥伴點擊：{{clicks}}。註冊：{{signups}}。完成首次購買的客戶：{{sales}}。",
     "colCount": "數量",
     "kpiClickToSignup": "首次點擊到註冊（中位數）",
     "p90": "最慢的 10%：{{d}} 或更久",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} 項檢查需要注意（最近 30 天）。",
     "healthWarn_few": "{{n}} 項檢查需要注意（最近 30 天）。",
     "healthWarn_many": "{{n}} 項檢查需要注意（最近 30 天）。",
-    "healthWarn_other": "{{n}} 項檢查需要注意（最近 30 天）。"
+    "healthWarn_other": "{{n}} 項檢查需要注意（最近 30 天）。",
+    "health_eu_consent_title": "已徵得歐盟和英國訪客的同意",
+    "health_eu_consent_ok": "{{value}} 的點擊來自歐盟、英國或瑞士，儲存任何內容之前都會先徵得這些訪客的同意。",
+    "health_eu_consent_warn": "{{value}} 的點擊來自歐盟、英國或瑞士，但點擊 ID 在未徵得同意的情況下被儲存。這些地區的聯盟行銷追蹤 Cookie 需要取得同意：請在「客戶」中開啟「先徵得歐盟和英國訪客的同意」，或在指令碼標籤中加入 data-consent。",
+    "health_eu_consent_info": "{{value}} 的點擊來自歐盟、英國或瑞士。如果你在這些地區有訪客，請在「客戶」中開啟「先徵得歐盟和英國訪客的同意」。"
   }
 }

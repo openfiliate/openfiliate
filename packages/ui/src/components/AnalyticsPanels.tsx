@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { BarList, ChartStyles, formatRate, type ChartRow } from "./Charts.js";
+import { BarList, ChartStyles, formatRate, type ChartRow, intlLocale } from "./Charts.js";
 import { formatJourneyDuration, pluralT } from "./CustomerJourney.js";
 
 /**
@@ -21,19 +21,28 @@ export interface HistoryLimit {
 
 const fmtInt = (n: number, locale?: string) => {
   try {
-    return new Intl.NumberFormat(locale).format(n);
+    return new Intl.NumberFormat(intlLocale(locale)).format(n);
   } catch {
     return String(n);
   }
 };
 
 /** The plan's report history: shown when it cut the requested range (a soft gate, never a blank chart). */
-export function HistoryLimitNotice({ limit, t, upgradeHref }: { limit: HistoryLimit | null | undefined; t: T; upgradeHref?: string }) {
+/** "90 days" / "90 Tage" / "٩٠ يومًا": the language's own plural form via Intl. */
+function formatPeriod(days: number, locale?: string): string {
+  try {
+    return new Intl.NumberFormat(intlLocale(locale), { style: "unit", unit: "day", unitDisplay: "long" }).format(days);
+  } catch {
+    return `${days} days`;
+  }
+}
+
+export function HistoryLimitNotice({ limit, t, upgradeHref, locale }: { limit: HistoryLimit | null | undefined; t: T; upgradeHref?: string; locale?: string }) {
   if (!limit || !limit.clamped) return null;
   const next = limit.upgradeTier === "pro" ? "Growth" : limit.upgradeTier === "scale" ? "Scale" : limit.upgradeTier === "enterprise" ? "Enterprise" : null;
   return (
     <p className="of-muted" role="note" style={{ margin: 0, fontSize: 12.5, padding: "8px 10px", border: "1px dashed var(--border, #e5e5de)", borderRadius: 8 }} data-testid="analytics-history-limit">
-      {t("charts.historyLimited", { days: limit.days }, "Showing the last {{days}} days, the history your plan includes.")}{" "}
+      {t("charts.historyLimited", { period: formatPeriod(limit.days, locale) }, "Showing the last {{period}}: the history your plan includes.")}{" "}
       {next ? (
         upgradeHref ? (
           <a href={upgradeHref}>{t("charts.historyUpgrade", { plan: next }, "{{plan}} includes more history.")}</a>
@@ -89,7 +98,7 @@ export function dimensionLabel(groupBy: string | null, key: string, label: strin
   if (groupBy === "device") return t(`charts.device_${key}`, undefined, DEVICE_FALLBACK[key] ?? key);
   if (groupBy === "country") {
     try {
-      return new Intl.DisplayNames(locale ? [locale] : undefined, { type: "region" }).of(key) ?? key;
+      return new Intl.DisplayNames(locale ? [intlLocale(locale)!] : undefined, { type: "region" }).of(key) ?? key;
     } catch {
       return key;
     }
@@ -193,7 +202,7 @@ export function FunnelReport({
           </select>
         </label>
       </div>
-      <HistoryLimitNotice limit={limit} t={t} upgradeHref={upgradeHref} />
+      <HistoryLimitNotice limit={limit} t={t} upgradeHref={upgradeHref} locale={locale} />
       {error ? (
         <p role="alert" style={{ margin: 0 }}>
           {error}
@@ -210,7 +219,7 @@ export function FunnelReport({
             summary={t(
               "charts.funnelSummary",
               { clicks: fmtInt(data.totals.clicks, locale), signups: fmtInt(data.totals.signups, locale), sales: fmtInt(data.totals.firstSales, locale) },
-              "Of {{clicks}} partner clicks, {{signups}} sign-ups followed and {{sales}} customers made a first sale.",
+              "Partner clicks: {{clicks}}. Sign-ups: {{signups}}. Customers with a first sale: {{sales}}.",
             )}
             valueHeader={t("charts.colCount", undefined, "Count")}
             rows={stages}
@@ -321,7 +330,13 @@ interface HealthCheck {
   detail?: Record<string, number | string | null>;
 }
 
-const HEALTH_TEXT: Record<string, { title: string; ok: string; warn: string }> = {
+const HEALTH_TEXT: Record<string, { title: string; ok: string; warn: string; info?: string }> = {
+  eu_consent: {
+    title: "EU and UK visitors are asked for consent",
+    ok: "{{value}} of clicks come from the EU, UK or Switzerland, and those visitors are asked for consent before anything is stored.",
+    warn: "{{value}} of clicks come from the EU, UK or Switzerland, but click ids are stored without asking. Affiliate tracking cookies need consent there: turn on \"Ask EU and UK visitors first\" under Customers, or add data-consent to the script tag.",
+    info: "{{value}} of clicks come from the EU, UK or Switzerland. Turn on \"Ask EU and UK visitors first\" under Customers if you have visitors there.",
+  },
   clicks_arriving: {
     title: "Partner clicks are arriving",
     ok: "Last click {{value}} ago.",
@@ -368,7 +383,7 @@ export function TrackingHealthCard({ t, apiFetch, programId, locale }: { t: T; a
     if (c.value == null) return "—";
     if (c.unit === "share") {
       try {
-        return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(c.value);
+        return new Intl.NumberFormat(intlLocale(locale), { style: "percent", maximumFractionDigits: 1 }).format(c.value);
       } catch {
         return `${Math.round(c.value * 100)}%`;
       }
@@ -404,7 +419,12 @@ export function TrackingHealthCard({ t, apiFetch, programId, locale }: { t: T; a
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
           {checks.map((c) => {
             const text = HEALTH_TEXT[c.id] ?? { title: c.id, ok: "{{value}}", warn: "" };
-            const msg = c.status === "warn" && text.warn ? t(`charts.health_${c.id}_warn`, { value: fmt(c) }, text.warn) : t(`charts.health_${c.id}_ok`, { value: fmt(c) }, text.ok);
+            const msg =
+              c.status === "warn" && text.warn
+                ? t(`charts.health_${c.id}_warn`, { value: fmt(c) }, text.warn)
+                : c.status === "info" && text.info
+                  ? t(`charts.health_${c.id}_info`, { value: fmt(c) }, text.info)
+                  : t(`charts.health_${c.id}_ok`, { value: fmt(c) }, text.ok);
             const statusText = c.status === "warn" ? t("charts.statusWarn", undefined, "Needs attention") : c.status === "ok" ? t("charts.statusOk", undefined, "OK") : t("charts.statusInfo", undefined, "Info");
             return (
               <li key={c.id} style={{ display: "grid", gridTemplateColumns: "22px minmax(0,1fr)", gap: 10, alignItems: "start" }} data-testid={`health-${c.id}`}>

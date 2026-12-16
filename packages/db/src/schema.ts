@@ -1533,6 +1533,13 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     // Traffic channel of each click (GA4 default channel group order; core/channels.ts) and the rules version.
     "ALTER TABLE attributed_clicks ADD COLUMN channel TEXT",
     "ALTER TABLE attributed_clicks ADD COLUMN channel_rules_version INTEGER",
+    // The consent mode the program's tracking script last reported (of.js data-consent; "none" = stores
+    // without asking), for the EU/UK consent check in tracking health.
+    "ALTER TABLE programs ADD COLUMN observed_consent_mode TEXT",
+    "ALTER TABLE programs ADD COLUMN observed_consent_at INTEGER",
+    // "auto": visitors from the EEA, UK and Switzerland get nothing stored until consent (new programs);
+    // "site" (or NULL, programs created before): the site's script tag decides (data-consent).
+    "ALTER TABLE programs ADD COLUMN consent_policy TEXT",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN paused_at INTEGER",
     "ALTER TABLE affiliates ADD COLUMN is_approved_agency INTEGER NOT NULL DEFAULT 0",

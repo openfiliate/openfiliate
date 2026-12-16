@@ -7243,11 +7243,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(programId, ctx.orgId)
         .first<Record<string, unknown>>(),
       db
-        .prepare("SELECT allow_house_promo_stacking FROM programs WHERE id = ? AND org_id = ?")
+        .prepare("SELECT allow_house_promo_stacking, consent_policy FROM programs WHERE id = ? AND org_id = ?")
         .bind(programId, ctx.orgId)
-        .first<{ allow_house_promo_stacking: number }>(),
+        .first<{ allow_house_promo_stacking: number; consent_policy: string | null }>(),
     ]);
     const allowStacking = progRow?.allow_house_promo_stacking ?? 1;
+    const consentPolicy = progRow?.consent_policy === "auto" ? "auto" : "site";
     if (!row) {
       return c.json({
         data: {
@@ -7269,6 +7270,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           default_locale: "en",
           i18n_overrides_json: "{}",
           prohibit_paid_social_ads: 0,
+          consent_policy: consentPolicy,
         },
       });
     }
@@ -7277,6 +7279,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         ...row,
         allow_house_promo_stacking: allowStacking,
         allowHousePromoStacking: allowStacking === 1,
+        consent_policy: consentPolicy,
       },
     });
   });
@@ -7426,11 +7429,16 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       aiScreeningCriteria?: string | null;
       /** Partners may not run paid social ads: orders from such clicks wait for review. */
       prohibitPaidSocialAds?: boolean;
-      /** Months raw clicks are kept (13-60); null = the default. Clicks tied to a customer or sale are kept. */
+      /** Months raw clicks are kept (3-25); null = the default. */
       clickRetentionMonths?: number | null;
+      /** "auto": EEA/UK/Swiss visitors get nothing stored until consent; "site": the script tag decides. */
+      consentPolicy?: "auto" | "site";
     };
     {
       const reviewErrors: Array<{ field: string; message: string }> = [];
+      if (body.consentPolicy !== undefined && body.consentPolicy !== "auto" && body.consentPolicy !== "site") {
+        reviewErrors.push({ field: "consentPolicy", message: 'Use "auto" (ask EEA, UK and Swiss visitors for consent first) or "site" (the script tag decides).' });
+      }
       const crm = body.clickRetentionMonths;
       if (crm !== undefined && crm !== null && (typeof crm !== "number" || !Number.isInteger(crm) || crm < CLICK_RETENTION_MIN_MONTHS || crm > CLICK_RETENTION_MAX_MONTHS)) {
         reviewErrors.push({
@@ -7604,6 +7612,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("UPDATE program_guardrails SET prohibit_paid_social_ads = ? WHERE program_id = ? AND org_id = ?")
         .bind(body.prohibitPaidSocialAds ? 1 : 0, programId, ctx.orgId)
         .run();
+    }
+    if (body.consentPolicy !== undefined) {
+      await db.prepare("UPDATE programs SET consent_policy = ? WHERE id = ? AND org_id = ?").bind(body.consentPolicy, programId, ctx.orgId).run();
     }
     if (body.clickRetentionMonths !== undefined) {
       await db

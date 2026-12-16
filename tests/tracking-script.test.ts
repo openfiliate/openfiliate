@@ -293,6 +293,26 @@ describe("of.js: first touch, cookie window, events (served bundle)", () => {
     expect(ck(b3, "_of_clk")).toEqual({ v: "clk_window3", maxAge: 7 * 86400 });
   });
 
+  it("of_c (the server says this visitor's region needs consent) keeps ids in memory until consent", async () => {
+    const b = newBrowser();
+    const p = await openPage(b, { url: "https://shop.example/?of_cid=clk_eeavis1&of_w=30&of_c=1" });
+    expect(b.jar.size).toBe(0);
+    expect(b.store.size).toBe(0);
+    // Same-page checkout still carries the click.
+    expect(p.of("getClickId")).toBe("clk_eeavis1");
+    p.of("consent", "granted");
+    expect(ck(b, "_of_clk")).toEqual({ v: "clk_eeavis1", maxAge: 30 * 86400 });
+    // A script-recorded click whose answer says consentRequired is not stored either.
+    const b2 = newBrowser();
+    const p2 = await openPage(b2, {
+      url: "https://shop.example/?via=maya",
+      clicksReply: { clickId: "clk_eeavis2", cookieWindowDays: 30, consentRequired: true },
+    });
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(b2.jar.size).toBe(0);
+    expect(p2.of("getClickId")).toBe("clk_eeavis2");
+  });
+
   it("of('consent','denied') clears stored click ids, codes and cookies", async () => {
     const b = newBrowser();
     const p = await openPage(b, { url: "https://shop.example/?of_cid=clk_deny001&promo=SAVE10" });

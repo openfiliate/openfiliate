@@ -83,7 +83,7 @@
       "code": "ar",
       "label": "Arabic",
       "nativeLabel": "العربية",
-      "intlLocale": "ar-SA",
+      "intlLocale": "ar-u-nu-latn",
       "dir": "rtl",
       "enabled": true
     }

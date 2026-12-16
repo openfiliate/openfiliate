@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ColumnChart, Legend, SegmentedBar } from "./Charts.js";
+import { ColumnChart, Legend, SegmentedBar, intlLocale } from "./Charts.js";
 import { HistoryLimitNotice, type HistoryLimit } from "./AnalyticsPanels.js";
 
 /**
@@ -115,7 +115,7 @@ const DAY = 86_400_000;
  */
 function formatUnit(n: number, unit: "minute" | "hour" | "day" | "week", locale?: string): string | null {
   try {
-    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 0 }).format(n);
+    return new Intl.NumberFormat(intlLocale(locale), { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 0 }).format(n);
   } catch {
     return null;
   }
@@ -151,7 +151,7 @@ export function pluralT(t: T, locale: string | undefined, key: string, n: number
   }
   let shown: string = String(n);
   try {
-    shown = new Intl.NumberFormat(locale).format(n);
+    shown = new Intl.NumberFormat(intlLocale(locale)).format(n);
   } catch {
     shown = String(n);
   }
@@ -173,7 +173,7 @@ export function richT(t: T, key: string, nodes: Record<string, React.ReactNode>,
 
 const fmtTime = (ms: number, locale?: string) => {
   try {
-    return new Date(ms).toLocaleString(locale, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return new Date(ms).toLocaleString(intlLocale(locale), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   } catch {
     return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
   }
@@ -700,7 +700,7 @@ export function ConversionPathsReport({
   ];
   const fmtShare = (v: number) => {
     try {
-      return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(v);
+      return new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 1 }).format(v);
     } catch {
       return String(Math.round(v * 10) / 10);
     }
@@ -735,7 +735,7 @@ export function ConversionPathsReport({
           )}
         </p>
       </div>
-      <HistoryLimitNotice limit={limit} t={t} upgradeHref={upgradeHref} />
+      <HistoryLimitNotice limit={limit} t={t} upgradeHref={upgradeHref} locale={locale} />
       {error ? (
         <p role="alert" style={{ margin: 0 }}>
           {error}
@@ -956,7 +956,7 @@ const RETENTION_CHOICES = [3, 6, 12, 13, 18, 24, 25] as const;
  */
 const formatMonths = (n: number, t: T, locale?: string) => {
   try {
-    return new Intl.NumberFormat(locale, { style: "unit", unit: "month", unitDisplay: "long" }).format(n);
+    return new Intl.NumberFormat(intlLocale(locale), { style: "unit", unit: "month", unitDisplay: "long" }).format(n);
   } catch {
     return t("journey.retentionMonths", { n }, "{{n}} months");
   }
@@ -978,11 +978,16 @@ export function ClickRetentionCard({
   notify?: (msg: string, kind?: "info" | "error") => void;
 }) {
   const [value, setValue] = useState<string | null>(null);
+  const [consent, setConsent] = useState<"auto" | "site">("site");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    apiFetch<{ data: { click_retention_months?: number | null } }>(`/v1/programs/${encodeURIComponent(programId)}/guardrails`)
-      .then((r) => live && setValue(r.data.click_retention_months == null ? "" : String(r.data.click_retention_months)))
+    apiFetch<{ data: { click_retention_months?: number | null; consent_policy?: string } }>(`/v1/programs/${encodeURIComponent(programId)}/guardrails`)
+      .then((r) => {
+        if (!live) return;
+        setValue(r.data.click_retention_months == null ? "" : String(r.data.click_retention_months));
+        setConsent(r.data.consent_policy === "auto" ? "auto" : "site");
+      })
       .catch(() => live && setValue(""));
     return () => {
       live = false;
@@ -1007,12 +1012,47 @@ export function ClickRetentionCard({
       setBusy(false);
     }
   };
+  const saveConsent = async (next: "auto" | "site") => {
+    if (busy || !canWrite) return;
+    setBusy(true);
+    const prev = consent;
+    setConsent(next);
+    try {
+      await apiFetch(`/v1/programs/${encodeURIComponent(programId)}/guardrails`, { method: "PUT", body: JSON.stringify({ consentPolicy: next }) });
+      notify?.(t("journey.consentSaved", undefined, "Consent setting saved."));
+    } catch (err) {
+      setConsent(prev);
+      notify?.(err instanceof Error && err.message ? err.message : t("journey.consentFailed", undefined, "Couldn't save the consent setting."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
   if (value == null) return null;
   return (
     <section className="of-card of-stack" style={{ gap: 8 }} aria-labelledby="ofj-retention-title" data-testid="click-retention">
       <h3 id="ofj-retention-title" className="of-card-title" style={{ margin: 0, fontSize: 15 }}>
-        {t("journey.retentionTitle", undefined, "Click data retention")}
+        {t("journey.privacyTitle", undefined, "Privacy & data")}
       </h3>
+      <label style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", gap: 8, alignItems: "start", fontSize: 13, cursor: canWrite ? "pointer" : undefined }}>
+        <input
+          type="checkbox"
+          checked={consent === "auto"}
+          disabled={!canWrite || busy}
+          onChange={(e) => void saveConsent((e.target as { checked?: boolean }).checked ? "auto" : "site")}
+          data-testid="consent-policy"
+          style={{ marginTop: 3 }}
+        />
+        <span>
+          <strong>{t("journey.consentLabel", undefined, "Ask EU and UK visitors first")}</strong>
+          <span className="of-muted" style={{ display: "block", fontSize: 12.5 }}>
+            {t(
+              "journey.consentHelp",
+              undefined,
+              "Visitors from the EU, EEA, UK and Switzerland get nothing stored until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Without consent, a sale on the same page is still credited.",
+            )}
+          </span>
+        </span>
+      </label>
       <p className="of-muted" style={{ margin: 0, fontSize: 13 }}>
         {t(
           "journey.retentionIntro",

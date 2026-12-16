@@ -6,6 +6,8 @@
  * (kept for the click retention period) for channel, country and device.
  */
 
+import { CONSENT_REQUIRED_COUNTRIES } from "@openfiliate/core";
+
 type Scope = { orgId: string; envMode: "live" | "test" };
 
 export type FunnelGroupBy = "partner" | "channel" | "country" | "device";
@@ -301,6 +303,22 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       .bind(...P, from)
       .all<{ event_name: string | null; n: number }>(),
   ]);
+  // EU/UK consent: share of clicks from countries where storing a click id needs consent, against
+  // the consent mode the program's tracking script last reported.
+  const euPh = CONSENT_REQUIRED_COUNTRIES.map(() => "?").join(",");
+  const [euRow, modeRows] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n, SUM(CASE WHEN country_code IN (${euPh}) THEN 1 ELSE 0 END) AS eu FROM attributed_clicks
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= ? AND country_code IS NOT NULL`,
+      )
+      .bind(...CONSENT_REQUIRED_COUNTRIES, ...P, from)
+      .first<{ n: number; eu: number | null }>(),
+    db
+      .prepare("SELECT observed_consent_mode AS mode, observed_consent_at AS at, consent_policy AS policy FROM programs WHERE org_id = ? AND (? IS NULL OR id = ?)")
+      .bind(scope.orgId, opts.programId, opts.programId)
+      .all<{ mode: string | null; at: number | null; policy: string | null }>(),
+  ]);
   const clicks = Number(roll?.clicks ?? 0);
   const prevClicks = Number(rollPrev?.clicks ?? 0);
   const bots = Number(roll?.bots ?? 0);
@@ -348,6 +366,26 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       status: clicks + bots >= 100 && bots / (clicks + bots) > 0.3 ? "warn" : "ok",
       detail: { count: bots },
     },
+    (() => {
+      const withCountry = Number(euRow?.n ?? 0);
+      const eu = Number(euRow?.eu ?? 0);
+      const euShare = withCountry > 0 ? Math.round((eu / withCountry) * 1000) / 1000 : null;
+      const modes = [...new Set(modeRows.results.map((m) => m.mode).filter((m): m is string => Boolean(m)))];
+      const allAuto = modeRows.results.length > 0 && modeRows.results.every((r) => r.policy === "auto");
+      // Protected when every program asks EEA/UK/Swiss visitors for consent ("auto"), or every site's script
+      // runs a consent mode.
+      const asksConsent = allAuto || (modes.length > 0 && modes.every((m) => m !== "none"));
+      const storesWithout = !allAuto && (modes.includes("none") || modes.length === 0);
+      // Warn when EU/UK visitors are a real share of traffic and nothing asks them for consent.
+      const status: HealthStatus = eu >= 20 && (euShare ?? 0) >= 0.05 && storesWithout ? "warn" : eu > 0 && asksConsent ? "ok" : "info";
+      return {
+        id: "eu_consent",
+        unit: "share" as const,
+        value: euShare,
+        status,
+        detail: { euClicks: eu, consentMode: modes.length ? modes.join(",") : "unknown", consentPolicy: allAuto ? "auto" : "site" },
+      };
+    })(),
     {
       id: "sales_by_method",
       unit: "count",

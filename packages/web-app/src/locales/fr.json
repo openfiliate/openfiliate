@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} mois",
     "retentionSaved": "Conservation des clics enregistrée.",
     "retentionFailed": "Impossible d'enregistrer la conservation des clics.",
-    "retentionTitle": "Conservation des données de clics",
     "retentionIntro": "Les clics n'ayant mené à aucun achat sont supprimés après cette période, jamais avant la fin de la fenêtre d'attribution du programme plus 30 jours. Les clics à l'origine d'une vente sont conservés jusqu'à 540 jours après la dernière vente ou le dernier remboursement du client, et chaque vente garde une brève trace de son clic. Les totaux des liens et les décomptes quotidiens sont toujours conservés.",
     "retentionLabel": "Conserver les clics bruts pendant",
     "retentionDefault": "{{months}} (par défaut)",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "La commission revient à {{partner}}, attribuée manuellement ou via l'API.",
     "creditedSentence_deal": "La commission revient à {{partner}} grâce à une opportunité enregistrée par ce partenaire.",
     "creditedSentence_lastClick": "La commission revient à {{partner}} grâce à son lien (dernier clic).",
-    "creditedSentence_firstClick": "La commission revient à {{partner}} grâce à son lien (premier clic)."
+    "creditedSentence_firstClick": "La commission revient à {{partner}} grâce à son lien (premier clic).",
+    "privacyTitle": "Confidentialité et données",
+    "consentLabel": "Demander d’abord aux visiteurs de l’UE et du Royaume-Uni",
+    "consentHelp": "Pour les visiteurs de l’UE, de l’EEE, du Royaume-Uni et de Suisse, rien n’est stocké tant que votre bandeau de consentement n’a pas obtenu leur accord (appelez of('consent', 'granted') ou utilisez data-consent=\"gcm\" ou \"tcf\"). Les autorités de ces pays considèrent que les cookies de suivi d’affiliation nécessitent un consentement. Sans consentement, une vente sur la même page reste attribuée.",
+    "consentSaved": "Paramètre de consentement enregistré.",
+    "consentFailed": "Impossible d’enregistrer le paramètre de consentement."
   },
   "charts": {
     "ciRange": "Plage à 95 % : {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · petit échantillon",
     "showChart": "Afficher sous forme de graphique",
     "showTable": "Afficher sous forme de tableau",
-    "historyLimited": "Affichage des {{days}} derniers jours, l'historique inclus dans votre forfait.",
+    "historyLimited": "Période affichée : {{period}}, l’historique inclus dans votre forfait.",
     "historyUpgrade": "{{plan}} inclut un historique plus long.",
     "unknown": "Inconnu",
     "loadFailed": "Impossible de charger ce rapport.",
@@ -3593,7 +3597,7 @@
     "groupDevice": "Appareil",
     "loading": "Chargement…",
     "funnelChartTitle": "Des clics aux premières ventes",
-    "funnelSummary": "Sur {{clicks}} clics partenaires, {{signups}} inscriptions ont suivi et {{sales}} clients ont effectué un premier achat.",
+    "funnelSummary": "Clics des partenaires : {{clicks}}. Inscriptions : {{signups}}. Clients avec un premier achat : {{sales}}.",
     "colCount": "Nombre",
     "kpiClickToSignup": "Délai médian du premier clic à l'inscription",
     "p90": "Les 10 % les plus lents : {{d}} ou plus",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} vérifications nécessitent votre attention (30 derniers jours).",
     "healthWarn_few": "{{n}} vérifications nécessitent votre attention (30 derniers jours).",
     "healthWarn_many": "{{n}} vérifications nécessitent votre attention (30 derniers jours).",
-    "healthWarn_other": "{{n}} vérifications nécessitent votre attention (30 derniers jours)."
+    "healthWarn_other": "{{n}} vérifications nécessitent votre attention (30 derniers jours).",
+    "health_eu_consent_title": "Les visiteurs de l’UE et du Royaume-Uni donnent leur consentement",
+    "health_eu_consent_ok": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse, et ces visiteurs donnent leur consentement avant tout stockage.",
+    "health_eu_consent_warn": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse, mais les identifiants de clic sont stockés sans demander. Les cookies de suivi d’affiliation y nécessitent un consentement : activez « Demander d’abord aux visiteurs de l’UE et du Royaume-Uni » dans Clients, ou ajoutez data-consent à la balise du script.",
+    "health_eu_consent_info": "{{value}} des clics viennent de l’UE, du Royaume-Uni ou de Suisse. Activez « Demander d’abord aux visiteurs de l’UE et du Royaume-Uni » dans Clients si vous avez des visiteurs là-bas."
   }
 }

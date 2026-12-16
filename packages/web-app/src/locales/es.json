@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} meses",
     "retentionSaved": "Retención de clics guardada.",
     "retentionFailed": "No se pudo guardar la retención de clics.",
-    "retentionTitle": "Retención de datos de clics",
     "retentionIntro": "Los clics que no generaron ninguna compra se eliminan tras este período, nunca antes de la ventana de atribución del programa más 30 días. Los clics que originaron una venta se conservan hasta 540 días después de la última venta o reembolso del cliente, y cada venta guarda un breve registro de su clic. Los totales de los enlaces y los recuentos diarios se conservan siempre.",
     "retentionLabel": "Conservar clics sin procesar durante",
     "retentionDefault": "{{months}} (predeterminado)",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "La comisión es para {{partner}}, asignada manualmente o mediante la API.",
     "creditedSentence_deal": "La comisión es para {{partner}} a través de una oportunidad que registró.",
     "creditedSentence_lastClick": "La comisión es para {{partner}} a través de su enlace (último clic).",
-    "creditedSentence_firstClick": "La comisión es para {{partner}} a través de su enlace (primer clic)."
+    "creditedSentence_firstClick": "La comisión es para {{partner}} a través de su enlace (primer clic).",
+    "privacyTitle": "Privacidad y datos",
+    "consentLabel": "Preguntar primero a los visitantes de la UE y el Reino Unido",
+    "consentHelp": "A los visitantes de la UE, el EEE, el Reino Unido y Suiza no se les guarda nada hasta que tu banner de consentimiento lo permita (llama a of('consent', 'granted') o usa data-consent=\"gcm\" o \"tcf\"). Allí los reguladores consideran que las cookies de seguimiento de afiliados requieren consentimiento. Sin consentimiento, una venta en la misma página se sigue atribuyendo.",
+    "consentSaved": "Ajuste de consentimiento guardado.",
+    "consentFailed": "No se pudo guardar el ajuste de consentimiento."
   },
   "charts": {
     "ciRange": "Rango del 95 %: {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · muestra pequeña",
     "showChart": "Mostrar como gráfico",
     "showTable": "Mostrar como tabla",
-    "historyLimited": "Se muestran los últimos {{days}} días, el historial que incluye tu plan.",
+    "historyLimited": "Periodo mostrado: últimos {{period}}, el historial que incluye tu plan.",
     "historyUpgrade": "{{plan}} incluye más historial.",
     "unknown": "Desconocido",
     "loadFailed": "No se pudo cargar este informe.",
@@ -3593,7 +3597,7 @@
     "groupDevice": "Dispositivo",
     "loading": "Cargando…",
     "funnelChartTitle": "De clics a primeras ventas",
-    "funnelSummary": "De {{clicks}} clics de socios, siguieron {{signups}} registros y {{sales}} clientes hicieron una primera compra.",
+    "funnelSummary": "Clics de socios: {{clicks}}. Registros: {{signups}}. Clientes con una primera compra: {{sales}}.",
     "colCount": "Cantidad",
     "kpiClickToSignup": "Mediana del primer clic al registro",
     "p90": "El 10 % más lento: {{d}} o más",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} comprobaciones requieren atención (últimos 30 días).",
     "healthWarn_few": "{{n}} comprobaciones requieren atención (últimos 30 días).",
     "healthWarn_many": "{{n}} comprobaciones requieren atención (últimos 30 días).",
-    "healthWarn_other": "{{n}} comprobaciones requieren atención (últimos 30 días)."
+    "healthWarn_other": "{{n}} comprobaciones requieren atención (últimos 30 días).",
+    "health_eu_consent_title": "Se pide consentimiento a los visitantes de la UE y el Reino Unido",
+    "health_eu_consent_ok": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza, y a esos visitantes se les pide consentimiento antes de guardar nada.",
+    "health_eu_consent_warn": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza, pero los ID de clic se guardan sin preguntar. Allí las cookies de seguimiento de afiliados requieren consentimiento: activa «Preguntar primero a los visitantes de la UE y el Reino Unido» en Clientes o añade data-consent a la etiqueta del script.",
+    "health_eu_consent_info": "El {{value}} de los clics viene de la UE, el Reino Unido o Suiza. Activa «Preguntar primero a los visitantes de la UE y el Reino Unido» en Clientes si tienes visitantes allí."
   }
 }

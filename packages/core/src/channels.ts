@@ -116,3 +116,25 @@ export function classifyTrafficChannel(input: { utmSource?: string | null; utmMe
   if (medium === "referral" || medium === "app" || medium === "link" || referrer) return "referral";
   return source ? "referral" : "direct";
 }
+
+/**
+ * Countries where storing a partner click id in the visitor's browser needs consent (ePrivacy
+ * Art. 5(3) and its national laws, GDPR): the EEA (EU 27, Iceland, Liechtenstein, Norway), the
+ * United Kingdom and Switzerland. ISO 3166-1 alpha-2, as in the clicks' country_code.
+ */
+export const CONSENT_REQUIRED_COUNTRIES: readonly string[] = [
+  "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL",
+  "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "GB", "CH",
+];
+
+/**
+ * Whether a visitor's click id may only be stored after consent, from the edge's country code
+ * (Cloudflare `CF-IPCountry`). Unknown (`XX`) and Tor (`T1`) count as needing consent; a request with
+ * no country header at all (local development, a proxy without geolocation) does not.
+ */
+export function visitorNeedsConsent(countryHeader: string | null | undefined): boolean {
+  if (countryHeader == null) return false;
+  const c = countryHeader.trim().toUpperCase();
+  if (!c) return false;
+  return c === "XX" || c === "T1" || CONSENT_REQUIRED_COUNTRIES.includes(c);
+}

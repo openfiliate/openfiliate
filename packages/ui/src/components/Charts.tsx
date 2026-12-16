@@ -54,6 +54,15 @@ export function ChartStyles() {
 
 type T = (key: string, vars?: Record<string, string | number>, fallback?: string) => string;
 
+/**
+ * The locale for Intl number and date formatting. Arabic uses Western digits (1, 2, 3), as Microsoft's
+ * Arabic style guide recommends and most Arab markets use; browsers otherwise disagree on the default.
+ */
+export function intlLocale(locale?: string): string | undefined {
+  if (!locale) return locale;
+  return /^ar(-|$)/i.test(locale) && !/-u-.*nu-/.test(locale) ? `${locale}-u-nu-latn` : locale;
+}
+
 /** 95% Wilson score interval for a rate (successes / trials). */
 export function wilsonInterval(successes: number, trials: number): [number, number] | null {
   if (trials <= 0) return null;
@@ -71,7 +80,7 @@ export const SMALL_SAMPLE = { minTrials: 30, minSuccesses: 5 };
 export function formatRate(successes: number, trials: number, t: T, locale?: string): { text: string; small: boolean; title: string } {
   const pct = (v: number) => {
     try {
-      return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: v < 0.1 ? 1 : 0 }).format(v);
+      return new Intl.NumberFormat(intlLocale(locale), { style: "percent", maximumFractionDigits: v < 0.1 ? 1 : 0 }).format(v);
     } catch {
       return `${Math.round(v * 100)}%`;
     }

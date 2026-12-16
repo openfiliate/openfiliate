@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} か月",
     "retentionSaved": "クリックの保持期間を保存しました。",
     "retentionFailed": "クリックの保持期間を保存できませんでした。",
-    "retentionTitle": "クリックデータの保持",
     "retentionIntro": "購入につながらなかったクリックは、この期間の経過後に削除されます。ただし、プログラムのアトリビューション期間に 30 日を加えた期間が過ぎるまでは削除されません。売上につながったクリックは、その顧客の最後の売上または返金から 540 日後まで保持され、各売上にはそのクリックの簡単な記録が残ります。リンクの合計と日別の件数は常に保持されます。",
     "retentionLabel": "生のクリックの保持期間",
     "retentionDefault": "{{months}}（デフォルト）",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "コミッションは {{partner}} に付与されます（手動または API で割り当て）。",
     "creditedSentence_deal": "{{partner}} が登録した案件に基づき、コミッションはこのパートナーに付与されます。",
     "creditedSentence_lastClick": "コミッションは、リンクを通じて {{partner}} に付与されます（ラストクリック）。",
-    "creditedSentence_firstClick": "コミッションは、リンクを通じて {{partner}} に付与されます（ファーストクリック）。"
+    "creditedSentence_firstClick": "コミッションは、リンクを通じて {{partner}} に付与されます（ファーストクリック）。",
+    "privacyTitle": "プライバシーとデータ",
+    "consentLabel": "EU・英国の訪問者には先に同意を求める",
+    "consentHelp": "EU、EEA、英国、スイスからの訪問者については、同意バナーで同意が得られるまで何も保存しません（of('consent', 'granted') を呼び出すか、data-consent=\"gcm\" または \"tcf\" を使います）。これらの地域の規制当局は、アフィリエイト追跡 Cookie には同意が必要だと判断しています。同意がなくても、同じページでの購入は帰属されます。",
+    "consentSaved": "同意の設定を保存しました。",
+    "consentFailed": "同意の設定を保存できませんでした。"
   },
   "charts": {
     "ciRange": "95% 範囲 {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · サンプル少",
     "showChart": "グラフで表示",
     "showTable": "表で表示",
-    "historyLimited": "直近 {{days}} 日間（ご利用のプランに含まれる履歴）を表示しています。",
+    "historyLimited": "表示期間: 直近{{period}}（ご利用のプランに含まれる履歴）",
     "historyUpgrade": "{{plan}} ではより長い履歴をご利用いただけます。",
     "unknown": "不明",
     "loadFailed": "このレポートを読み込めませんでした。",
@@ -3593,7 +3597,7 @@
     "groupDevice": "デバイス",
     "loading": "読み込み中…",
     "funnelChartTitle": "クリックから初回購入まで",
-    "funnelSummary": "{{clicks}} 件のパートナークリックのうち、その後 {{signups}} 件の登録があり、{{sales}} 人の顧客が初回購入しました。",
+    "funnelSummary": "パートナー経由のクリック: {{clicks}}。登録: {{signups}}。初回購入した顧客: {{sales}}。",
     "colCount": "件数",
     "kpiClickToSignup": "初回クリックから登録まで（中央値）",
     "p90": "最も遅い 10%：{{d}} 以上",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} 件のチェックで対応が必要です（過去 30 日間）。",
     "healthWarn_few": "{{n}} 件のチェックで対応が必要です（過去 30 日間）。",
     "healthWarn_many": "{{n}} 件のチェックで対応が必要です（過去 30 日間）。",
-    "healthWarn_other": "{{n}} 件のチェックで対応が必要です（過去 30 日間）。"
+    "healthWarn_other": "{{n}} 件のチェックで対応が必要です（過去 30 日間）。",
+    "health_eu_consent_title": "EU・英国の訪問者に同意を求めている",
+    "health_eu_consent_ok": "クリックの {{value}} が EU・英国・スイスからで、これらの訪問者には保存前に同意を求めています。",
+    "health_eu_consent_warn": "クリックの {{value}} が EU・英国・スイスからですが、クリック ID を同意なしで保存しています。これらの地域ではアフィリエイト追跡 Cookie に同意が必要です。「顧客」で「EU・英国の訪問者には先に同意を求める」をオンにするか、スクリプトタグに data-consent を追加してください。",
+    "health_eu_consent_info": "クリックの {{value}} が EU・英国・スイスからです。これらの地域に訪問者がいる場合は、「顧客」で「EU・英国の訪問者には先に同意を求める」をオンにしてください。"
   }
 }

@@ -3558,7 +3558,6 @@
     "retentionMonths": "{{n}} Monate",
     "retentionSaved": "Klick-Aufbewahrung gespeichert.",
     "retentionFailed": "Klick-Aufbewahrung konnte nicht gespeichert werden.",
-    "retentionTitle": "Aufbewahrung von Klickdaten",
     "retentionIntro": "Klicks, über die niemand gekauft hat, werden nach diesem Zeitraum gelöscht – aber nie vor Ablauf des Attributionsfensters des Programms plus 30 Tage. Klicks, die zu einem Verkauf geführt haben, bleiben bis 540 Tage nach dem letzten Verkauf oder der letzten Erstattung des Kunden erhalten, und zu jedem Verkauf wird ein kurzer Datensatz seines Klicks aufbewahrt. Link-Summen und tägliche Zählungen bleiben immer erhalten.",
     "retentionLabel": "Rohe Klicks aufbewahren für",
     "retentionDefault": "{{months}} (Standard)",
@@ -3567,14 +3566,19 @@
     "creditedSentence_manual": "Die Provision geht an {{partner}}, manuell oder per API zugewiesen.",
     "creditedSentence_deal": "Die Provision geht an {{partner}}, weil dieser Partner den Deal registriert hat.",
     "creditedSentence_lastClick": "Die Provision geht über den eigenen Link an {{partner}} (letzter Klick).",
-    "creditedSentence_firstClick": "Die Provision geht über den eigenen Link an {{partner}} (erster Klick)."
+    "creditedSentence_firstClick": "Die Provision geht über den eigenen Link an {{partner}} (erster Klick).",
+    "privacyTitle": "Datenschutz & Daten",
+    "consentLabel": "EU- und UK-Besucher zuerst fragen",
+    "consentHelp": "Bei Besuchern aus der EU, dem EWR, dem Vereinigten Königreich und der Schweiz wird nichts gespeichert, bis dein Cookie-Banner zustimmt (ruf of('consent', 'granted') auf oder nutze data-consent=\"gcm\" bzw. \"tcf\"). Die Aufsichtsbehörden dort sehen Affiliate-Tracking-Cookies als einwilligungspflichtig an. Ohne Einwilligung wird ein Kauf auf derselben Seite trotzdem zugeordnet.",
+    "consentSaved": "Einwilligungseinstellung gespeichert.",
+    "consentFailed": "Die Einwilligungseinstellung konnte nicht gespeichert werden."
   },
   "charts": {
     "ciRange": "95-%-Bereich {{low}}–{{high}}",
     "smallSample": "{{n}} / {{d}} · kleine Stichprobe",
     "showChart": "Als Diagramm anzeigen",
     "showTable": "Als Tabelle anzeigen",
-    "historyLimited": "Angezeigt werden die letzten {{days}} Tage – der Verlauf, den dein Tarif enthält.",
+    "historyLimited": "Zeitraum: die letzten {{period}} (so viel Verlauf enthält dein Tarif).",
     "historyUpgrade": "{{plan}} enthält einen längeren Verlauf.",
     "unknown": "Unbekannt",
     "loadFailed": "Dieser Bericht konnte nicht geladen werden.",
@@ -3593,7 +3597,7 @@
     "groupDevice": "Gerät",
     "loading": "Wird geladen…",
     "funnelChartTitle": "Von Klicks zu Erstverkäufen",
-    "funnelSummary": "Auf {{clicks}} Partner-Klicks folgten {{signups}} Registrierungen, und {{sales}} Kunden tätigten einen ersten Kauf.",
+    "funnelSummary": "Partnerklicks: {{clicks}}. Registrierungen: {{signups}}. Kunden mit Erstkauf: {{sales}}.",
     "colCount": "Anzahl",
     "kpiClickToSignup": "Median erster Klick bis Registrierung",
     "p90": "Langsamste 10 %: {{d}} oder mehr",
@@ -3654,6 +3658,10 @@
     "healthWarn_two": "{{n}} Prüfungen brauchen Aufmerksamkeit (letzte 30 Tage).",
     "healthWarn_few": "{{n}} Prüfungen brauchen Aufmerksamkeit (letzte 30 Tage).",
     "healthWarn_many": "{{n}} Prüfungen brauchen Aufmerksamkeit (letzte 30 Tage).",
-    "healthWarn_other": "{{n}} Prüfungen brauchen Aufmerksamkeit (letzte 30 Tage)."
+    "healthWarn_other": "{{n}} Prüfungen brauchen Aufmerksamkeit (letzte 30 Tage).",
+    "health_eu_consent_title": "EU- und UK-Besucher werden um Einwilligung gebeten",
+    "health_eu_consent_ok": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz, und diese Besucher werden vor dem Speichern um Einwilligung gebeten.",
+    "health_eu_consent_warn": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz, aber Klick-IDs werden ohne Nachfrage gespeichert. Affiliate-Tracking-Cookies brauchen dort eine Einwilligung: Aktiviere „EU- und UK-Besucher zuerst fragen“ unter Kunden oder ergänze data-consent im Skript-Tag.",
+    "health_eu_consent_info": "{{value}} der Klicks kommen aus der EU, dem Vereinigten Königreich oder der Schweiz. Aktiviere „EU- und UK-Besucher zuerst fragen“ unter Kunden, wenn du dort Besucher hast."
   }
 }
