@@ -20,7 +20,7 @@ import { completion, open, update } from "./commands/misc.mjs";
 import { findResource, logs, resourceCommand } from "./commands/resources.mjs";
 import { skills } from "./commands/skills.mjs";
 import { webhooks } from "./commands/webhooks.mjs";
-import { commandHelp, MAIN_HELP } from "./help.mjs";
+import { commandHelp, helpJson, MAIN_HELP } from "./help.mjs";
 import { EXIT, makeOutput, reportError, usageError } from "./output.mjs";
 import { VERSION } from "./version.mjs";
 
@@ -189,6 +189,12 @@ export async function run(argv, io) {
   }
   if (!name || name === "help") {
     const topic = name === "help" ? args._[1] : null;
+    if (json) {
+      const data = helpJson(topic ? findResource(topic)?.key || topic : null, VERSION);
+      if (!data) return reportError(io, usageError(`No help for "${topic}"`, "Run `openfiliate --help --json`."), { json });
+      out.printJson(data);
+      return EXIT.OK;
+    }
     const text = topic ? commandHelp(findResource(topic)?.key || topic) : MAIN_HELP;
     if (!text) return reportError(io, usageError(`No help for "${topic}"`, "Run `openfiliate --help`."), { json });
     out.data(text);
@@ -202,6 +208,10 @@ export async function run(argv, io) {
   const resource = findResource(name);
   const key = resource ? resource.key : name;
   if (flags.help) {
+    if (json && helpJson(key, VERSION)) {
+      out.printJson(helpJson(key, VERSION));
+      return EXIT.OK;
+    }
     const text = commandHelp(key);
     if (text) {
       out.data(text);

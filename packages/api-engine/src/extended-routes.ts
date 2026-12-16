@@ -747,6 +747,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (
       path === "/v1/mcp" ||
       (path === "/v1/mcp/server-card" && c.req.method === "GET") || // public discovery document (SEP-2127)
+      ((path === "/v1" || path === "/v1/") && c.req.method === "GET") || // public API root (links only)
       path.startsWith("/v1/auth/") ||
       path.startsWith("/v1/sdk/") ||
       path.startsWith("/v1/ingest/") ||

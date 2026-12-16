@@ -23,7 +23,7 @@ The repository is a pnpm TypeScript monorepo. Pure money and attribution logic n
 | `@openfiliate/durable-objects` (`packages/durable-objects`) | `ProgramLedgerDO` (serialized double-entry ledger with an outbox to D1), `CouponCoordinatorDO` (atomic redemption limits) and `LiveStreamDO` (live activity feed). |
 | `@openfiliate/integrations` (`packages/integrations`) | Webhook signature verifiers and normalizers for Stripe, Shopify, Apple App Store (signed JWS), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, WooCommerce and Chargebee, plus payout provider clients. |
 | `@openfiliate/auth` (`packages/auth`) | Sessions (Better Auth, PBKDF2-SHA256 password hashing), scoped API keys (`of_pk_` / `of_sk_`) and six workspace roles: `owner`, `admin`, `partner_manager`, `finance`, `developer`, `viewer`. |
-| `@openfiliate/api-engine` (`packages/api-engine`) | Hono HTTP routes, the payout executor for your own provider keys (`executeMerchantByokBatch`) and the Streamable HTTP MCP server (`/v1/mcp`, 24 tools). |
+| `@openfiliate/api-engine` (`packages/api-engine`) | Hono HTTP routes, the payout executor for your own provider keys (`executeMerchantByokBatch`) and the Streamable HTTP MCP server (`/v1/mcp`, 26 tools). |
 | `@openfiliate/ui`, `@openfiliate/web-app` | React 19 + TanStack Router: merchant console (`/app`), partner portal (`/portal`) and docs (`/docs`). |
 | `apps/self-host` | The single-tenant Cloudflare Worker. Binds D1, R2, KV, a Queue, Workers AI, 3 Durable Objects and 4 Workflows. |
 | `sdks/*`, `cli/*` | Client SDKs, the tracking script, the `openfiliate` developer CLI and the `create-openfiliate` bootstrap CLI. |

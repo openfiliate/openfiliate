@@ -2739,6 +2739,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
 
 /** Routes that are registered but deliberately not documented, with the reason. */
 export const UNDOCUMENTED_ROUTES: Readonly<Record<string, string>> = {
+  "GET /v1/": "Alias of GET /v1 (the API root)",
   "POST /v1/sdk/click": "Legacy alias of POST /v1/sdk/clicks",
   "GET /v1/sdk/coupon/validate": "Legacy alias of GET /v1/sdk/coupons/validate",
   "POST /v1/sdk/coupon/validate": "Legacy alias of POST /v1/sdk/coupons/validate",

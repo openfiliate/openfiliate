@@ -17,7 +17,7 @@ license: "ELv2 (Server) / MIT (SDKs)"
 
 | Path | What it is |
 | --- | --- |
-| `/v1/mcp` (also `/mcp`) | Streamable HTTP MCP server: 24 tools (programs, partners, sales, ledger audit, coupons, fraud queue, payouts preview, messages, contests and more), `skill://` resources and an interactive program summary view. Speaks MCP `2026-07-28` (stateless; clients start with `server/discover`) and, after `initialize`, `2025-11-25`, `2025-06-18` and `2025-03-26`. A call the key isn't allowed to make gets 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`. |
+| `/v1/mcp` (also `/mcp`) | Streamable HTTP MCP server: 26 tools (programs, partners, sales, ledger audit, coupons, fraud queue, payouts preview, messages, contests, integration status, docs search and more), `skill://` resources and an interactive program summary view. Speaks MCP `2026-07-28` (stateless; clients start with `server/discover`) and, after `initialize`, `2025-11-25`, `2025-06-18` and `2025-03-26`. A call the key isn't allowed to make gets 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`. |
 | `/portal/mcp` | The partner MCP server (affiliates and creators acting as themselves; partner tokens only). |
 | `/v1/mcp/server-card`, `/portal/mcp/server-card` | MCP server cards (SEP-2127): name, version, address and protocol versions, readable before connecting. Your instance names its servers after its own hostname (`affiliates.example.com` → `com.example.affiliates/openfiliate`). |
 | `/.well-known/ai-catalog.json` | Lists both server cards, for clients that discover MCP servers by domain. |

@@ -395,3 +395,60 @@ describe("REST auth challenges (RFC 6750 / RFC 9728)", () => {
     );
   });
 });
+
+describe("Rest of the agent surface: API root, problem details, quoted idempotency keys, docs and setup tools", () => {
+  it("answers GET /v1 publicly with where everything is", async () => {
+    const { call } = await setup();
+    const res = await call("/v1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Link")).toContain('rel="service-desc"');
+    const body = (await res.json()) as J;
+    expect(body.object).toBe("api_root");
+    expect(body.links).toMatchObject({ openapi: "https://aff.acme.io/openapi.json", mcp: "https://aff.acme.io/v1/mcp", mcpServerCard: "https://aff.acme.io/v1/mcp/server-card" });
+  });
+
+  it("returns RFC 9457 problem details when asked, and the usual envelope otherwise", async () => {
+    const { call, owner } = await setup();
+    const res = await call("/v1/conversions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: owner, Accept: "application/problem+json" }, body: JSON.stringify({}) });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Content-Type")).toContain("application/problem+json");
+    const p = (await res.json()) as J;
+    expect(p).toMatchObject({ title: "validation_failed", status: 400, instance: "/v1/conversions", code: "validation_failed" });
+    expect(p.type).toBe("https://docs.openfiliate.com/errors#validation_failed");
+    expect(p.errors.map((e: J) => e.pointer)).toContain("#/customerExternalId");
+    expect(typeof p.request_id).toBe("string");
+    const plain = await call("/v1/conversions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: owner }, body: JSON.stringify({}) });
+    expect(plain.headers.get("Content-Type")).toContain("application/json");
+    expect(((await plain.json()) as J).error.code).toBe("validation_failed");
+    // JSON preferred over problem+json: the envelope.
+    const pref = await call("/v1/programs", { headers: { Accept: "application/json, application/problem+json;q=0.5" } });
+    expect(pref.headers.get("Content-Type")).toContain("application/json");
+  });
+
+  it("treats a quoted Idempotency-Key (the draft's sf-string) as the same key", async () => {
+    const { call, owner } = await setup();
+    const body = JSON.stringify({ name: "Quoted", primaryLandingUrl: "https://acme.io" });
+    const a = (await (await call("/v1/programs", { method: "POST", headers: { "Content-Type": "application/json", Authorization: owner, "Idempotency-Key": "quoted-key-1" }, body })).json()) as J;
+    const replay = await call("/v1/programs", { method: "POST", headers: { "Content-Type": "application/json", Authorization: owner, "Idempotency-Key": '"quoted-key-1"' }, body });
+    expect(replay.headers.get("Idempotent-Replayed")).toBe("true");
+    expect(((await replay.json()) as J).data.id).toBe(a.data.id);
+  });
+
+  it("searches the docs and reads a page, and reports setup status as a tool", async () => {
+    const { call, owner, programId } = await setup();
+    const tool = async (name: string, args: J) =>
+      ((await (await call("/v1/mcp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: owner }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()) as J).result;
+    const found = await tool("search_docs", { query: "verify webhook signature", limit: 3 });
+    expect(found.isError).toBeFalsy();
+    expect(found.structuredContent.results.length).toBeGreaterThan(0);
+    expect(found.structuredContent.results[0].markdownUrl).toMatch(/^https:\/\/aff\.acme\.io\/docs\/[a-z0-9-]+\.md$/);
+    const page = await tool("search_docs", { guide: found.structuredContent.results[0].guide });
+    expect(page.structuredContent.markdown).toContain("# ");
+    const bad = await tool("search_docs", { guide: "no-such-page" });
+    expect(bad.isError).toBe(true);
+    const status = await tool("get_integration_status", { programId });
+    expect(status.isError).toBeFalsy();
+    expect(status.structuredContent.program.id).toBe(programId);
+    expect(Array.isArray(status.structuredContent.checks)).toBe(true);
+  });
+});

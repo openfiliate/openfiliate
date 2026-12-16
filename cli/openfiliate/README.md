@@ -33,7 +33,7 @@ Every command has `--help` with examples.
 
 ## Scripts and agents
 
-- `--json` on every command; data on stdout, messages and errors on stderr (JSON errors with `--json`, including `request_id` and `doc_url`).
+- `--json` on every command; data on stdout, messages and errors on stderr (JSON errors with `--json`, including `request_id` and `doc_url`). `openfiliate --help --json` (or `<command> --help --json`) returns the help as data: every command, flag, environment variable and exit code.
 - Never prompts without a TTY or in CI; pass `--yes` for writes and destructive commands.
 - `NO_COLOR` respected. Credentials are never printed (masked as `of_sk_test_…abcd`).
 - Environment: `OPENFILIATE_API_KEY`, `OPENFILIATE_API_URL`, `OPENFILIATE_PROFILE`, `OPENFILIATE_PROGRAM_ID`, `OPENFILIATE_MODE`, `OPENFILIATE_CONFIG_DIR`, `OPENFILIATE_WEBHOOK_SECRET`.

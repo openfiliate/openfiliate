@@ -289,7 +289,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "connect-mcp-to-self-host": {
           heading: "Claude Code, Cursor 및 Antigravity를 셀프 호스팅 Worker에 연결하기",
           paragraphs: [
-            "AI/MCP 게이트웨이를 엔터프라이즈 클라우드 요금제 전용으로 잠가 두는 일반 SaaS 도구와 달리, `@openfiliate/api-engine`은 24개 도구를 갖춘 완전한 Streamable HTTP MCP v2.2 서버(`POST /v1/mcp` 및 `/mcp`), `skill://` Skills-over-MCP 리소스, 그리고 SEP-1865 Program Pulse UI를 셀프 호스팅 Worker 내부에 직접 내장하고 있습니다.",
+            "AI/MCP 게이트웨이를 엔터프라이즈 클라우드 요금제 전용으로 잠가 두는 일반 SaaS 도구와 달리, `@openfiliate/api-engine`은 26개 도구를 갖춘 완전한 Streamable HTTP MCP v2.2 서버(`POST /v1/mcp` 및 `/mcp`), `skill://` Skills-over-MCP 리소스, 그리고 SEP-1865 Program Pulse UI를 셀프 호스팅 Worker 내부에 직접 내장하고 있습니다.",
             "`/app`에서 범위가 지정된 `of_sk_live_...` API 키(예: `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`)를 발급하고 MCP 클라이언트를 `{{API_ORIGIN}}/v1/mcp`에 연결하세요:",
           ],
         },

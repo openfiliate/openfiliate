@@ -328,3 +328,57 @@ export function commandHelp(name) {
   const h = COMMAND_HELP[name];
   return h ? `${h}\n\nRun \`openfiliate --help\` for global flags, environment variables and exit codes.` : null;
 }
+
+/** Exit codes, as documented in GLOBAL_HELP and the README (part of the CLI's contract). */
+export const EXIT_CODES = {
+  0: "ok",
+  1: "error",
+  2: "usage",
+  3: "not signed in / auth",
+  4: "API refused the request (4xx)",
+  5: "network or server error (5xx)",
+  6: "a check failed (doctor, test, webhook forward)",
+  130: "cancelled",
+};
+
+/**
+ * `--help --json`: the same help as data, for agents and scripts. Without a topic: every command with
+ * its summary and full help, the global flags, environment variables and exit codes.
+ */
+export function helpJson(topic, version) {
+  if (topic) {
+    const h = COMMAND_HELP[topic];
+    return h ? { command: topic, help: h } : null;
+  }
+  const commands = [];
+  for (const line of MAIN_HELP.split("\n")) {
+    const m = /^  ([a-z][a-z0-9-]*)\s{2,}(.+)$/.exec(line);
+    if (m && !commands.some((c) => c.name === m[1])) commands.push({ name: m[1], summary: m[2].trim(), ...(COMMAND_HELP[m[1]] ? { help: COMMAND_HELP[m[1]] } : {}) });
+  }
+  const section = (title) => {
+    const block = GLOBAL_HELP.split(/\n\n/).find((b) => b.startsWith(title)) ?? "";
+    return block.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+  };
+  const flags = section("Global flags").map((l) => {
+    const m = /^((?:-\w, )?--[\w-]+(?: [A-Z]+)?(?: \| --[\w-]+)?)\s{2,}(.+)$/.exec(l);
+    return m ? { flag: m[1], description: m[2] } : { flag: l, description: "" };
+  });
+  const environment = section("Environment").flatMap((l) =>
+    [...l.matchAll(/([A-Z][A-Z0-9_]+)\s+(.+?)(?=\s{3,}[A-Z][A-Z0-9_]+\s|$)/g)].map((m) => ({ name: m[1], description: m[2].trim() })),
+  );
+  return {
+    name: "openfiliate",
+    package: "@openfiliate/cli",
+    version,
+    usage: "openfiliate <command> [subcommand] [flags]",
+    commands,
+    globalFlags: flags,
+    environment,
+    exitCodes: EXIT_CODES,
+    notes: [
+      "Data goes to stdout and messages to stderr; with --json every command prints one JSON document, and errors are JSON on stderr.",
+      "Never prompts without a terminal or in CI; pass --yes for writes.",
+      "On a machine without a browser, `openfiliate login` uses device sign-in and prints an action_required JSON line on stderr for agents to relay.",
+    ],
+  };
+}

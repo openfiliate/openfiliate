@@ -268,7 +268,7 @@ export const PLAYGROUND_ENDPOINT_PRESETS: ReadonlyArray<PlaygroundEndpointPreset
     path: "/v1/mcp",
     originKind: "api",
     authKind: "secret",
-    summary: "List all 24 Remote MCP tools (JSON-RPC 2.0)",
+    summary: "List all 26 Remote MCP tools (JSON-RPC 2.0)",
     tag: "OAuth 2.1 & Remote MCP",
     requiredScope: "programs:read",
     sampleBody: {
@@ -282,7 +282,7 @@ export const PLAYGROUND_ENDPOINT_PRESETS: ReadonlyArray<PlaygroundEndpointPreset
         jsonrpc: "2.0",
         id: 1,
         result: {
-          toolsCount: 24,
+          toolsCount: 26,
           tools: [
             { name: "list_programs", description: "List partner programs in workspace" },
             { name: "get_program_metrics", description: "Query attributed revenue, CVR, clicks, and Web vs iOS/Android split" },
@@ -1651,7 +1651,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
         post: {
           tags: ["OAuth 2.1 & Remote MCP"],
           operationId: "invokeMcpJsonRpc",
-          summary: "Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (24 tools)",
+          summary: "Streamable HTTP Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (26 tools)",
           description:
             "Speaks MCP 2026-07-28 (stateless: every request carries `params._meta[\"io.modelcontextprotocol/protocolVersion\"]` and `clientCapabilities`, with matching `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers; start with `server/discover`) and, after an `initialize` handshake, 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05. Each JSON-RPC item is checked on its own: `tools/list` shows only the tools the credential may call, and a `tools/call` needs that tool's permission (e.g. `send_partner_message` needs `affiliates:write`). A tool that runs and fails returns `isError: true` with `structuredContent.error = { code, message, retryable, nextStep }`. A missing permission is answered with 403 and `WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"<permission>\"` so OAuth clients can ask for it.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
@@ -1675,6 +1675,29 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           summary: "End the MCP session named in `Mcp-Session-Id`",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: [] }],
           responses: { "200": { description: "`{ terminated: true, sessionId }`" }, "401": { description: "Missing or invalid key/token" } },
+        },
+      },
+      "/v1": {
+        get: {
+          tags: ["Developers"],
+          operationId: "getApiRoot",
+          summary: "API root: where the OpenAPI document, docs, MCP servers and auth metadata are",
+          description: "Public. The same links are in RFC 8631 `Link` headers (`service-desc`, `service-doc`, `describedby`, `status`, `api-catalog`).",
+          security: [],
+          responses: {
+            "200": {
+              description: "Links",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { object: { type: "string", const: "api_root" }, name: { type: "string" }, version: { type: "string" }, authentication: { type: "string" }, conventions: { type: "string" }, links: { type: "object", additionalProperties: { type: "string" } } },
+                    required: ["object", "links"],
+                  },
+                },
+              },
+            },
+          },
         },
       },
       "/v1/mcp/server-card": {

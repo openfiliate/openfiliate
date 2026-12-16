@@ -1,3 +1,4 @@
+import { readIdempotencyKey } from "./idempotency-key.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -660,6 +661,44 @@ export async function authenticatePortalAffiliate(
 /** Every API error code is documented here (anchor = the code). */
 export const PUBLIC_ERRORS_DOC_URL = "https://docs.openfiliate.com/errors";
 
+/** True when the client asks for RFC 9457 problem details at least as much as for plain JSON. */
+export function prefersProblemJson(accept: string | undefined): boolean {
+  if (!accept || !/application\/problem\+json/i.test(accept)) return false;
+  const q = (type: RegExp) => {
+    const part = accept.split(",").find((p) => type.test(p.split(";")[0]!.trim()));
+    if (!part) return -1;
+    const m = /;\s*q=([0-9.]+)/i.exec(part);
+    return m ? Number(m[1]) : 1;
+  };
+  return q(/^application\/problem\+json$/i) >= q(/^application\/json$/i);
+}
+
+/**
+ * The `{ error }` envelope as RFC 9457 problem details: `type` is the error's documentation URL,
+ * `title` the stable code, `detail` the message; the envelope's fields stay as extension members
+ * (`code`, `request_id`, `doc_url`, `required_scope`…), and per-field problems become
+ * `errors: [{ detail, pointer: "#/field", field }]`.
+ */
+export function toProblemDetails(error: Record<string, unknown>, status: number, instance: string): Record<string, unknown> {
+  const { code, message, errors, ...rest } = error;
+  const fieldErrors = Array.isArray(errors)
+    ? (errors as Array<Record<string, unknown>>).map((e) => ({
+        detail: String(e.message ?? ""),
+        ...(typeof e.field === "string" ? { pointer: `#/${e.field.replace(/\./g, "/")}`, field: e.field } : {}),
+      }))
+    : undefined;
+  return {
+    type: typeof error.doc_url === "string" ? error.doc_url : `${PUBLIC_ERRORS_DOC_URL}#${encodeURIComponent(String(code))}`,
+    title: String(code),
+    status,
+    detail: String(message ?? ""),
+    instance,
+    code,
+    ...rest,
+    ...(fieldErrors ? { errors: fieldErrors } : {}),
+  };
+}
+
 /** Error codes that mean "this credential lacks a scope" (engine keys and Cloud OAuth tokens). */
 export const REST_SCOPE_ERROR_CODES = new Set(["insufficient_api_key_scope", "forbidden_insufficient_scope", "insufficient_scope"]);
 
@@ -865,6 +904,14 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       headers.delete("Content-Length");
       headers.set("X-Request-Id", requestId);
       if (challenge) headers.set("WWW-Authenticate", challenge);
+      // RFC 9457 problem details for clients that ask for them (`Accept: application/problem+json`);
+      // everyone else keeps the `{ error: { code, message, … } }` envelope.
+      if (prefersProblemJson(c.req.header("Accept"))) {
+        headers.set("Content-Type", "application/problem+json; charset=utf-8");
+        headers.append("Vary", "Accept");
+        c.res = new Response(JSON.stringify(toProblemDetails(body.error as Record<string, unknown>, res.status, reqUrl.pathname)), { status: res.status, statusText: res.statusText, headers });
+        return;
+      }
       c.res = new Response(JSON.stringify(body), { status: res.status, statusText: res.statusText, headers });
       return;
     }
@@ -936,7 +983,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   // secrets (API keys, webhook signing secrets) are deliberately excluded so no secret is cached.
   const GENERIC_IDEMPOTENT_POSTS = new Set(["/v1/affiliates", "/v1/coupons", "/v1/links", "/v1/programs", "/v1/leads", "/v1/customers", "/v1/creatives"]);
   app.use("*", async (c, next) => {
-    const key = c.req.header("Idempotency-Key")?.trim();
+    const key = readIdempotencyKey(c.req.raw)?.trim();
     const path = new URL(c.req.url).pathname;
     if (c.req.method !== "POST" || !key || !GENERIC_IDEMPOTENT_POSTS.has(path)) return next();
     if (key.length > 255) {
@@ -5790,7 +5837,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         reason: body.reason ?? "",
         holdWindow: useHold,
         portalOrigin: new URL(c.req.url).origin,
-        idempotencyKey: c.req.header("Idempotency-Key") ?? body.idempotencyKey,
+        idempotencyKey: readIdempotencyKey(c.req.raw) ?? body.idempotencyKey,
       });
       return c.json({ data: res.commission, status: res.status, duplicate: Boolean(res.duplicate) }, res.duplicate ? 200 : 201);
     } catch (err) {
@@ -5944,7 +5991,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // idempotencyKey) identifies the sale, so a client that sends a fresh Idempotency-Key header on
     // every retry still cannot record the same sale twice. The header is only the fallback.
     const idemKey =
-      body.externalEventId ?? body.idempotencyKey ?? c.req.header("Idempotency-Key") ?? `api:${body.externalOrderId}`;
+      body.externalEventId ?? body.idempotencyKey ?? readIdempotencyKey(c.req.raw) ?? `api:${body.externalOrderId}`;
 
     const res = await service.processConversion(db, ctx, {
       programId: body.programId,
@@ -6014,7 +6061,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
     // A partial refund is only recognised as a retry by its key: without one, a retried request would
     // claw the partner's commission back twice. Full refunds are naturally idempotent.
-    const refundKey = c.req.header("Idempotency-Key") ?? body.externalRefundId ?? body.idempotencyKey;
+    const refundKey = readIdempotencyKey(c.req.raw) ?? body.externalRefundId ?? body.idempotencyKey;
     if (body.fullRefund !== true && !(typeof refundKey === "string" && refundKey.trim().length > 0)) {
       return c.json(
         validationErrorBody([
@@ -6038,7 +6085,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         isOriginalCurrency: body.isOriginalCurrency ?? Boolean(explicitCurrency),
         fullRefund: body.fullRefund,
         reason: body.reason,
-        idempotencyKey: c.req.header("Idempotency-Key") ?? body.externalRefundId ?? body.idempotencyKey ?? undefined,
+        idempotencyKey: readIdempotencyKey(c.req.raw) ?? body.externalRefundId ?? body.idempotencyKey ?? undefined,
       });
       // Manual reversals are money movement: who did it and why goes in the audit log.
       await service
@@ -6157,7 +6204,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const res = await service.processDisputeWon(db, ctx, {
       conversionId: convId,
       reason: body.reason ?? "merchant_dispute_won_reinstatement",
-      idempotencyKey: c.req.header("Idempotency-Key") ?? body.idempotencyKey ?? undefined,
+      idempotencyKey: readIdempotencyKey(c.req.raw) ?? body.idempotencyKey ?? undefined,
     });
     if (res.refusedReason === "conversion_rejected") {
       return c.json({ error: { code: "conversion_rejected", message: "This conversion was rejected, so it can't be reinstated." } }, 409);
@@ -6294,7 +6341,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .first<ProgramRow>();
     if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
 
-    const idemHeader = (c.req.header("Idempotency-Key") ?? body.idempotencyKey ?? "").trim();
+    const idemHeader = (readIdempotencyKey(c.req.raw) ?? body.idempotencyKey ?? "").trim();
     // A dry run only previews; it never claims the idempotency key.
     const idemScopeKey =
       idemHeader && body.dryRun !== true ? `payout_batch:${ctx.orgId}:${program.id}:${ctx.envMode}:${idemHeader}` : null;
@@ -7679,7 +7726,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
     const ccy = body.currency?.trim().toUpperCase();
     if (ccy !== undefined && !/^[A-Z]{3}$/.test(ccy)) errors.push({ field: "currency", message: "currency must be a 3-letter ISO 4217 code" });
-    const refundKey = (body.refundId ?? body.idempotencyKey ?? c.req.header("Idempotency-Key") ?? "").trim();
+    const refundKey = (body.refundId ?? body.idempotencyKey ?? readIdempotencyKey(c.req.raw) ?? "").trim();
     if (!refundKey) errors.push({ field: "refundId", message: "refundId (or an Idempotency-Key header) is required so retries never claw back twice" });
     if (errors.length) return c.json(validationErrorBody(errors), 400);
     const res = await service.ingestBillingEvent(db, ctx, prog.id, {
@@ -11095,6 +11142,52 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
   app.get("/portal/mcp/server-card", (c) =>
     serveDiscoveryJson(buildPartnerMcpServerCardJson(discoveryCtx(new URL(c.req.url).origin)), MCP_SERVER_CARD_MEDIA_TYPE),
   );
+  // The API root: a public map of where everything is, for agents that start from the base URL
+  // (RFC 8631 Link relations in the headers, the same links in the body).
+  for (const rootPath of ["/v1", "/v1/"] as const) {
+    app.get(rootPath, (c) => {
+      const origin = new URL(c.req.url).origin;
+      const cloud = /^https:\/\/app\.openfiliate\.com$/.test(origin);
+      const docs = cloud ? "https://docs.openfiliate.com" : `${origin}/docs`;
+      const links = {
+        openapi: `${origin}/openapi.json`,
+        docs: cloud ? `${docs}/api-reference` : docs,
+        llmsTxt: `${docs}/llms.txt`,
+        errors: `${PUBLIC_ERRORS_DOC_URL}`,
+        whoami: `${origin}/v1/whoami`,
+        mcp: `${origin}/v1/mcp`,
+        mcpServerCard: `${origin}/v1/mcp/server-card`,
+        partnerMcp: `${origin}/portal/mcp`,
+        ...(cloud
+          ? {
+              oauthProtectedResource: `${origin}/.well-known/oauth-protected-resource/v1`,
+              apiCatalog: `${origin}/.well-known/api-catalog`,
+              status: "https://status.openfiliate.com/",
+            }
+          : {}),
+      };
+      c.header(
+        "Link",
+        [
+          `<${links.openapi}>; rel="service-desc"; type="application/vnd.oai.openapi+json"`,
+          `<${links.docs}>; rel="service-doc"`,
+          `<${links.llmsTxt}>; rel="describedby"; type="text/plain"`,
+          ...(cloud ? [`<${links.status}>; rel="status"`, `<${links.apiCatalog}>; rel="api-catalog"`] : []),
+        ].join(", "),
+      );
+      c.header("Access-Control-Allow-Origin", "*");
+      c.header("Cache-Control", "public, max-age=3600");
+      return c.json({
+        object: "api_root",
+        name: "OpenFiliate API",
+        version: "v1",
+        authentication:
+          "Send `Authorization: Bearer <key>`: a secret key (`of_sk_test_…` / `of_sk_live_…`, server only) or an OAuth access token. GET /v1/whoami shows what a credential can do.",
+        conventions: "Amounts are integer minor units (4900 = $49.00). Errors are `{ error: { code, message, doc_url, request_id } }` (or RFC 9457 problem details with `Accept: application/problem+json`). Send `Idempotency-Key` on creates.",
+        links,
+      });
+    });
+  }
   app.get("/.well-known/ai-catalog.json", (c) => serveDiscoveryJson(buildAiCatalogJson(discoveryCtx(new URL(c.req.url).origin)), AI_CATALOG_MEDIA_TYPE));
 
   for (const mcpPath of ["/mcp", "/v1/mcp"] as const) {

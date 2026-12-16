@@ -1214,3 +1214,20 @@ describe("security review follow-up: init .gitignore and webhook secrets", () =>
     expect(fs.readFileSync(path.join(tmp, ".env"), "utf8").match(/OPENFILIATE_WEBHOOK_SECRET=/g)).toHaveLength(1);
   });
 });
+
+describe("help as data (--help --json)", () => {
+  it("lists every command with its help, the global flags, environment variables and exit codes", async () => {
+    const a = makeIo({});
+    expect(await run(["--help", "--json"], a.io)).toBe(0);
+    const help = JSON.parse(a.out.stdout);
+    expect(help).toMatchObject({ name: "openfiliate", package: "@openfiliate/cli" });
+    expect(help.commands.map((c: { name: string }) => c.name)).toEqual(expect.arrayContaining(["login", "init", "doctor", "mcp", "skills", "api"]));
+    expect(help.commands.find((c: { name: string }) => c.name === "login").help).toContain("--device");
+    expect(help.globalFlags.map((f: { flag: string }) => f.flag)).toContain("--json");
+    expect(help.environment.map((e: { name: string }) => e.name)).toContain("OPENFILIATE_API_KEY");
+    expect(help.exitCodes["3"]).toContain("auth");
+    const b = makeIo({});
+    expect(await run(["login", "--help", "--json"], b.io)).toBe(0);
+    expect(JSON.parse(b.out.stdout).command).toBe("login");
+  });
+});

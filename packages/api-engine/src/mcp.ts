@@ -8,6 +8,7 @@ import {
   normalizeEmail,
   renderDocGuideMarkdown,
   resolveDocGuideSlug,
+  searchDocCatalog,
   sha256Hex,
   timingSafeEqualString,
   PROGRAM_TEMPLATES,
@@ -96,7 +97,8 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "5. Money Movement: `grant_manual_bonus` is two-step — call with `dryRun: true` (default) to get a preview and `confirmToken`, show it to the user, and only after approval call again with `dryRun: false` and the token (valid 10 minutes).",
   "6. Errors: Failed calls return `isError: true` with `structuredContent.error = { code, message, retryable, nextStep }`. Do what `nextStep` says (e.g. call list_programs for a valid programId); unknown argument names are rejected with the valid list. Retry unchanged only when `retryable` is true.",
   "7. Test vs live mode: every result reflects ONE mode, shown as `envMode` (`test` or `live`). The mode comes from the credential (test keys start `of_sk_test_`, OAuth grants use the console's mode). Test data never pays anyone; say which mode you are in when reporting numbers.",
-  "8. Setting up tracking in a codebase: use the `set-up-tracking` prompt or read `openfiliate://integration-status` (per program: `openfiliate://programs/{programId}/integration-status`). It returns the program's publishable key, the exact snippets to add, what is already working, and the next steps.",
+  "8. Setting up tracking in a codebase: call `get_integration_status` (or use the `set-up-tracking` prompt, or read `openfiliate://integration-status`). It returns the program's publishable key, the exact snippets to add, what is already working, and the next steps.",
+  "9. Questions about how OpenFiliate works (providers, SDKs, webhooks, payouts, tax): `search_docs` finds the right page; pass `guide` to read it in full.",
 ].join("\n");
 
 export const MUTATING_MCP_TOOLS = new Set([
@@ -151,6 +153,9 @@ export const MCP_TOOL_REQUIRED_PERMISSION: Record<string, RbacPermission> = {
   create_partner_contest: "affiliates:write",
   // Same as POST /v1/programs.
   create_program: "programs:write",
+  // Read-only: what the integration-status resource needs; the docs are public (lowest read scope).
+  get_integration_status: "programs:read",
+  search_docs: "programs:read",
 };
 
 /**
@@ -991,6 +996,62 @@ const MCP_TOOLS = [
         next: { type: "string" },
       },
       required: ["id", "name", "slug"],
+    },
+  },
+  {
+    name: "get_integration_status",
+    title: "Get Integration Status & Setup Snippets",
+    description:
+      "What a codebase needs to track a program, and what already works: the mode (test or live), the program, its publishable key (browser-safe, never a secret key), copy-paste snippets with real values, checks for clicks, orders, payment-provider connection and webhooks in the last 30 days, and the next steps. Without programId it uses the credential's default program.",
+    annotations: { ...READ_ANNOTATIONS, title: "Get Integration Status & Setup Snippets" },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { programId: { type: "string", description: "Program ID (`prg_…`); optional." } },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        envMode: { type: "string", enum: ["live", "test"] },
+        program: { type: "object" },
+        publishableKey: { type: ["string", "null"] },
+        checks: { type: "array", items: { type: "object" } },
+        snippets: { type: "object" },
+        nextSteps: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "search_docs",
+    title: "Search OpenFiliate Docs",
+    description:
+      "Searches the OpenFiliate documentation (setup, payment providers, SDKs, API, webhooks, payouts, tax, MCP) and returns the best-matching pages with a snippet each. Pass `guide` (a page id from the results, e.g. `stripe`) instead of `query` to get that whole page as Markdown.",
+    annotations: { ...READ_ANNOTATIONS, title: "Search OpenFiliate Docs" },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        query: { type: "string", minLength: 2, maxLength: 200, description: "What to look for, in plain words (e.g. `verify webhook signature`)." },
+        guide: { type: "string", maxLength: 80, description: "A page id to read in full instead of searching." },
+        limit: { type: "integer", minimum: 1, maximum: 10, description: "How many pages to return (default 5)." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        results: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { guide: { type: "string" }, title: { type: "string" }, section: { type: ["string", "null"] }, snippet: { type: "string" }, url: { type: "string" }, markdownUrl: { type: "string" } },
+            required: ["guide", "title", "url"],
+          },
+        },
+        guide: { type: "string" },
+        markdown: { type: "string" },
+        truncated: { type: "boolean" },
+        index: { type: "string" },
+      },
     },
   },
 ];
@@ -3036,6 +3097,38 @@ export async function handleMcpRequest(
           templateId: (res.body.templateId as string | undefined) ?? null,
           next: "Open the program in the console to review it, publish its recruiting page, and install tracking (read openfiliate://programs/{programId}/integration-status).",
         };
+      } else if (toolName === "get_integration_status") {
+        data = await buildIntegrationStatus(db, ctx, originUrl, args.programId, {
+          canReadConversions: !actor || hasActorPermission(actor, "conversions:read"),
+        });
+      } else if (toolName === "search_docs") {
+        const docsOrigin = /^https:\/\/(app\.)?openfiliate\.com$/.test(originUrl) ? "https://docs.openfiliate.com" : `${originUrl.replace(/\/+$/, "")}/docs`;
+        const docCtx = { apiOrigin: originUrl, docsOrigin, trackingOrigin: "https://t.openfiliate.com", shortOrigin: "https://go.openfiliate.com" };
+        const guideArg = typeof args.guide === "string" ? args.guide.trim() : "";
+        if (guideArg) {
+          const resolved = resolveDocGuideSlug(guideArg.replace(/\.md$/i, ""));
+          if (!resolved) throw new McpToolError("invalid_arguments", `Unknown docs page '${guideArg}'. Search with \`query\` to find page ids.`);
+          const md = renderDocGuideMarkdown(resolved, docCtx);
+          const LIMIT = 40_000;
+          data = { guide: resolved, url: `${docsOrigin}/${resolved}`, markdown: md.slice(0, LIMIT), truncated: md.length > LIMIT, index: `${docsOrigin}/llms.txt` };
+        } else {
+          const query = typeof args.query === "string" ? args.query.trim() : "";
+          if (query.length < 2) throw new McpToolError("invalid_arguments", "Send `query` (what to look for) or `guide` (a page id). Nothing was changed.");
+          const limit = Math.min(10, Math.max(1, Number(args.limit) || 5));
+          const results: Array<Record<string, unknown>> = [];
+          for (const hit of searchDocCatalog(query, 30)) {
+            if (results.length >= limit || results.some((r) => r.guide === hit.guideId)) continue;
+            results.push({
+              guide: hit.guideId,
+              title: hit.guideTitle,
+              section: hit.sectionHeading ?? null,
+              snippet: hit.snippet,
+              url: `${docsOrigin}/${hit.guideId}${hit.sectionId ? `#${hit.sectionId}` : ""}`,
+              markdownUrl: `${docsOrigin}/${hit.guideId}.md`,
+            });
+          }
+          data = { results, index: `${docsOrigin}/llms.txt`, ...(results.length === 0 ? { nextStep: "No page matched. Try other words, or read the index of every page." } : {}) };
+        }
       } else {
         return {
           jsonrpc: "2.0",

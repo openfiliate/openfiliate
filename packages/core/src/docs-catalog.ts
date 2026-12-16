@@ -1514,7 +1514,7 @@ jobs:
     title: "AI Assistants: Remote MCP Server, Agent Skills and llms.txt",
     shortTitle: "AI assistants & MCP",
     summary:
-      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (24 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
+      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (26 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     callouts: [
@@ -2034,7 +2034,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
             ["`POST /v1/webhooks/:id/rotate-secret`", "`developers:write`", "Rotate a webhook signing secret; the old one keeps working for 24 hours."],
             ["`GET /v1/ledger/entries`", "`ledger:read`", "Inspect immutable double-entry ledger journal lines."],
             ["`POST /v1/payout-batches`", "`payouts:execute`", "Run a payout batch (`dryRun: true` previews it); partners missing a required tax form are held."],
-            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (24 tools, including `search_partners` & `search_conversions`)."],
+            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (26 tools, including `search_partners` & `search_conversions`)."],
           ],
         },
       },
@@ -2376,7 +2376,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "- Work in test mode first: use test keys (`of_pk_test_…` in the browser or app, `of_sk_test_…` on the server). Test data is separate from live data and never pays anyone. Switch to live keys only when the user asks.",
     `- The SDK packages (npm, PyPI, Go and others) are not published yet. In the browser use the script tag (\`<script async src="${trackingOrigin}/of.js" data-key="of_pk_test_…"></script>\`); on servers call the REST API over HTTPS (\`POST ${apiOrigin}/v1/conversions\` with \`Authorization: Bearer of_sk_…\`).`,
     "- Never put a secret key (`of_sk_…`) in browser or mobile code. Amounts are integer minor units (`4900` = $49.00). Send an `Idempotency-Key` with every sale so retries are not counted twice.",
-    `- Errors are \`{ "error": { "code", "message" } }\`; every code with its fix: ${docsOrigin}${locPrefix}/errors.md. Scopes each route needs: ${docsOrigin}${locPrefix}/scopes.md.`,
+    `- Errors are \`{ "error": { "code", "message" } }\` (RFC 9457 problem details with \`Accept: application/problem+json\`); every code with its fix: ${docsOrigin}${locPrefix}/errors.md. Scopes each route needs: ${docsOrigin}${locPrefix}/scopes.md. \`GET ${apiOrigin}/v1\` lists where the OpenAPI document, MCP servers and auth metadata are.`,
     `- Remote MCP server: ${apiOrigin}/v1/mcp (OAuth sign-in on OpenFiliate Cloud; see ${docsOrigin}${locPrefix}/ai.md). It speaks MCP 2026-07-28 (stateless; start with \`server/discover\`) and, after \`initialize\`, 2025-11-25 and earlier. A missing permission returns 403 with \`WWW-Authenticate: Bearer error="insufficient_scope", scope="…"\`.`,
     `- Partner MCP server (for affiliates and creators, acting as the partner, never the brand): ${apiOrigin}/portal/mcp. Partners sign in with their partner account (scopes \`portal:read\` / \`portal:write\`); brand keys are refused there. See ${docsOrigin}${locPrefix}/ai.md#partner-mcp.`,
     `- Developers and coding agents: follow ${docsOrigin}${locPrefix}/developer-quickstart.md. Otherwise start with ${docsOrigin}${locPrefix}/quickstart.md. Add \`.md\` to any page URL, or send \`Accept: text/markdown\`, to get Markdown.`,

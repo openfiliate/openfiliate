@@ -26,3 +26,5 @@
 | `list_trademark_findings` | `programs:read` | `readOnly`, `idempotent` | Ads bidding on the program's brand keywords that lead to a partner, plus monitoring status. |
 | `create_partner_contest` | `affiliates:write` | `write` | Time-boxed contest ranked by sales, revenue or commission; pay prizes with `grant_manual_bonus`. |
 | `create_program` | `programs:write` | `write` | Create a program, optionally from a template (`templateId`: `saas_recurring`, `saas_one_time`, `ecommerce_per_order`, `creator_coupon`, `b2b_bounty`, `two_sided_referral`); fields passed win over the template. Confirm name, site and commission with the user first. |
+| `get_integration_status` | `programs:read` | `readOnly`, `idempotent` | Publishable key, setup snippets with real values, what already works (clicks, orders, provider, webhooks) and next steps for one program. |
+| `search_docs` | `programs:read` | `readOnly`, `idempotent` | Search the docs (best pages with snippets), or pass `guide` to read one page as Markdown. |

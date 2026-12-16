@@ -451,7 +451,7 @@ export const DE_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "connect-mcp-to-self-host": {
           heading: "Claude Code, Cursor & Antigravity mit deinem selbstgehosteten Worker verbinden",
           paragraphs: [
-            "Anders als SaaS-Anbieter, die KI-/MCP-Gateways hinter Enterprise-Cloud-Tarifen sperren, bettet `@openfiliate/api-engine` den kompletten Streamable-HTTP-MCP-v2.2-Server mit 24 Tools (`POST /v1/mcp` & `/mcp`), `skill://`-Skills-over-MCP-Ressourcen und die SEP-1865-Program-Pulse-UI direkt in deinen selbstgehosteten Worker ein.",
+            "Anders als SaaS-Anbieter, die KI-/MCP-Gateways hinter Enterprise-Cloud-Tarifen sperren, bettet `@openfiliate/api-engine` den kompletten Streamable-HTTP-MCP-v2.2-Server mit 26 Tools (`POST /v1/mcp` & `/mcp`), `skill://`-Skills-over-MCP-Ressourcen und die SEP-1865-Program-Pulse-UI direkt in deinen selbstgehosteten Worker ein.",
             "Erstelle in `/app` einen berechtigungsbeschränkten API-Key `of_sk_live_...` (zum Beispiel `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`) und richte deinen MCP-Client auf `{{API_ORIGIN}}/v1/mcp` ein:",
           ],
         },

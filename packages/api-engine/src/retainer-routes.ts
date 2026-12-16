@@ -1,3 +1,4 @@
+import { readIdempotencyKey } from "./idempotency-key.js";
 import type { Context, Hono } from "hono";
 import { createId, sha256Hex, systemTenantContext } from "@openfiliate/core";
 import { requireSigningSecret } from "./auth.js";
@@ -287,7 +288,7 @@ export function registerRetainerRoutes(
     }
     // Idempotency-Key: a retried request (same key, same workspace) returns the retainer it created
     // instead of setting up a second one (and paying a second first instalment).
-    const idemKey = c.req.header("Idempotency-Key")?.trim() ?? "";
+    const idemKey = readIdempotencyKey(c.req.raw)?.trim() ?? "";
     if (idemKey.length > 255) return fail("Idempotency-Key", "Idempotency-Key must be at most 255 characters.");
     let scopeKey: string | null = null;
     let requestHash = "";

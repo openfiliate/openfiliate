@@ -23,6 +23,14 @@
     "class": "public",
     "reason": "marketing / docs / SPA shell / discovery document"
   },
+  "GET /v1": {
+    "class": "public",
+    "reason": "API root: links to the OpenAPI document, docs, MCP and auth metadata; no workspace data"
+  },
+  "GET /v1/": {
+    "class": "public",
+    "reason": "API root: links to the OpenAPI document, docs, MCP and auth metadata; no workspace data"
+  },
   "GET /.well-known/mcp/server-card.json": {
     "class": "public",
     "reason": "marketing / docs / SPA shell / discovery document"
