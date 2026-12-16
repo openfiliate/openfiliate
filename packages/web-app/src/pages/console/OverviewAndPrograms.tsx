@@ -2578,8 +2578,9 @@ export function ProgramsTab({
                     <label className="of-label" htmlFor="of-prog-reward-duration">
                       {t("programsPage.durationLabel", undefined, "Paid on")}
                     </label>
-                    <div className="of-row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                    <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
                       <select
+                        style={{ flex: "1 1 100%" }}
                         id="of-prog-reward-duration"
                         className="of-select"
                         value={reward.recurrence}
@@ -2772,8 +2773,9 @@ export function ProgramsTab({
                   <label className="of-label" htmlFor="of-prog-edit-refund">
                     {t("programsPage.refundLabel", undefined, "When a sale is refunded")}
                   </label>
-                  <div className="of-row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                  <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
                     <select
+                        style={{ flex: "1 1 100%" }}
                       id="of-prog-edit-refund"
                       className="of-select"
                       value={form.refundPolicy}
@@ -2786,6 +2788,7 @@ export function ProgramsTab({
                       <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a set number of days")}</option>
                     </select>
                     {form.refundPolicy === "within_days" && (
+                      <>
                       <input
                         id="of-prog-edit-refunddays"
                         className="of-input"
@@ -2800,6 +2803,10 @@ export function ProgramsTab({
                         onChange={(e) => setField("refundDays", e.target.value)}
                         {...fieldErrorProps("refundDays")}
                       />
+                        <span className="of-muted" style={{ fontSize: 12.5, alignSelf: "center" }} aria-hidden="true">
+                          {t("programsPage.refundDaysLabel", undefined, "Days after the sale")}
+                        </span>
+                      </>
                     )}
                   </div>
                   <span id="of-prog-edit-refund-help" className="of-hp-field-help">
@@ -3407,8 +3414,9 @@ export function ProgramsTab({
                     <label className="of-label" htmlFor="of-add-rate-recurrence">
                       {t("programsPage.durationLabel", undefined, "Paid on")}
                     </label>
-                    <div className="of-row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                    <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
                       <select
+                        style={{ flex: "1 1 100%" }}
                         id="of-add-rate-recurrence"
                         className="of-select"
                         value={ruleRecurrence}
