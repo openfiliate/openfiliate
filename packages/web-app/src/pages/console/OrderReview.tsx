@@ -152,7 +152,7 @@ export function useOrderActions(notify: FlowNotify, currency = "USD") {
   const review = (cv: ConversionItem, decision: "approve" | "reject", opts: { ban?: boolean; reason?: string } = {}) =>
     runLocked(`review-cv-${cv.id}`, async () => {
       try {
-        const res = await apiFetch<{ partnerBanned?: boolean }>(`/v1/conversions/${cv.id}/review`, {
+        const res = await apiFetch<{ reviewed?: boolean; partnerBanned?: boolean }>(`/v1/conversions/${cv.id}/review`, {
           method: "POST",
           headers: { "Idempotency-Key": createIdempotencyKey(decision === "approve" ? "approve_conv" : opts.ban ? "reject_ban_conv" : "reject_conv") },
           body: JSON.stringify({
@@ -162,6 +162,11 @@ export function useOrderActions(notify: FlowNotify, currency = "USD") {
           }),
         });
         refresh(opts.ban ? ["coupons"] : []);
+        if (res?.reviewed === false) {
+          // Someone already decided it, or it was never held: nothing changed.
+          notify(t("console.orderNotHeld", { order: cv.external_order_id }, "Order {{order}} isn't waiting for review, so nothing was changed."), "error");
+          return false;
+        }
         notify(
           decision === "approve"
             ? t("console.orderApproved", { order: cv.external_order_id }, "Approved order {{order}}.")

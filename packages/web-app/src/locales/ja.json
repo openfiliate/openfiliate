@@ -428,6 +428,7 @@
     "orderApproved": "注文 {{order}} を承認しました。",
     "confirmRejectOrder": "注文 {{order}} を却下しますか？パートナーにはこの注文のコミッションが発生しません。",
     "orderRejected": "注文 {{order}} を却下しました。",
+    "orderNotHeld": "注文 {{order}} は審査待ちではないため、何も変更されていません。",
     "reject": "却下",
     "needsPartnerManager": "パートナー管理の権限が必要です",
     "confirmRejectBan": "注文 {{order}} を却下し、{{name}} を不正により停止しますか？未払いのコミッションは取り消されます。",

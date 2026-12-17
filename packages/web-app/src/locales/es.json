@@ -428,6 +428,7 @@
     "orderApproved": "Se aprobó el pedido {{order}}.",
     "confirmRejectOrder": "¿Rechazar el pedido {{order}}? El socio no ganará comisión por él.",
     "orderRejected": "Se rechazó el pedido {{order}}.",
+    "orderNotHeld": "El pedido {{order}} no está pendiente de revisión, así que no se cambió nada.",
     "reject": "Rechazar",
     "needsPartnerManager": "Requiere permiso para gestionar socios",
     "confirmRejectBan": "¿Rechazar el pedido {{order}} y bloquear a {{name}} por fraude? Se cancelarán sus comisiones no pagadas.",

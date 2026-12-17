@@ -428,6 +428,7 @@
     "orderApproved": "주문 {{order}}을(를) 승인했습니다.",
     "confirmRejectOrder": "주문 {{order}}을(를) 거절할까요? 파트너는 이 주문에 대한 커미션을 받지 못합니다.",
     "orderRejected": "주문 {{order}}을(를) 거절했습니다.",
+    "orderNotHeld": "주문 {{order}}은(는) 검토 대기 중이 아니어서 아무것도 변경되지 않았습니다.",
     "reject": "거절",
     "needsPartnerManager": "파트너 관리 권한이 필요합니다",
     "confirmRejectBan": "주문 {{order}}을(를) 거절하고 {{name}}님을 부정 행위로 차단할까요? 미지급 커미션은 취소됩니다.",

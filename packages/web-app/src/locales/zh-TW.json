@@ -428,6 +428,7 @@
     "orderApproved": "已核准訂單 {{order}}。",
     "confirmRejectOrder": "要拒絕訂單 {{order}} 嗎？合作夥伴將不會因此訂單獲得佣金。",
     "orderRejected": "已拒絕訂單 {{order}}。",
+    "orderNotHeld": "訂單 {{order}} 不在待審核狀態，因此未做任何變更。",
     "reject": "拒絕",
     "needsPartnerManager": "需要管理合作夥伴的權限",
     "confirmRejectBan": "要拒絕訂單 {{order}}，並以詐欺為由封鎖 {{name}} 嗎？其未支付的佣金將被取消。",

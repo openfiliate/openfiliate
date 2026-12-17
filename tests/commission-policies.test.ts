@@ -370,6 +370,16 @@ it("applies the policies end to end through the API", async () => {
   const approved = await call("POST", `/v1/conversions/${held.id}/review`, { decision: "approve" });
   expect(approved.status).toBe(200);
   expect(sq.prepare("SELECT status FROM commissions WHERE conversion_id = ?").get(held.id)).toEqual({ status: "pending" });
+  expect(approved.json).toMatchObject({ reviewed: true });
+  // Reviewing a sale that is no longer held changes nothing and says so, with no audit entry.
+  const auditCount = () => (sq.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE target_id = ? AND action LIKE 'conversion.review_%'").get(held.id) as { n: number }).n;
+  const auditBefore = auditCount();
+  const lateReject = await call("POST", `/v1/conversions/${held.id}/review`, { decision: "reject" });
+  expect(lateReject.status).toBe(200);
+  expect(lateReject.json).toMatchObject({ reviewed: false, status: "pending" });
+  expect(sq.prepare("SELECT cv.status, cm.status AS cs FROM conversions cv JOIN commissions cm ON cm.conversion_id = cv.id WHERE cv.id = ?").get(held.id)).toEqual({ status: "pending", cs: "pending" });
+  expect((await call("POST", `/v1/conversions/${held.id}/review`, { decision: "approve" })).json).toMatchObject({ reviewed: false });
+  expect(auditCount()).toBe(auditBefore);
   // A renewal of the approved customer isn't held under "first_sale"…
   await call("POST", "/v1/conversions", { programId: pid, customerExternalId: "user_7", externalOrderId: "inv_7b", amountMinor: 10_000, currency: "USD", eventKind: "renewal" });
   expect(sq.prepare("SELECT status FROM conversions WHERE external_order_id = 'inv_7b'").get()).toEqual({ status: "pending" });

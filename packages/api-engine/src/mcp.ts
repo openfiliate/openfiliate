@@ -2829,10 +2829,13 @@ export async function handleMcpRequest(
           throw new Error(`decision must be exactly "approve" or "reject" (received ${JSON.stringify(args.decision ?? null)}). Nothing was changed.`);
         }
         const decision = args.decision;
-        data = (await service.reviewFlaggedConversion(db, ctx, String(args.conversionId), decision)) as unknown as Record<
-          string,
-          unknown
-        >;
+        const reviewResult = await service.reviewFlaggedConversion(db, ctx, String(args.conversionId), decision);
+        if (!reviewResult.reviewed) {
+          throw new Error(
+            `Conversion '${String(args.conversionId)}' is not held for review (status: ${reviewResult.status}). Nothing was changed.`,
+          );
+        }
+        data = reviewResult as unknown as Record<string, unknown>;
       } else if (toolName === "review_creator_deliverable") {
         const dlvRow = await db
           .prepare("SELECT id, program_id FROM creator_deliverables WHERE id = ? AND org_id = ? LIMIT 1")

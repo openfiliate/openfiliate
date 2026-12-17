@@ -428,6 +428,7 @@
     "orderApproved": "Approved order {{order}}.",
     "confirmRejectOrder": "Reject order {{order}}? The partner won't earn a commission for it.",
     "orderRejected": "Rejected order {{order}}.",
+    "orderNotHeld": "Order {{order}} isn't waiting for review, so nothing was changed.",
     "reject": "Reject",
     "needsPartnerManager": "Needs permission to manage partners",
     "confirmRejectBan": "Reject order {{order}} and ban {{name}} for fraud? Their unpaid commissions are cancelled.",

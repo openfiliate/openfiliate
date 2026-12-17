@@ -428,6 +428,7 @@
     "orderApproved": "Commande {{order}} approuvée.",
     "confirmRejectOrder": "Refuser la commande {{order}} ? Le partenaire ne touchera pas de commission sur celle-ci.",
     "orderRejected": "Commande {{order}} refusée.",
+    "orderNotHeld": "La commande {{order}} n’est pas en attente de vérification : rien n’a été modifié.",
     "reject": "Rejeter",
     "needsPartnerManager": "Nécessite l’autorisation de gérer les partenaires",
     "confirmRejectBan": "Refuser la commande {{order}} et bannir {{name}} pour fraude ? Ses commissions non versées seront annulées.",

@@ -428,6 +428,7 @@
     "orderApproved": "Bestellung {{order}} freigegeben.",
     "confirmRejectOrder": "Bestellung {{order}} ablehnen? Der Partner erhält dafür keine Provision.",
     "orderRejected": "Bestellung {{order}} abgelehnt.",
+    "orderNotHeld": "Bestellung {{order}} wartet nicht auf Prüfung, daher wurde nichts geändert.",
     "reject": "Ablehnen",
     "needsPartnerManager": "Erfordert die Berechtigung zur Partnerverwaltung",
     "confirmRejectBan": "Bestellung {{order}} ablehnen und {{name}} wegen Betrugs sperren? Die nicht ausgezahlten Provisionen werden storniert.",

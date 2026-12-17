@@ -428,6 +428,7 @@
     "orderApproved": "تم اعتماد الطلب {{order}}.",
     "confirmRejectOrder": "رفض الطلب {{order}}؟ لن يحصل الشريك على عمولة عنه.",
     "orderRejected": "تم رفض الطلب {{order}}.",
+    "orderNotHeld": "الطلب {{order}} ليس بانتظار المراجعة، لذلك لم يتغيّر شيء.",
     "reject": "رفض",
     "needsPartnerManager": "يتطلب صلاحية إدارة الشركاء",
     "confirmRejectBan": "رفض الطلب {{order}} وحظر {{name}} بسبب الاحتيال؟ سيتم إلغاء عمولاته غير المدفوعة.",

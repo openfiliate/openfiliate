@@ -5102,8 +5102,10 @@ export class OpenFiliateService {
       .first<ConversionRow>();
     if (!conv) throw new Error("Conversion not found");
 
+    // Only a held sale can be reviewed. Say nothing happened, so callers neither report a decision
+    // nor write an audit entry for one.
     if (conv.status !== "flagged_hold") {
-      return { reviewed: true, status: conv.status, accruedCount: 0 };
+      return { reviewed: false, status: conv.status, accruedCount: 0 };
     }
 
     // Claim the review with a compare-and-swap. A double-clicked approve, or an approve racing a
@@ -5125,7 +5127,8 @@ export class OpenFiliateService {
       .catch(() => ({ cnt: 0 }));
     if ((openFlagCount?.cnt ?? 0) > 0 && reviewClaim && (reviewClaim.meta?.changes ?? 1) === 0) {
       const latest = await db.prepare("SELECT status FROM conversions WHERE id = ?").bind(convId).first<{ status: string }>();
-      return { reviewed: true, status: latest?.status ?? conv.status, accruedCount: 0 };
+      // Another request is reviewing (or just reviewed) this sale; this one changed nothing.
+      return { reviewed: false, status: latest?.status ?? conv.status, accruedCount: 0 };
     }
 
     const program = await db
