@@ -7198,6 +7198,7 @@ export class OpenFiliateService {
       const matchedConv = await this.findConversionByOrderIds(db, ctx.orgId, programId, ctx.envMode, [
         event.externalOrderId,
         event.alternateOrderId,
+        ...(event.additionalOrderIds ?? []),
       ]);
       if (!matchedConv) {
         // Stage out-of-order refund/dispute webhook (`pending_webhook_refunds`) for 7 days so if `payment_succeeded` arrives later,
@@ -7261,8 +7262,16 @@ export class OpenFiliateService {
     }
 
     if (event.kind === "dispute_won") {
+      const disputeConv = (event.additionalOrderIds ?? []).length
+        ? await this.findConversionByOrderIds(db, ctx.orgId, programId, ctx.envMode, [
+            event.externalOrderId,
+            event.alternateOrderId,
+            ...(event.additionalOrderIds ?? []),
+          ])
+        : null;
       const res = await this.processDisputeWon(db, ctx, {
         programId,
+        ...(disputeConv ? { conversionId: disputeConv.id } : {}),
         externalOrderId: event.externalOrderId,
         alternateOrderId: event.alternateOrderId,
         reason: event.reason,

@@ -97,6 +97,8 @@ export type NormalizedBillingEvent =
       externalEventId: string;
       externalOrderId: string;
       alternateOrderId?: string | null;
+      /** More ids of the same payment (for example the Stripe invoice a refunded charge paid). */
+      additionalOrderIds?: string[];
       refundAmountMinor: number;
       refundCurrency?: string;
       isCumulativeRefund?: boolean;
@@ -113,6 +115,7 @@ export type NormalizedBillingEvent =
       externalEventId: string;
       externalOrderId: string;
       alternateOrderId?: string | null;
+      additionalOrderIds?: string[];
       reason: string;
       timestampMs: number;
     }

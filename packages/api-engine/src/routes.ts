@@ -118,6 +118,8 @@ import {
   type CouponRow,
   type ProgramRow,
 } from "@openfiliate/db";
+import { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
+import { findRecentDuplicateClick } from "./click-dedupe.js";
 import {
   buildCompetitorMigrationPlan,
   fetchGooglePlayProductPurchase,
@@ -2290,7 +2292,6 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
 
     const now = Date.now();
-    const clickId = createId("clk", now);
     const expiresAt = now + aff.cookie_window_days * 86_400_000;
     const countryCode = c.req.header("cf-ipcountry") ?? null;
     const isSecretKeyS2s = sdkAuth.keyType === "secret";
@@ -2299,6 +2300,17 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // The request address lets the shipped local-dev secret work on localhost only (never in production).
     const ipHashSecret = resolveVerifiedSigningSecret(bindings.SIGNING_SECRET, { requestUrl: c.req.raw.url });
     const ipSubnetHash = ipSubnet ? await hmacSha256Hex(ipHashSecret, `ip_subnet:${ctx.orgId}:${ipSubnet}`) : null;
+    // The same page load reported twice (a Shopify web pixel and the theme embed both see `?ref=`) stays one click.
+    const duplicateOf = await findRecentDuplicateClick(db, {
+      orgId: ctx.orgId,
+      programId: aff.prog_id,
+      envMode: ctx.envMode,
+      affiliateId: aff.id,
+      landingUrl: body.landingUrl ?? null,
+      ipSubnetHash,
+      now,
+    });
+    const clickId = duplicateOf ?? createId("clk", now);
     let refDomain: string | null = null;
     try {
       if (body.referrer) refDomain = new URL(body.referrer).hostname;
@@ -2335,7 +2347,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             .catch(() => null)
         )?.id ?? null)
       : null;
-    await db
+    if (!duplicateOf) await db
       .prepare(
         `INSERT INTO attributed_clicks
          (id, org_id, program_id, env_mode, affiliate_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
@@ -2372,7 +2384,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       )
       .run();
 
-    await ports.telemetry.recordClick({
+    if (!duplicateOf) await ports.telemetry.recordClick({
       orgId: ctx.orgId,
       programId: aff.prog_id,
       envMode: ctx.envMode,
@@ -2393,7 +2405,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .bind(ctx.orgId, aff.id, now)
       .first<{ code: string; buyer_discount_label: string | null }>();
 
-    await service.getLiveDO(ctx.orgId).broadcastEvent({
+    if (!duplicateOf) await service.getLiveDO(ctx.orgId).broadcastEvent({
       id: createId("evt", now),
       type: "click.recorded",
       envMode: ctx.envMode,
@@ -8201,87 +8213,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     let normalized;
     if (provider === "stripe") {
       normalized = parseStripeWebhook(json);
-      // Subscriptions created without Checkout (Elements / API with a promotion code) send
-      // `invoice.paid` whose `discounts` are bare `di_…` ids: the creator's promotion code is not in
-      // the payload. With a Stripe API key, expand them once so a code-only sale is still credited.
-      const invObj = ((json.data as Record<string, unknown> | undefined)?.object ?? {}) as Record<string, unknown>;
-      const bareDiscountIds = Array.isArray(invObj.discounts)
-        ? (invObj.discounts as unknown[]).filter((d): d is string => typeof d === "string" && d.startsWith("di_"))
-        : [];
-      if (
-        ingestStripeApiKey &&
-        bareDiscountIds.length > 0 &&
-        typeof invObj.id === "string" &&
-        invObj.id.startsWith("in_") &&
-        (normalized.kind === "payment_succeeded" || normalized.kind === "trial_started") &&
-        !normalized.clickId &&
-        !normalized.stripePromotionCodeId &&
-        !(normalized.candidateCouponCodes ?? []).length
-      ) {
-        try {
-          const invRes = await fetch(
-            `https://api.stripe.com/v1/invoices/${encodeURIComponent(invObj.id)}?expand[]=discounts`,
-            {
-              headers: { Authorization: `Bearer ${ingestStripeApiKey}`, "Stripe-Version": "2024-06-20" },
-              redirect: "manual",
-              signal: AbortSignal.timeout(8_000),
-            },
-          );
-          if (invRes.ok) {
-            const expanded = (await invRes.json()) as { discounts?: unknown[] };
-            if (Array.isArray(expanded.discounts) && expanded.discounts.some((d) => d && typeof d === "object")) {
-              normalized = parseStripeWebhook({
-                ...json,
-                data: { ...(json.data as Record<string, unknown>), object: { ...invObj, discounts: expanded.discounts } },
-              });
-            }
-          }
-        } catch {
-          // Best effort: attribution still works through click id, metadata or the bound customer.
-        }
-      }
-      // Stripe API 2025-03-31.basil removed `invoice.charge` / `invoice.payment_intent` and the
-      // reverse `charge.invoice` pointer, and invoice webhook payloads do not include the
-      // `payments` list. Without the payment references, a later `charge.refunded` or dispute
-      // (which only carries ch_/pi_ ids) could not be matched and the commission would never be
-      // clawed back. When the connector has a Stripe API key, look the payments up once.
-      if (
-        normalized.kind === "payment_succeeded" &&
-        ingestStripeApiKey &&
-        normalized.alternateOrderId?.startsWith("in_") &&
-        !(normalized.additionalOrderIds ?? []).some((id) => id.startsWith("pi_") || id.startsWith("ch_"))
-      ) {
-        try {
-          const ipRes = await fetch(
-            `https://api.stripe.com/v1/invoice_payments?invoice=${encodeURIComponent(normalized.alternateOrderId)}&limit=10`,
-            {
-              headers: { Authorization: `Bearer ${ingestStripeApiKey}` },
-              redirect: "manual",
-              signal: AbortSignal.timeout(8_000),
-            },
-          );
-          if (ipRes.ok) {
-            const ipJson = (await ipRes.json()) as {
-              data?: Array<{ payment?: { payment_intent?: string | { id?: string }; charge?: string | { id?: string } } }>;
-            };
-            const refs = (ipJson.data ?? []).flatMap((row) => {
-              const pi = row.payment?.payment_intent;
-              const ch = row.payment?.charge;
-              return [typeof pi === "string" ? pi : pi?.id, typeof ch === "string" ? ch : ch?.id].filter(
-                (v): v is string => typeof v === "string" && v.length > 0,
-              );
-            });
-            if (refs.length > 0) {
-              normalized = {
-                ...normalized,
-                additionalOrderIds: [...new Set([...(normalized.additionalOrderIds ?? []), ...refs])],
-              };
-            }
-          }
-        } catch {
-          // Best effort: the invoice id is still recorded; refunds by invoice still match.
-        }
-      }
+      // Expand bare discount ids and link invoice sales with the charges that refund or dispute them
+      // (Stripe API 2025-03-31.basil+ payloads share no id between the two). Needs a Stripe API key.
+      normalized = await enrichStripeEventForIngest(json, normalized, { apiKey: ingestStripeApiKey });
     } else if (provider === "revenuecat") {
       normalized = parseRevenueCatWebhook(json);
     } else if (provider === "adapty") {
