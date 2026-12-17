@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "前 {{payments}} 次付款",
     "rulePaymentsShort": "{{payments}} 次付款",
     "reviewLabel": "审核佣金",
-    "reviewAuto": "自动（仍会进行欺诈检查）",
+    "reviewAuto": "自动",
     "reviewFirstSale": "我审核每位新客户的首笔销售",
     "reviewAll": "我审核每一笔销售",
-    "reviewHelp": "待审核的销售会出现在 订单 → 待审核 中。审核通过前不会付款；客户首笔销售待审核期间，其后续付款也会一起等待。"
+    "reviewHelp": "无论哪种设置都会进行欺诈检查。待审核的销售会出现在 订单 → 待审核 中。审核通过前不会付款；客户首笔销售待审核期间，其后续付款也会一起等待。"
   },
   "simplify": {
     "reportsDesc": "所选计划和日期范围内的点击、销售和佣金。",

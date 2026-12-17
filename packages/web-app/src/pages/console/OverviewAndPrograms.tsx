@@ -2783,9 +2783,9 @@ export function ProgramsTab({
                       onChange={(e) => setField("refundPolicy", e.target.value as ProgramForm["refundPolicy"])}
                       aria-describedby="of-prog-edit-refund-help"
                     >
-                      <option value="always">{t("programsPage.refundAlways", undefined, "Take back the commission, even after it's paid")}</option>
+                      <option value="always">{t("programsPage.refundAlways", undefined, "Take it back, even if already paid")}</option>
                       <option value="until_paid">{t("programsPage.refundUntilPaid", undefined, "Take it back only before it's paid")}</option>
-                      <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a set number of days")}</option>
+                      <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a time limit")}</option>
                     </select>
                     {form.refundPolicy === "within_days" && (
                       <>
@@ -2832,7 +2832,7 @@ export function ProgramsTab({
                     onChange={(e) => setField("review", e.target.value as ProgramForm["review"])}
                     aria-describedby="of-prog-edit-review-help"
                   >
-                    <option value="auto">{t("programsPage.reviewAuto", undefined, "Automatically (fraud checks still apply)")}</option>
+                    <option value="auto">{t("programsPage.reviewAuto", undefined, "Automatically")}</option>
                     <option value="first_sale">{t("programsPage.reviewFirstSale", undefined, "I review each new customer's first sale")}</option>
                     <option value="all">{t("programsPage.reviewAll", undefined, "I review every sale")}</option>
                   </select>
@@ -2840,7 +2840,7 @@ export function ProgramsTab({
                     {t(
                       "programsPage.reviewHelp",
                       undefined,
-                      "Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it.",
+                      "Fraud checks apply either way. Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it.",
                     )}
                   </span>
                 </div>

@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "por {{payments}} pagamentos",
     "rulePaymentsShort": "{{payments}} pagamentos",
     "reviewLabel": "Aprovar comissões",
-    "reviewAuto": "Automaticamente (as verificações de fraude continuam valendo)",
-    "reviewFirstSale": "Eu reviso a primeira venda de cada cliente novo",
+    "reviewAuto": "Automaticamente",
+    "reviewFirstSale": "Eu reviso a 1ª venda de cada cliente novo",
     "reviewAll": "Eu reviso cada venda",
-    "reviewHelp": "Vendas a aprovar aguardam em Pedidos → Para revisar. Nada é pago até você aprovar; enquanto a primeira venda de um cliente aguarda, os pagamentos seguintes aguardam junto."
+    "reviewHelp": "As verificações de fraude valem sempre. Vendas a aprovar aguardam em Pedidos → Para revisar. Nada é pago até você aprovar; enquanto a primeira venda de um cliente aguarda, os pagamentos seguintes aguardam junto."
   },
   "simplify": {
     "reportsDesc": "Cliques, vendas e comissões do programa e das datas selecionados.",

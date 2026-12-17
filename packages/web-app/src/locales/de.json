@@ -2556,9 +2556,9 @@
     "noLimit": "Keine Begrenzung",
     "firstPurchaseHelp": "Gezählt ab der Registrierung. Zahlt ein vermittelter Kunde erst später, bekommt der Partner nichts. Leer = keine Begrenzung.",
     "refundLabel": "Wenn ein Verkauf erstattet wird",
-    "refundAlways": "Provision zurückholen, auch wenn sie schon ausgezahlt ist",
-    "refundUntilPaid": "Nur zurückholen, solange sie nicht ausgezahlt ist",
-    "refundWithinDays": "Nur innerhalb einer festen Anzahl von Tagen zurückholen",
+    "refundAlways": "Zurückholen, auch wenn schon ausgezahlt",
+    "refundUntilPaid": "Nur vor der Auszahlung zurückholen",
+    "refundWithinDays": "Nur innerhalb einer Frist zurückholen",
     "refundDaysLabel": "Tage nach dem Verkauf",
     "refundAlwaysHelp": "Ausgezahlte Provisionen werden mit den nächsten Auszahlungen des Partners verrechnet. Bei Rückbuchungen (Chargebacks) wird immer zurückgeholt.",
     "refundOtherHelp": "Bei Rückbuchungen (Chargebacks) wird die Provision immer zurückgeholt.",
@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "für {{payments}} Zahlungen",
     "rulePaymentsShort": "{{payments}} Zahlungen",
     "reviewLabel": "Provisionen freigeben",
-    "reviewAuto": "Automatisch (Betrugsprüfungen gelten weiterhin)",
-    "reviewFirstSale": "Ich prüfe den ersten Verkauf jedes neuen Kunden",
-    "reviewAll": "Ich prüfe jeden Verkauf",
-    "reviewHelp": "Freizugebende Verkäufe warten unter Bestellungen → Zu prüfen. Ausgezahlt wird erst nach deiner Freigabe; solange der erste Verkauf eines Kunden wartet, warten seine späteren Zahlungen mit."
+    "reviewAuto": "Automatisch",
+    "reviewFirstSale": "Ersten Verkauf neuer Kunden prüfen",
+    "reviewAll": "Jeden Verkauf prüfen",
+    "reviewHelp": "Betrugsprüfungen gelten in jedem Fall. Freizugebende Verkäufe warten unter Bestellungen → Zu prüfen. Ausgezahlt wird erst nach deiner Freigabe; solange der erste Verkauf eines Kunden wartet, warten seine späteren Zahlungen mit."
   },
   "simplify": {
     "reportsDesc": "Klicks, Verkäufe und Provisionen für das gewählte Programm und den gewählten Zeitraum.",

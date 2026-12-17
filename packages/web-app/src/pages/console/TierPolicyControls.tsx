@@ -152,9 +152,9 @@ export function TierPolicyControls({
               }}
             >
               <option value="">{t("console.tierSameAsProgram", undefined, "Same as the program")}</option>
-              <option value="always">{t("programsPage.refundAlways", undefined, "Take back the commission, even after it's paid")}</option>
+              <option value="always">{t("programsPage.refundAlways", undefined, "Take it back, even if already paid")}</option>
               <option value="until_paid">{t("programsPage.refundUntilPaid", undefined, "Take it back only before it's paid")}</option>
-              <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a set number of days")}</option>
+              <option value="within_days">{t("programsPage.refundWithinDays", undefined, "Take it back only within a time limit")}</option>
             </select>
             {refundChoice === "within_days" && (
               <>

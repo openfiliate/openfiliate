@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "前 {{payments}} 次付款",
     "rulePaymentsShort": "{{payments}} 次付款",
     "reviewLabel": "審查佣金",
-    "reviewAuto": "自動（仍會進行詐欺檢查）",
+    "reviewAuto": "自動",
     "reviewFirstSale": "我審查每位新客戶的首筆銷售",
     "reviewAll": "我審查每一筆銷售",
-    "reviewHelp": "待審查的銷售會出現在 訂單 → 待審查 中。核准前不會付款；客戶首筆銷售待審查期間，其後續付款也會一起等待。"
+    "reviewHelp": "無論哪種設定都會進行詐欺檢查。待審查的銷售會出現在 訂單 → 待審查 中。核准前不會付款；客戶首筆銷售待審查期間，其後續付款也會一起等待。"
   },
   "simplify": {
     "reportsDesc": "所選計畫和日期的點擊、銷售與佣金。",

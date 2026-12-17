@@ -2556,9 +2556,9 @@
     "noLimit": "Sin límite",
     "firstPurchaseHelp": "Desde el registro. Si un cliente referido paga por primera vez más tarde, el socio no gana nada. Vacío = sin límite.",
     "refundLabel": "Cuando se reembolsa una venta",
-    "refundAlways": "Recuperar la comisión, aunque ya se haya pagado",
+    "refundAlways": "Recuperarla, aunque ya se haya pagado",
     "refundUntilPaid": "Recuperarla solo antes de pagarla",
-    "refundWithinDays": "Recuperarla solo durante un número de días",
+    "refundWithinDays": "Recuperarla solo dentro de un plazo",
     "refundDaysLabel": "Días después de la venta",
     "refundAlwaysHelp": "Las comisiones ya pagadas se descuentan de los próximos pagos del socio. Los contracargos siempre la recuperan.",
     "refundOtherHelp": "Los contracargos siempre recuperan la comisión.",
@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "durante {{payments}} pagos",
     "rulePaymentsShort": "{{payments}} pagos",
     "reviewLabel": "Aprobar comisiones",
-    "reviewAuto": "Automáticamente (los controles de fraude siguen activos)",
-    "reviewFirstSale": "Reviso la primera venta de cada cliente nuevo",
+    "reviewAuto": "Automáticamente",
+    "reviewFirstSale": "Reviso la primera venta de clientes nuevos",
     "reviewAll": "Reviso cada venta",
-    "reviewHelp": "Las ventas por aprobar esperan en Pedidos → Por revisar. No se paga nada hasta que apruebes; mientras la primera venta de un cliente espera, sus pagos posteriores también esperan."
+    "reviewHelp": "Los controles de fraude se aplican siempre. Las ventas por aprobar esperan en Pedidos → Por revisar. No se paga nada hasta que apruebes; mientras la primera venta de un cliente espera, sus pagos posteriores también esperan."
   },
   "simplify": {
     "reportsDesc": "Clics, ventas y comisiones del programa y las fechas seleccionados.",

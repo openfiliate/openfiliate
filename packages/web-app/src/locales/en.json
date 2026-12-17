@@ -2556,9 +2556,9 @@
     "noLimit": "No limit",
     "firstPurchaseHelp": "Counted from sign-up. A referred customer who first pays later earns the partner nothing. Blank = no limit.",
     "refundLabel": "When a sale is refunded",
-    "refundAlways": "Take back the commission, even after it's paid",
+    "refundAlways": "Take it back, even if already paid",
     "refundUntilPaid": "Take it back only before it's paid",
-    "refundWithinDays": "Take it back only within a set number of days",
+    "refundWithinDays": "Take it back only within a time limit",
     "refundDaysLabel": "Days after the sale",
     "refundAlwaysHelp": "Paid commissions are taken from the partner's next payouts. Chargebacks always take it back.",
     "refundOtherHelp": "Chargebacks always take the commission back.",
@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "for {{payments}} payments",
     "rulePaymentsShort": "{{payments}} payments",
     "reviewLabel": "Approve commissions",
-    "reviewAuto": "Automatically (fraud checks still apply)",
+    "reviewAuto": "Automatically",
     "reviewFirstSale": "I review each new customer's first sale",
     "reviewAll": "I review every sale",
-    "reviewHelp": "Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it."
+    "reviewHelp": "Fraud checks apply either way. Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it."
   },
   "simplify": {
     "reportsDesc": "Clicks, sales and commissions for the selected program and dates.",

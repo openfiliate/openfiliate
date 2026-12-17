@@ -2570,10 +2570,10 @@
     "ruleRecurPayments": "{{payments}}회 결제까지",
     "rulePaymentsShort": "{{payments}}회",
     "reviewLabel": "커미션 승인",
-    "reviewAuto": "자동(사기 검사는 계속 적용)",
+    "reviewAuto": "자동",
     "reviewFirstSale": "새 고객의 첫 판매를 직접 검토",
     "reviewAll": "모든 판매를 직접 검토",
-    "reviewHelp": "승인할 판매는 주문 → 검토 대기에서 기다립니다. 승인하기 전에는 지급되지 않으며, 고객의 첫 판매가 대기하는 동안 이후 결제도 함께 대기합니다."
+    "reviewHelp": "사기 검사는 어느 설정에서나 적용됩니다. 승인할 판매는 주문 → 검토 대기에서 기다립니다. 승인하기 전에는 지급되지 않으며, 고객의 첫 판매가 대기하는 동안 이후 결제도 함께 대기합니다."
   },
   "simplify": {
     "reportsDesc": "선택한 프로그램과 기간의 클릭, 매출, 커미션이에요.",
