@@ -485,6 +485,45 @@ describe("audit fixes: payout pipeline (OSS engine)", () => {
     expect(calls.some((u) => u.includes("/v1/transfers"))).toBe(true);
   });
 
+  it("the 24-hour wait after a payout-detail change holds live payouts but not test-mode ones", async () => {
+    // Test mode moves only test money; the wait guards real money (and blocked Stripe app reviewers).
+    const t = await setup();
+    // One ledger per Durable Object name, so live and test mode each get their own (as in production).
+    const ledgers = new Map<string, ProgramLedgerDO>();
+    const ledgerFor = (n: string) => {
+      if (!ledgers.has(n)) ledgers.set(n, new ProgramLedgerDO(createDoSqlCtx() as never, { DB: t.db } as never));
+      return ledgers.get(n)!;
+    };
+    (t.env as Record<string, unknown>).LEDGER_DO = {
+      idFromName: (n: string) => ({ toString: () => n }),
+      get: (id: { toString(): string }) => ledgerFor(id.toString()),
+      getByName: (n: string) => ledgerFor(n),
+    };
+    const T = { ...t.H, "X-OpenFiliate-Env": "test" };
+    const runFor = async (headers: Record<string, string>, handle: string) => {
+      const aff = await t.send("POST", "/v1/affiliates", { programId: t.programId, email: `${handle}@creator.io`, displayName: handle, referralHandle: handle, status: "active" }, headers);
+      expect(aff.status).toBe(201);
+      const affId = aff.json.data.id as string;
+      const sale = await t.send(
+        "POST",
+        "/v1/conversions",
+        { programId: t.programId, externalOrderId: `ord_${handle}`, customerExternalId: `cus_${handle}`, amountMinor: 50_000, currency: "USD", eventKind: "one_time", referralHandle: handle },
+        headers,
+      );
+      expect(sale.status).toBeLessThan(300);
+      await t.send("POST", `/v1/programs/${t.programId}/mature`, { asOfMs: Date.now() }, headers);
+      // Payout details changed a minute ago.
+      t.sq.prepare("UPDATE affiliates SET payout_method_type = 'paypal', payout_updated_at = ? WHERE id = ?").run(Date.now() - 60_000, affId);
+      return t.send("POST", "/v1/payout-batches", { programId: t.programId }, headers);
+    };
+    await t.saveConfig({ executionMode: "manual_export", requireVerifiedTaxForm: false });
+    await t.send("PUT", `/v1/programs/${t.programId}/payout-config`, { executionMode: "manual_export", scheduleFrequency: "manual", requireVerifiedTaxForm: false, autoSettleThresholdMinor: 1000 }, T);
+    const live = await runFor(t.H, "livey");
+    expect([live.status, live.json.error?.code]).toEqual([409, "payout_destination_cooling_period"]);
+    const test = await runFor(T, "testy");
+    expect(test.status).toBe(201);
+  });
+
   it("7. a stale dispatch result never rewrites a withdrawal request that moved on", async () => {
     const t = await setup();
     const maya = await t.mkAff("maya");

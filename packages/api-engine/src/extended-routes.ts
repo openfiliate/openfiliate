@@ -11815,7 +11815,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
 
     const now = Date.now();
-    if (pr.payout_updated_at != null) {
+    // No 24-hour wait in test mode: only test money moves (see the batch payout route).
+    if (pr.payout_updated_at != null && affEnv !== "test") {
       const maxApprovedRow = await db
         .prepare(
           "SELECT MAX(updated_at) as max_ts FROM commissions WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND status = 'approved'",

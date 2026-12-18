@@ -6679,7 +6679,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           .first<AffiliateRow>();
         if (!aff) continue;
 
-        if (aff.payout_updated_at != null) {
+        // The 24-hour wait after a payout-detail change guards real money against a hijacked account.
+        // Test mode moves only test money, so it pays at once (and app reviewers can test payouts).
+        if (aff.payout_updated_at != null && ctx.envMode !== "test") {
           const maxApprovedRow = await db
             .prepare(
               "SELECT MAX(updated_at) as max_ts FROM commissions WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND status = 'approved'",
