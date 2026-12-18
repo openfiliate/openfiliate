@@ -485,6 +485,53 @@ describe("audit fixes: payout pipeline (OSS engine)", () => {
     expect(calls.some((u) => u.includes("/v1/transfers"))).toBe(true);
   });
 
+  it("a test-mode batch makes real Stripe test transfers when the only Stripe credential is a test-mode one", async () => {
+    const t = await setup();
+    const maya = await t.mkAff("maya");
+    await t.saveConfig({ executionMode: "self_managed_api", requireVerifiedTaxForm: false });
+    t.sq
+      .prepare("UPDATE affiliates SET payout_method_type = 'stripe_connect', payout_details_encrypted = ?, payout_updated_at = NULL WHERE id = ?")
+      .run(await encryptAesGcm("acct_test_partner", SIGNING_SECRET), maya);
+    const calls: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const u = String(input instanceof Request ? input.url : input);
+      calls.push(u);
+      return new Response(JSON.stringify(u.includes("/v1/transfers") ? { id: "tr_test_1", object: "transfer" } : { data: [] }), { status: 200 });
+    }) as typeof fetch;
+    const run = async (batchId: string, extra: Record<string, unknown>) => {
+      t.sq
+        .prepare("INSERT INTO payout_batches (id, org_id, program_id, env_mode, currency, execution_mode, status, affiliate_count, total_amount_minor, created_at) VALUES (?, 'org_default', ?, 'test', 'USD', 'self_managed_api', 'processing', 1, 5000, ?)")
+        .run(batchId, t.programId, Date.now());
+      return executeMerchantByokBatch({
+        db: t.db as never,
+        signingSecret: SIGNING_SECRET,
+        orgId: "org_default",
+        programId: t.programId,
+        batchId,
+        envMode: "test",
+        items: [{ payoutItemId: `${batchId}_it`, affiliateId: maya, amountMinor: 5000, currency: "USD", payoutRail: "stripe_connect", recipientEmail: "maya@creator.test" }],
+        fetchImpl,
+        requireVerifiedTaxForm: false,
+        ...extra,
+      });
+    };
+    // A pasted test-mode key: a real Stripe (test) transfer.
+    t.sq.prepare("UPDATE payout_rail_configs SET stripe_secret_key_enc = ? WHERE program_id = ?").run(await encryptAesGcm("sk_test_merchant", SIGNING_SECRET), t.programId);
+    const withTestKey = await run("pb_t1", {});
+    expect(calls.some((u) => u.endsWith("/v1/transfers"))).toBe(true);
+    expect(withTestKey.results[0]!.externalTransferId).not.toMatch(/^test_simulated_/);
+    // The Stripe App's test-mode install token: also real (test) transfers.
+    calls.length = 0;
+    await run("pb_t2", { stripeApp: { status: "active", accessToken: "tok_test_install", livemode: false } });
+    expect(calls.some((u) => u.endsWith("/v1/transfers"))).toBe(true);
+    // A live key in a test batch stays a simulation (covered above); so does a live app token.
+    calls.length = 0;
+    t.sq.prepare("UPDATE payout_rail_configs SET stripe_secret_key_enc = ? WHERE program_id = ?").run(await encryptAesGcm("sk_live_merchant", SIGNING_SECRET), t.programId);
+    const live = await run("pb_t3", { stripeApp: { status: "active", accessToken: "tok_live_install", livemode: true } });
+    expect(calls).toEqual([]);
+    expect(live.results[0]!.externalTransferId).toBe("test_simulated_pb_t3_it");
+  });
+
   it("the 24-hour wait after a payout-detail change holds live payouts but not test-mode ones", async () => {
     // Test mode moves only test money; the wait guards real money (and blocked Stripe app reviewers).
     const t = await setup();

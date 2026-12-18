@@ -1778,6 +1778,16 @@ export async function executeMerchantByokBatch(opts: {
       return null;
     });
   const isTestBatch = opts.envMode === "test" || batchEnv?.env_mode === "test";
+  // A Stripe credential that can only ever move test money: the Stripe App's test-mode install token
+  // or a pasted test-mode key. A test batch pays Stripe Connect partners with it for real (Stripe test
+  // transfers), so a brand (or a Stripe app reviewer) sees the whole flow. Every other credential is a
+  // real one, and test batches keep settling as marked simulations.
+  // Only when the stored batch itself is a test batch: a caller and a stored batch that disagree stay
+  // a simulation.
+  const stripeCredentialIsTestOnly =
+    batchEnv?.env_mode === "test" &&
+    opts.envMode !== "live" &&
+    ((stripeAppToken !== null && opts.stripeApp?.livemode === false) || /^(sk|rk)_test_/.test(pastedStripeKey ?? ""));
   // One audit entry per live batch that uses the merchant's saved payout credentials (names only,
   // never values); the id is derived from the batch so a retried run records it once.
   const decryptedCredentialNames = [
@@ -2015,7 +2025,7 @@ export async function executeMerchantByokBatch(opts: {
       continue;
     }
 
-    if (isTestBatch) {
+    if (isTestBatch && !(effectiveRail === "stripe_connect" && stripeCredentialIsTestOnly && !batchEnvLookupFailed)) {
       results.push({
         payoutItemId: item.payoutItemId,
         status: "settled",
