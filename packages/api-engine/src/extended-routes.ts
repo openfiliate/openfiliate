@@ -10959,6 +10959,28 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if ((await readPlatformConnectAccount(db, ctx.orgId, aff.id)) === verified.accountId || (link.confirmed?.accountId === verified.accountId && !link.pending)) {
       return result("confirmed", null);
     }
+    if (envMode === "test") {
+      // Test mode: the partner's confirmation guards real earnings against a brand redirecting them, and
+      // test mode has none (test transfers only). The account is used at once, so a brand (or a Stripe
+      // app reviewer) can try the whole payout flow without signing in as the partner.
+      if (!(await writeBrandStripeLink(db, ctx.orgId, aff.id, { pending: null, confirmed: { accountId: verified.accountId, confirmedAt: now } }, raw, now))) {
+        return c.json({ error: { code: "conflict", message: "This partner's Stripe account was changed at the same moment. Try again." } }, 409);
+      }
+      const destScope = { orgId: ctx.orgId, purpose: "affiliates.payout_details_encrypted" };
+      await db
+        .prepare("UPDATE affiliates SET payout_method_type = 'stripe_connect', payout_details_encrypted = ?, payout_updated_at = ? WHERE id = ? AND org_id = ?")
+        .bind(await encryptField(verified.accountId, secret, destScope), now, aff.id, ctx.orgId)
+        .run();
+      await service
+        .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "affiliate.stripe_account_link.confirmed", "affiliate", aff.id, {
+          programId,
+          account: summarizePayoutDestination("stripe_connect", verified.accountId),
+          credentialType: credential.type,
+          testMode: true,
+        })
+        .catch(() => {});
+      return result("confirmed", null);
+    }
     if (link.pending?.accountId === verified.accountId && link.pending.programId === programId) {
       return result("pending_partner_confirmation", link.pending.proposedAt);
     }
