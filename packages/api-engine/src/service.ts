@@ -87,7 +87,7 @@ import {
   type StreamEventRecord,
   type TenantContext,
   type TransactionalEmailMessage,
-  isFreemailDomain,
+  isNonOrganisationEmailDomain,
   redactCustomerMentions,
   systemTenantContext,
 } from "@openfiliate/core";
@@ -3608,7 +3608,7 @@ export class OpenFiliateService {
         ? normalizedBuyerEmail.split("@")[1]!.toLowerCase()
         : null;
     const corporateBuyerDomain =
-      buyerEmailDomain && !isFreemailDomain(buyerEmailDomain) ? buyerEmailDomain : null;
+      buyerEmailDomain && !isNonOrganisationEmailDomain(buyerEmailDomain) ? buyerEmailDomain : null;
 
     let existingCustomer = await db
       .prepare(
@@ -6740,7 +6740,7 @@ export class OpenFiliateService {
         normalizedTrialEmail && normalizedTrialEmail.includes("@")
           ? normalizedTrialEmail.split("@")[1]!.toLowerCase()
           : null;
-      const corporateTrialDomain = trialDomainRaw && !isFreemailDomain(trialDomainRaw) ? trialDomainRaw : null;
+      const corporateTrialDomain = trialDomainRaw && !isNonOrganisationEmailDomain(trialDomainRaw) ? trialDomainRaw : null;
 
       const trialGoogleObfId =
         (event as { googleObfuscatedAccountId?: string | null }).googleObfuscatedAccountId?.trim() ||

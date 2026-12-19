@@ -42,6 +42,8 @@ import {
   convertCurrencyMinor,
   deriveAppleAppAccountToken,
   evaluateConversionFraud,
+  isFreemailDomain,
+  isNonOrganisationEmailDomain,
   escapeCsvCell,
   extractIpSubnet,
   flattenTranslationKeys,
@@ -398,6 +400,33 @@ describe("OpenFiliate Core: Fraud Risk Engine, OKLCH Contrast & Crypto", () => {
     });
     expect(honeyLeak.decision).toBe("flagged_hold");
     expect(honeyLeak.riskScore).toBe(75);
+  });
+
+  it("a shared company domain is a colleague signal; personal mailboxes and reserved test domains are not", () => {
+    const fraud = (buyer: string, partner: string) =>
+      evaluateConversionFraud({ buyerEmail: buyer, affiliateEmail: partner, affiliateNormalizedEmail: partner });
+    const colleague = fraud("dana@acme.io", "lee@acme.io");
+    expect(colleague.decision).toBe("flagged_hold");
+    expect(colleague.signals.map((s) => s.ruleCode)).toEqual(["self_referral_company_domain"]);
+    // Stripe app review (Dec 19, 2026): a test buyer and the test partner both on example.com were held as colleagues.
+    for (const [buyer, partner] of [
+      ["review-buyer@example.com", "maya.chen@example.com"],
+      ["a@shop.example.org", "b@shop.example.org"],
+      ["a@acme.test", "b@acme.test"],
+      ["a@deleted.invalid", "b@deleted.invalid"],
+      // On the shared freemail list but missing from the fraud rule's old private copy.
+      ["a@comcast.net", "b@comcast.net"],
+      ["a@duck.com", "b@duck.com"],
+    ]) {
+      const r = fraud(buyer!, partner!);
+      expect(r.decision, buyer).toBe("pass");
+      expect(r.signals, buyer).toEqual([]);
+    }
+    expect(isNonOrganisationEmailDomain("example.com")).toBe(true);
+    expect(isNonOrganisationEmailDomain("notexample.com")).toBe(false);
+    expect(isNonOrganisationEmailDomain("acme.io")).toBe(false);
+    // "Business email required" join guards still accept test domains.
+    expect(isFreemailDomain("acme-agency.test")).toBe(false);
   });
 
   it("auto-selects accessible OKLCH ink polarity for bright yellow vs deep indigo brand colors", () => {

@@ -86,6 +86,7 @@ import {
   type RbacPermission,
   type TenantContext,
   isFreemailDomain,
+  isNonOrganisationEmailDomain,
   systemTenantContext,
   brandTermsFor,
   parseProtectedSlugTerms,
@@ -10090,7 +10091,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
     const emailHash = await sha256Hex(normEmail);
     const domainPart = normEmail.split("@")[1]?.toLowerCase() ?? null;
-    const prospectDomain = domainPart && !isFreemailDomain(domainPart) ? domainPart : null;
+    const prospectDomain = domainPart && !isNonOrganisationEmailDomain(domainPart) ? domainPart : null;
     const affEnv: "live" | "test" = aff.env_mode === "test" ? "test" : "live";
     const now = Date.now();
 

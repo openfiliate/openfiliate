@@ -1,4 +1,5 @@
 import { normalizeEmail } from "./crypto.js";
+import { FREEMAIL_DOMAINS, isNonOrganisationEmailDomain } from "./freemail.js";
 
 export const DEFAULT_COUPON_SCRAPER_DOMAINS = [
   "joinhoney.com",
@@ -19,41 +20,8 @@ export const DEFAULT_COUPON_SCRAPER_DOMAINS = [
   "dealspotr.com",
 ] as const;
 
-export const COMMON_FREEMAIL_DOMAINS = new Set<string>([
-  "gmail.com",
-  "googlemail.com",
-  "yahoo.com",
-  "yahoo.co.uk",
-  "yahoo.co.jp",
-  "outlook.com",
-  "hotmail.com",
-  "live.com",
-  "msn.com",
-  "icloud.com",
-  "me.com",
-  "mac.com",
-  "proton.me",
-  "protonmail.com",
-  "pm.me",
-  "aol.com",
-  "gmx.com",
-  "gmx.de",
-  "web.de",
-  "mail.com",
-  "yandex.com",
-  "yandex.ru",
-  "mail.ru",
-  "qq.com",
-  "163.com",
-  "126.com",
-  "naver.com",
-  "daum.net",
-  "zoho.com",
-  "fastmail.com",
-  "hey.com",
-  "tuta.com",
-  "tutanota.com",
-]);
+/** @deprecated Use isFreemailDomain from ./freemail.js (one list for every feature). */
+export const COMMON_FREEMAIL_DOMAINS: ReadonlySet<string> = FREEMAIL_DOMAINS;
 
 export interface FraudEvaluationInput {
   buyerEmail?: string | null;
@@ -130,8 +98,9 @@ export function evaluateConversionFraud(input: FraudEvaluationInput): FraudEvalu
         if (
           buyerDomain &&
           buyerDomain === affDomain &&
-          !COMMON_FREEMAIL_DOMAINS.has(buyerDomain) &&
-          !buyerDomain.endsWith(".invalid")
+          // Personal mailboxes and reserved example/test domains (example.com, *.test, *.invalid)
+          // say nothing about an employer, so a shared one isn't a colleague signal.
+          !isNonOrganisationEmailDomain(buyerDomain)
         ) {
           signals.push({
             ruleCode: "self_referral_company_domain",

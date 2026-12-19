@@ -20,7 +20,32 @@ export const FREEMAIL_DOMAINS: ReadonlySet<string> = new Set([
   "bol.com.br", "terra.com.br", "hushmail.com", "mailfence.com", "posteo.de", "duck.com",
 ]);
 
+/**
+ * Domains reserved for documentation and testing (RFC 2606 / RFC 6761). No organisation can own
+ * one, and they can't receive mail, so they say nothing about who someone works for either.
+ */
+const RESERVED_EXAMPLE_DOMAINS: ReadonlySet<string> = new Set(["example.com", "example.net", "example.org"]);
+const RESERVED_EXAMPLE_TLDS = [".example", ".test", ".invalid", ".localhost"] as const;
+
+export function isReservedExampleDomain(domain: string | null | undefined): boolean {
+  if (!domain) return false;
+  const d = domain.trim().toLowerCase().replace(/\.$/, "");
+  if (!d) return false;
+  if (RESERVED_EXAMPLE_DOMAINS.has(d) || [...RESERVED_EXAMPLE_DOMAINS].some((r) => d.endsWith(`.${r}`))) return true;
+  return RESERVED_EXAMPLE_TLDS.some((tld) => d.endsWith(tld) || d === tld.slice(1));
+}
+
 export function isFreemailDomain(domain: string | null | undefined): boolean {
   if (!domain) return false;
   return FREEMAIL_DOMAINS.has(domain.trim().toLowerCase().replace(/\.$/, ""));
+}
+
+/**
+ * True when an email domain says nothing about the organisation behind it: a consumer mailbox
+ * provider or a reserved example/test domain. Domain-wide matching (colleague self-referral,
+ * B2B deal locks, one customer per company domain) uses this. Join guards that ask for a
+ * "business email" keep using isFreemailDomain.
+ */
+export function isNonOrganisationEmailDomain(domain: string | null | undefined): boolean {
+  return isFreemailDomain(domain) || isReservedExampleDomain(domain);
 }

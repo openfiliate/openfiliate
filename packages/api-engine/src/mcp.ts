@@ -15,7 +15,7 @@ import {
   type OpenFiliatePorts,
   type RbacPermission,
   type TenantContext,
-  isFreemailDomain,
+  isNonOrganisationEmailDomain,
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
 } from "@openfiliate/core";
 import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
@@ -3090,7 +3090,7 @@ export async function handleMcpRequest(
             emailHash,
             // Consumer mailbox domains are never locked domain-wide (a deal for x@gmail.com must not
             // claim every gmail.com buyer); only the exact address is protected.
-            isFreemailDomain(rawProspectEmail.split("@")[1]) ? null : rawProspectEmail.split("@")[1] || null,
+            isNonOrganisationEmailDomain(rawProspectEmail.split("@")[1]) ? null : rawProspectEmail.split("@")[1] || null,
             estMinor,
             dealCurrency,
             now + 90 * 86_400_000,
