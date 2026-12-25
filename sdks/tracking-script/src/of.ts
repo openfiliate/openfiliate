@@ -95,8 +95,10 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   const setCk = (k: string, v: string, age: number) => {
     const b = `${k}=${enc(v)};Path=/;Max-Age=${age};SameSite=Lax${loc.protocol[5] ? ";Secure" : ""}`;
     try {
-      if (dm) d.cookie = `${b};Domain=${dm}`;
-      if (!dm || age <= 0 || !readCk(k)) d.cookie = b;
+      // Drop this host's own cookie first: it would hide the domain-wide one from servers (or keep the old
+      // value where the browser refuses the domain, such as *.myshopify.com).
+      if (dm) (d.cookie = `${k}=;Path=/;Max-Age=0`), (d.cookie = `${b};Domain=${dm}`);
+      if (!dm || !readCk(k)) d.cookie = b;
     } catch {}
   };
   const clr = (k: string) => (setCk(k, "", 0), ls(k, 0));

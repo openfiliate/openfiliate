@@ -34,6 +34,8 @@ type PageOpts = {
   /** JSON replies by API path (e.g. "/v1/sdk/customers/identify"). */
   replies?: Record<string, Record<string, unknown>>;
   failStorage?: boolean;
+  /** Cookies kept per domain like a real browser, instead of the simple jar (see `domainCookies`). */
+  cookies?: { read: () => string; write: (raw: string) => void };
   gpc?: boolean;
   dataLayer?: unknown[];
   tcfapi?: (cmd: string, v: number, cb: (data: unknown, ok: boolean) => void) => void;
@@ -58,10 +60,12 @@ async function openPage(b: Browser, o: PageOpts) {
     body: { appendChild: (x: unknown) => x },
     get cookie() {
       if (o.failStorage) throw new Error("cookies blocked");
+      if (o.cookies) return o.cookies.read();
       return [...b.jar].map(([k, c]) => `${k}=${c.v}`).join("; ");
     },
     set cookie(raw: string) {
       if (o.failStorage) throw new Error("cookies blocked");
+      if (o.cookies) return o.cookies.write(raw);
       const [kv, ...rest] = raw.split(";");
       const [k, v] = [kv!.slice(0, kv!.indexOf("=")), kv!.slice(kv!.indexOf("=") + 1)];
       const maxAge = Number(rest.find((p) => p.startsWith("Max-Age="))?.slice(8) ?? "0");
@@ -125,6 +129,28 @@ async function openPage(b: Browser, o: PageOpts) {
 
 const ck = (b: Browser, k: string) => b.jar.get(k);
 
+/**
+ * Cookies like a real browser: a host-only cookie and a Domain cookie of the same name are two cookies, the
+ * older one is listed first, and a Domain that is a public suffix (or an IP address) is refused.
+ */
+function domainCookies(refuseDomain: boolean) {
+  const jar = new Map<string, string>();
+  return {
+    jar,
+    read: () => [...jar].map(([key, v]) => `${key.split("|")[0]}=${v}`).join("; "),
+    write: (raw: string) => {
+      const [kv, ...rest] = raw.split(";");
+      const domain = rest.find((p) => p.startsWith("Domain="))?.slice(7) ?? "";
+      if (domain && refuseDomain) return;
+      const key = `${kv!.slice(0, kv!.indexOf("="))}|${domain}`;
+      if (Number(rest.find((p) => p.startsWith("Max-Age="))?.slice(8) ?? "1") <= 0) jar.delete(key);
+      else jar.set(key, kv!.slice(kv!.indexOf("=") + 1));
+    },
+  };
+}
+/** What a server (WordPress plugin, a backend) reads: the first cookie of that name. */
+const serverCookie = (c: { read: () => string }, k: string) => c.read().match(`(?:^|; )${k}=([^;]*)`)?.[1];
+
 describe("of.js: first touch, cookie window, events (served bundle)", () => {
   it("keeps the first click in _of_fclk, always stores the latest click, and sends both with identify", async () => {
     const b = newBrowser();
@@ -153,6 +179,33 @@ describe("of.js: first touch, cookie window, events (served bundle)", () => {
     expect(ck(b, "_of_fclk")?.v).toBe("clk_first01");
     await p4.of("identify", "cus_4");
     expect(p4.calls.at(-1)!.body).toMatchObject({ clickId: "clk_fourth4", firstClickId: null });
+  });
+
+  it("the latest click replaces the cookie servers read, whatever domain the older cookie was set on", async () => {
+    // Shared domains (*.myshopify.com, *.vercel.app) and IP addresses refuse a Domain cookie.
+    const shared = domainCookies(true);
+    const b1 = newBrowser();
+    await openPage(b1, { url: "https://acme.myshopify.com/?via=maya", clicksReply: { clickId: "clk_sharedA" }, cookies: shared });
+    expect(serverCookie(shared, "_of_clk")).toBe("clk_sharedA");
+    await openPage(b1, { url: "https://acme.myshopify.com/?via=noah", clicksReply: { clickId: "clk_sharedB" }, cookies: shared });
+    expect(serverCookie(shared, "_of_clk")).toBe("clk_sharedB");
+    expect(serverCookie(shared, "_of_fclk")).toBe("clk_sharedA");
+
+    // The WordPress plugin sets a host-only cookie on a partner landing page; a later partner link must win.
+    const own = domainCookies(false);
+    own.write("_of_clk=clk_landing;Path=/;Max-Age=2592000");
+    own.write("_of_cpn=OLD20;Path=/;Max-Age=2592000");
+    const page = await openPage(newBrowser(), {
+      url: "https://www.shop.example/?via=noah&promo=NEW20",
+      clicksReply: { clickId: "clk_newlink" },
+      replies: { "/v1/sdk/coupons/validate": { valid: true, code: "NEW20", cookieWindowDays: 30 } },
+      cookies: own,
+    });
+    expect(serverCookie(own, "_of_clk")).toBe("clk_newlink");
+    expect(serverCookie(own, "_of_cpn")).toBe("NEW20");
+    expect([...own.jar.keys()].filter((k) => k.startsWith("_of_clk"))).toEqual(["_of_clk|.shop.example"]);
+    page.of("consent", "denied");
+    expect(own.jar.size).toBe(0);
   });
 
   it("a crafted link (fake id + of_m=first + of_w=365) cannot block later partner clicks", async () => {
