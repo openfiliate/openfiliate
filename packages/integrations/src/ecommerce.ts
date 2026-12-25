@@ -4,6 +4,7 @@ import {
   majorToMinorUnits,
   normalizeCouponCode,
   normalizeProcessorMinorToIsoMinor,
+  readWooCommerceSiteKey,
   timingSafeEqualString,
 } from "@openfiliate/core";
 import type { NormalizedBillingEvent } from "./types.js";
@@ -836,7 +837,9 @@ export function parseWooCommerceWebhook(
   payload: Record<string, unknown>,
   deliveryId?: string | null,
 ): NormalizedBillingEvent {
-  const orderId = String(payload.id ?? payload.order_id ?? "");
+  const siteKey = readWooCommerceSiteKey(payload);
+  const rawOrderId = String(payload.id ?? payload.order_id ?? "");
+  const orderId = rawOrderId && siteKey ? `${siteKey}_${rawOrderId}` : rawOrderId;
   const status = String(payload.status ?? "").toLowerCase();
   const currency = String(payload.currency ?? "USD").toUpperCase();
   const envMode =
@@ -848,7 +851,7 @@ export function parseWooCommerceWebhook(
   const buyerEmail = typeof billing.email === "string" && billing.email.trim() ? billing.email.trim() : null;
   const customerId = Number(payload.customer_id ?? 0);
   const customerExternalId =
-    customerId > 0 ? `wc_${customerId}` : buyerEmail ? `wc_guest_${buyerEmail.toLowerCase()}` : `wc_ord_${orderId}`;
+    customerId > 0 ? `wc_${siteKey ? `${siteKey}_` : ""}${customerId}` : buyerEmail ? `wc_guest_${buyerEmail.toLowerCase()}` : `wc_ord_${orderId}`;
 
   // WooCommerce sends amounts as decimal strings ("19.99"): each is read exactly into minor units and
   // all arithmetic below is on integers.

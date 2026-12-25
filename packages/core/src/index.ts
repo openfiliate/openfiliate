@@ -42,3 +42,4 @@ export * from "./magic-link.js";
 export * from "./payout-destination.js";
 export * from "./customer-redaction.js";
 export * from "./program-url.js";
+export * from "./woocommerce.js";
