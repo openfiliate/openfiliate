@@ -1,15 +1,15 @@
 {
  "_": "Written by scripts/docs-i18n/merge.py. Do not edit by hand; tests/docs-i18n-sync.test.ts checks it.",
  "bodies": {
-  "ar": "61f0a2961b31ebe0",
-  "de": "c7169a572a93da5b",
-  "es": "d81f62fffe969576",
-  "fr": "c113a234ed591977",
-  "ja": "8494e476d1d3ea72",
-  "ko": "9133f7978d7259b5",
-  "pt-BR": "8741ca501a8b5b01",
-  "zh-CN": "0cfa251648b8e615",
-  "zh-TW": "0363cad3a18b870d"
+  "ar": "503b1fb6de5cb31f",
+  "de": "fb45865c7874922f",
+  "es": "7e09d3b865c0d213",
+  "fr": "a916473f34422213",
+  "ja": "2da947f7b5d6d1a9",
+  "ko": "7cc1607c71c5fd54",
+  "pt-BR": "c60ad13ca6981ebc",
+  "zh-CN": "824905fdb5ddc92e",
+  "zh-TW": "abc9c29351961532"
  },
  "english": {
   "adapty#connect": "fcb89076c7209d59",
@@ -281,7 +281,7 @@
   "webhooks#s2s-publisher-postbacks": "dcde4a352b6cab1a",
   "webhooks#test-your-endpoint": "a3b8edf9d8babc0a",
   "webhooks#verify-webhook-signatures": "c7652f78d264e5ca",
-  "woocommerce#connect": "191dfdee6a7e42de",
+  "woocommerce#connect": "14dedf239fac45be",
   "woocommerce#events": "dda25ccbc19cd1c0",
   "woocommerce#referral": "42446c83d1116970"
  },
@@ -557,7 +557,7 @@
    "webhooks#s2s-publisher-postbacks": "c553f3851b760fe4",
    "webhooks#test-your-endpoint": "ceb818ee53f20e7f",
    "webhooks#verify-webhook-signatures": "02e73106a537a57b",
-   "woocommerce#connect": "68059fe6ef780876",
+   "woocommerce#connect": "f8a6e5aea64423d8",
    "woocommerce#events": "4df32c8a42519d95",
    "woocommerce#referral": "2aaf60433e69ee96"
   },
@@ -831,7 +831,7 @@
    "webhooks#s2s-publisher-postbacks": "a8fa411ec58be928",
    "webhooks#test-your-endpoint": "3268f43e281e9f68",
    "webhooks#verify-webhook-signatures": "48ffe1b45d2cdd7f",
-   "woocommerce#connect": "275fba01d49eeec6",
+   "woocommerce#connect": "80f8ac742117534d",
    "woocommerce#events": "0219323b2847644d",
    "woocommerce#referral": "bfebce137d40090b"
   },
@@ -1105,7 +1105,7 @@
    "webhooks#s2s-publisher-postbacks": "95ec35b9ad9ededd",
    "webhooks#test-your-endpoint": "3fd28f3892c3d65b",
    "webhooks#verify-webhook-signatures": "6e1e189fad03315f",
-   "woocommerce#connect": "f1891d850e337e04",
+   "woocommerce#connect": "d1ea93525e2184b2",
    "woocommerce#events": "71363674bffe60c6",
    "woocommerce#referral": "b519cd0cc6237e47"
   },
@@ -1379,7 +1379,7 @@
    "webhooks#s2s-publisher-postbacks": "9ecd478a4e5532b6",
    "webhooks#test-your-endpoint": "9210fbbfe0c741f3",
    "webhooks#verify-webhook-signatures": "7e43256f4c8886a5",
-   "woocommerce#connect": "ae7924ab00ffe26a",
+   "woocommerce#connect": "c7b82feb4e4fea7b",
    "woocommerce#events": "14e471cbd6ca3167",
    "woocommerce#referral": "53572687fc25f987"
   },
@@ -1653,7 +1653,7 @@
    "webhooks#s2s-publisher-postbacks": "4aa508bc8698c533",
    "webhooks#test-your-endpoint": "b69cfbaaa96bf799",
    "webhooks#verify-webhook-signatures": "b081d77016a31dbd",
-   "woocommerce#connect": "06d4667529cc8f08",
+   "woocommerce#connect": "32861249f3a35b19",
    "woocommerce#events": "fab71cb24f5b85cb",
    "woocommerce#referral": "f514fe1d4f9c1ab2"
   },
@@ -1927,7 +1927,7 @@
    "webhooks#s2s-publisher-postbacks": "0ce4ad1441d7c114",
    "webhooks#test-your-endpoint": "6bed50716f96a0c4",
    "webhooks#verify-webhook-signatures": "d507a4d783eeb067",
-   "woocommerce#connect": "ce6be3ada0d16fa7",
+   "woocommerce#connect": "7a94922376ea88c3",
    "woocommerce#events": "db6b9f2e310841ad",
    "woocommerce#referral": "8546da36c9b2f463"
   },
@@ -2201,7 +2201,7 @@
    "webhooks#s2s-publisher-postbacks": "53e657aa4da6988e",
    "webhooks#test-your-endpoint": "d4b9ff310e38fd8a",
    "webhooks#verify-webhook-signatures": "8d47b6d88c7258fc",
-   "woocommerce#connect": "a2b0543d5323a2ec",
+   "woocommerce#connect": "4f0d55eb18e2311a",
    "woocommerce#events": "f708c1c695edabab",
    "woocommerce#referral": "30ca732933164468"
   },
@@ -2475,7 +2475,7 @@
    "webhooks#s2s-publisher-postbacks": "cd40685b3852f035",
    "webhooks#test-your-endpoint": "393dc30f89253de5",
    "webhooks#verify-webhook-signatures": "127dc4aa6621568a",
-   "woocommerce#connect": "8bf662ea1513c3d4",
+   "woocommerce#connect": "8eb39c5c8abcd138",
    "woocommerce#events": "e67f978892bd97a3",
    "woocommerce#referral": "9a231181ec19cf2a"
   },
@@ -2749,7 +2749,7 @@
    "webhooks#s2s-publisher-postbacks": "7053ca411cad4e24",
    "webhooks#test-your-endpoint": "b709e081d858a409",
    "webhooks#verify-webhook-signatures": "602ecb3992647bf2",
-   "woocommerce#connect": "fc87632b1454f46f",
+   "woocommerce#connect": "dce9ec1aaece4bb4",
    "woocommerce#events": "68293d312c292023",
    "woocommerce#referral": "31d11d4138ff2e57"
   }

@@ -139,7 +139,7 @@ Client SDKs (TypeScript, React Native, Python, Go, PHP, Ruby, Java, .NET, Rust, 
 | Tracking, promo codes, ledger, fraud review, partner portal, MCP | Included | Included |
 | Where data lives | Your Cloudflare account | Managed by OpenFiliate |
 | Payouts | Your own Stripe / Wise / PayPal / USDC keys, or CSV export | Same, plus optional single-invoice payouts |
-| Integrations | Signed webhooks and API keys | Also the Stripe app, the Shopify app and the WordPress plugin, connected from the console (store listings in review) |
+| Integrations | Signed webhooks and API keys | Also the Stripe app, the Shopify app and the WordPress plugin, connected from the console (the WordPress plugin is on WordPress.org; the Stripe and Shopify store listings are in review) |
 | Operations | You run backups and upgrades | Managed |
 
 Full comparison: [Self-hosted vs Cloud](./docs/02-edition-comparison.md). Cloud pricing: <https://openfiliate.com/pricing>.

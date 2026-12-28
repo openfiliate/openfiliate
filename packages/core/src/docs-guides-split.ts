@@ -336,7 +336,7 @@ export const PROVIDER_GUIDES = [
         "heading": "Install and connect",
         "paragraphs": [
           "The **OpenFiliate** WordPress plugin (slug `openfiliate`) sends paid orders from WooCommerce, Easy Digital Downloads and MemberPress to OpenFiliate so the right partner earns a commission, and sends refunds so commissions are reduced. It works with WooCommerce High-Performance Order Storage (HPOS), the Cart and Checkout blocks, the classic checkout and WooCommerce Subscriptions renewals.",
-          "When the plugin is listed in the WordPress.org plugin directory, install it from **Plugins** → **Add New** by searching for \"OpenFiliate\". Until then, OpenFiliate Cloud users download it from the console: **Integrations** → **WordPress & WooCommerce** → **Download the plugin**."
+          "The plugin is free in the [WordPress.org plugin directory](https://wordpress.org/plugins/openfiliate/). Install it from **Plugins** → **Add New** by searching for \"OpenFiliate\", or download it from its WordPress.org page and upload the file."
         ],
         "steps": [
           "Install and activate the plugin: search for \"OpenFiliate\" under **Plugins** → **Add New**, or upload the downloaded file under **Plugins** → **Add New** → **Upload Plugin**, then install and activate it.",

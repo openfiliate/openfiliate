@@ -27,7 +27,7 @@ Attribution, fraud protection and the double-entry ledger are the same in both e
 | MCP server (`/v1/mcp`), OpenAPI 3.1, `llms.txt` | Included on your own domain; API-key auth | Included, plus OAuth sign-in |
 | Tax forms (W-9, W-8BEN, DAC7) and 1099-NEC export | Included | Included on Growth and above |
 | Partner payouts | Your own Stripe Connect / Wise / PayPal / USDC keys, or CSV export | Same at no fee, plus optional single-invoice payouts on paid plans |
-| Billing and app integrations | Signed webhooks and API keys | Also the Stripe app, the Shopify app and the WordPress plugin, connected from the console (store listings in review) |
+| Billing and app integrations | Signed webhooks and API keys | Also the Stripe app, the Shopify app and the WordPress plugin, connected from the console (the WordPress plugin is on WordPress.org; the Stripe and Shopify store listings are in review) |
 | Custom domains | Configure routes on your own Cloudflare zone | Managed CNAME setup and custom email sender domains (plan-dependent) |
 | Partner marketplace | One partner portal (`/portal`) per deployment | Cross-brand creator profile and public marketplace |
 | Backups, upgrades, uptime | You run them (D1 Time Travel, redeploys) | Managed, with an uptime target |

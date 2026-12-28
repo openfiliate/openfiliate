@@ -180,7 +180,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
             ["Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 & `llms.txt`", "✅ Included on your own domain", "✅ Included + Hosted OAuth 2.1 DCR"],
             ["W-9 / W-8BEN / DAC7 AES-256-GCM Tax Vault & 1099-NEC Exports", "✅ Included", "✅ Included + Cross-Brand Reuse"],
             ["Partner Payouts", "BYOK Direct APIs (Stripe/Wise/PayPal/USDC) + Mass-Pay CSVs", "BYOK Direct ($0 fee) + Consolidated Single-Invoice Payouts"],
-            ["Billing & RevOps Integrations", "Signed Webhooks (`whsec_...`) & API Keys", "Also the Stripe app, the Shopify app and the WordPress plugin, connected from the Cloud console (store listings in review)"],
+            ["Billing & RevOps Integrations", "Signed Webhooks (`whsec_...`) & API Keys", "Also the Stripe app, the Shopify app and the WordPress plugin, connected from the Cloud console (the WordPress plugin is on WordPress.org; the Stripe and Shopify store listings are in review)"],
             ["Custom Domains & White-Label SSL", "Configure on your own Cloudflare Zone / Worker Routes", "Automated Cloudflare for SaaS CNAME + Custom SPF/DKIM Sender Domains"],
             ["Creator Passport & Public Partner Marketplace", "Single-brand `/portal` per deployment", "Cross-brand Creator Passport (`/passport`) & Verified EPC Marketplace"],
             ["Backups, Upgrades & SLA", "Self-managed via Wrangler D1 Time-Travel", "Managed zero-downtime upgrades; 99.99% uptime guaranteed in the Enterprise contract only"],
