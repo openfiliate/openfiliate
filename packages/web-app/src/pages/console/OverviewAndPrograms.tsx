@@ -2144,6 +2144,7 @@ export function ProgramsTab({
         data: {
           blocked_utm_terms_json?: string;
           blocked_referrers_json?: string;
+          non_commissionable_promos_json?: string | null;
           buyer_discount_label?: string | null;
           custom_signup_fields_json?: string;
           allow_house_promo_stacking?: number;
@@ -2195,6 +2196,7 @@ export function ProgramsTab({
   // Partner rules (guardrails): empty until the merchant fills them in.
   const [blockedTerms, setBlockedTerms] = useState("");
   const [blockedRefs, setBlockedRefs] = useState("");
+  const [housePromos, setHousePromos] = useState("");
   const [buyerLabel, setBuyerLabel] = useState("");
   const [customQuestions, setCustomQuestions] = useState("");
   const [allowStacking, setAllowStacking] = useState(false);
@@ -2219,6 +2221,7 @@ export function ProgramsTab({
     if (!g) {
       setBlockedTerms("");
       setBlockedRefs("");
+      setHousePromos("");
       setBuyerLabel("");
       setAllowStacking(selectedProgram?.allow_house_promo_stacking === 1);
       setProhibitPaidSocial(false);
@@ -2237,6 +2240,12 @@ export function ProgramsTab({
       setBlockedRefs(Array.isArray(refs) && refs.length > 0 ? refs.join(", ") : "");
     } catch {
       setBlockedRefs("");
+    }
+    try {
+      const promos = g.non_commissionable_promos_json ? (JSON.parse(g.non_commissionable_promos_json) as string[]) : [];
+      setHousePromos(Array.isArray(promos) ? promos.join(", ") : "");
+    } catch {
+      setHousePromos("");
     }
     setBuyerLabel(g.buyer_discount_label || "");
     setAllowStacking(
@@ -3839,6 +3848,7 @@ export function ProgramsTab({
                     const payload: Record<string, unknown> = {
                       blockedUtmTerms: blockedTerms.split(",").map((s) => s.trim()).filter(Boolean),
                       blockedReferrers: blockedRefs.split(",").map((s) => s.trim()).filter(Boolean),
+                      housePromoCodes: housePromos.split(",").map((s) => s.trim()).filter(Boolean),
                       buyerDiscountLabel: buyerLabel,
                       customSignupFields,
                       allowHousePromoStacking: allowStacking,
@@ -3891,6 +3901,19 @@ export function ProgramsTab({
                     value={blockedRefs}
                     disabled={!canWritePrograms}
                     onChange={(e) => setBlockedRefs(e.target.value)}
+                  />
+                </div>
+                <div className="of-field">
+                  <label className="of-label" htmlFor="of-guard-promos">
+                    {t("console.housePromosLabel", undefined, "Your own sale codes: partners can't claim them and never earn commission on them (comma-separated)")}
+                  </label>
+                  <input
+                    id="of-guard-promos"
+                    className="of-input"
+                    placeholder={t("programsPage.housePromosPlaceholder", undefined, "e.g. BLACKFRIDAY, WELCOME10")}
+                    value={housePromos}
+                    disabled={!canWritePrograms}
+                    onChange={(e) => setHousePromos(e.target.value)}
                   />
                 </div>
                 <div className="of-field">

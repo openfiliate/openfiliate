@@ -40,6 +40,7 @@ const REVIEWED: AllowlistEntry[] = [
   { file: "packages/db/src/index.ts", sqlIncludes: "FROM sqlite_master", reason: "One table definition, once per bundle import." },
   { file: "packages/api-engine/src/auth.ts", sqlIncludes: "EXISTS (SELECT 1 FROM ba_user)", reason: "Stops at the first row." },
   { file: "packages/api-engine/src/service.ts", sqlIncludes: "FROM programs p LEFT JOIN program_guardrails", reason: "Hourly click retention: one row per program, then only that program's expired clicks." },
+  { file: "packages/api-engine/src/service.ts", sqlIncludes: "WITH RECURSIVE seen(id)", reason: "Steps through the index from one program id to the next: one row per program, not per click." },
   { file: "packages/api-engine/src/service.ts", sqlIncludes: "FROM api_request_logs ORDER BY rowid LIMIT 1", reason: "Reads the oldest row only." },
   { file: "packages/api-engine/src/service.ts", sqlIncludes: "DELETE FROM api_request_logs WHERE rowid IN", reason: "The 5,000 oldest rows, and only when the oldest has expired." },
   { file: "packages/api-engine/src/trademark-monitor.ts", sqlIncludes: "FROM program_guardrails g JOIN programs p", reason: "One row per program, in a scheduled job." },

@@ -51,6 +51,11 @@ const ALLOWLIST: AllowlistEntry[] = [
 /** Statements whose table/column names are runtime values, reviewed by hand. New ones must be added. */
 const KNOWN_UNCHECKED: AllowlistEntry[] = [
   {
+    file: "packages/db/src/schema.ts",
+    sqlIncludes: "${…}",
+    reason: "watchUpgradeFailures passes the upgrade's own statements through; each is checked where it is written.",
+  },
+  {
     file: "packages/db/src/index.ts",
     sqlIncludes: "INSERT INTO ${…} (${…}) VALUES",
     reason: "Bundle import upsert: table from the fixed import list, columns filtered through PRAGMA table_info at runtime.",

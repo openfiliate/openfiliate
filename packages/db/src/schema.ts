@@ -1435,11 +1435,14 @@ export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_affiliates_group ON affiliates(group_id) WHERE group_id IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_handle_lower ON affiliates(LOWER(referral_handle), org_id, program_id, env_mode)",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_legacy_id ON affiliates(external_legacy_id, org_id, program_id) WHERE external_legacy_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_legacy_lower ON affiliates(LOWER(external_legacy_id), org_id, program_id) WHERE external_legacy_id IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_normalized ON affiliates(normalized_email, org_id, program_id)",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_org_status ON affiliates(org_id, env_mode, status, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_org_time ON affiliates(org_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_parent_id ON affiliates(parent_affiliate_id, org_id) WHERE parent_affiliate_id IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_passport ON affiliates(creator_passport_id, org_id) WHERE creator_passport_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_payout_key ON affiliates(payout_dest_key, org_id, program_id) WHERE payout_dest_key IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_payout_key_todo ON affiliates(program_id) WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_pending ON affiliates(org_id, program_id, env_mode, created_at) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_portal_ip ON affiliates(last_portal_ip_subnet, program_id) WHERE last_portal_ip_subnet IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_affiliates_prog_status ON affiliates(program_id, org_id, env_mode, status)",
@@ -1619,7 +1622,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.1";
+export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.2";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**
@@ -1655,21 +1658,63 @@ export function schemaIsCurrent(stored: string | null | undefined, mine: string)
   return s[1]! > m[1]! || (s[1] === m[1] && Number(s[2]) > Number(m[2]));
 }
 
-/** Runs index statements together; if one can't run (an older, unusual database), the others still do. */
+/**
+ * Runs index statements together; if one can't run (an older, unusual database), the others still do. An
+ * index is only dropped when every new one exists, so a failed upgrade never leaves a lookup without one.
+ */
 export async function applyIndexStatements(db: D1Database, statements: readonly string[]): Promise<void> {
   if (!statements.length) return;
   await db.batch(statements.map((sql) => db.prepare(sql))).catch(async () => {
+    let missing = false;
     for (const sql of statements) {
+      if (missing && /^\s*DROP\s/i.test(sql)) continue;
       await db
         .prepare(sql)
         .run()
-        .catch((err) => console.warn("[schema] index statement failed", sql.slice(0, 120), err instanceof Error ? err.message : String(err)));
+        .catch((err) => {
+          missing = true;
+          console.warn("[schema] index statement failed", sql.slice(0, 120), err instanceof Error ? err.message : String(err));
+        });
     }
   });
 }
 
-export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
-  if (db && typeof db === "object" && initializedDataPlaneDbs.has(db)) {
+/** What a statement of an upgrade may answer on a database that already has the change, or whose old rows don't allow it. */
+const EXPECTED_UPGRADE_ERROR = /duplicate column|already exists|no such (?:table|column|index|trigger)|has no column|constraint failed|slug_retired|not authorized|syntax error/i;
+
+/**
+ * The database, noting every failure that says nothing about its structure (overloaded, timed out,
+ * connection lost). The upgrade's steps each carry on after a failure; the version must not.
+ */
+export function watchUpgradeFailures(db: D1Database): { db: D1Database; failure: () => string | null } {
+  let failure: string | null = null;
+  const note = (err: unknown): never => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!EXPECTED_UPGRADE_ERROR.test(message)) failure ??= message;
+    throw err;
+  };
+  const originals = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (stmt: D1PreparedStatement): D1PreparedStatement => {
+    const watched = {
+      bind: (...values: unknown[]) => wrap(stmt.bind(...values)),
+      run: () => stmt.run().catch(note),
+      all: () => stmt.all().catch(note),
+      first: (column?: string) => (column === undefined ? stmt.first() : stmt.first(column)).catch(note),
+      raw: (options?: { columnNames?: false }) => stmt.raw(options).catch(note),
+    } as unknown as D1PreparedStatement;
+    originals.set(watched, stmt);
+    return watched;
+  };
+  const watchedDb = {
+    prepare: (sql: string) => wrap(db.prepare(sql)),
+    batch: (stmts: D1PreparedStatement[]) => db.batch(stmts.map((s) => originals.get(s) ?? s)).catch(note),
+    exec: (sql: string) => db.exec(sql).catch(note),
+  } as unknown as D1Database;
+  return { db: watchedDb, failure: () => failure };
+}
+
+export async function applyDataPlaneSchema(target: D1Database): Promise<void> {
+  if (target && typeof target === "object" && initializedDataPlaneDbs.has(target)) {
     return;
   }
   dataPlaneSchemaVersion ??= schemaVersion(DATA_PLANE_SCHEMA_REVISION, [
@@ -1677,14 +1722,15 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     ...DATA_PLANE_LOOKUP_INDEXES,
     ...DATA_PLANE_RETIRED_INDEXES,
   ]);
-  const stored = await db
+  const stored = await target
     .prepare("SELECT value FROM data_plane_schema_meta WHERE key = 'fingerprint' LIMIT 1")
     .first<{ value: string }>()
     .catch(() => null);
   if (schemaIsCurrent(stored?.value, dataPlaneSchemaVersion)) {
-    if (db && typeof db === "object") initializedDataPlaneDbs.add(db);
+    if (target && typeof target === "object") initializedDataPlaneDbs.add(target);
     return;
   }
+  const { db, failure } = watchUpgradeFailures(target);
   const tableStmts = DATA_PLANE_DDL_STATEMENTS.filter((s) => !/^\s*CREATE\s+(UNIQUE\s+)?INDEX/i.test(s)).map((sql) =>
     db.prepare(sql),
   );
@@ -2140,6 +2186,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           application_answers_json TEXT DEFAULT '{}',
           payout_method_type TEXT CHECK (payout_method_type IN ('stripe_connect', 'wise', 'paypal', 'crypto_usdc', 'ach', 'wire', 'manual', 'stripe_customer_credit')),
           payout_details_encrypted TEXT,
+          payout_dest_key TEXT,
           last_portal_ip_subnet TEXT,
           accepted_terms_version INTEGER NOT NULL DEFAULT 1,
           preferred_locale TEXT DEFAULT 'en',
@@ -2732,12 +2779,31 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
         ),
       ])
       .catch(() => {});
+    // Partners paid to the same account are found by a keyed hash of it (OpenFiliateService.indexPayoutDestinations
+    // fills it in). The trigger clears it whenever the payout details change, whoever changes them.
+    await db
+      .prepare("ALTER TABLE affiliates ADD COLUMN payout_dest_key TEXT")
+      .run()
+      .catch(() => {});
+    await db
+      .prepare(
+        "CREATE TRIGGER IF NOT EXISTS trg_affiliates_payout_key_reset AFTER UPDATE OF payout_details_encrypted ON affiliates WHEN NEW.payout_details_encrypted IS NOT OLD.payout_details_encrypted BEGIN UPDATE affiliates SET payout_dest_key = NULL WHERE id = NEW.id; END",
+      )
+      .run()
+      .catch(() => {});
     // Last, so an index lost to a table rebuild above is created again and the replaced ones really go.
     await applyIndexStatements(db, [
       ...DATA_PLANE_DDL_STATEMENTS.filter((sql) => /^\s*CREATE\s+(UNIQUE\s+)?INDEX/i.test(sql)),
       ...DATA_PLANE_LOOKUP_INDEXES,
       ...DATA_PLANE_RETIRED_INDEXES.map((name) => `DROP INDEX IF EXISTS ${name}`),
     ]);
+    // This process carries on with what it has; the next one starts the upgrade again.
+    initializedDataPlaneDbs.add(target);
+    const failed = failure();
+    if (failed) {
+      console.warn("[schema] upgrade incomplete, it will be repeated", failed);
+      return;
+    }
     // Record the schema this code produced so later cold starts can skip the migration.
     await db
       .batch([
@@ -2751,6 +2817,5 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           .bind(dataPlaneSchemaVersion, Date.now()),
       ])
       .catch(() => {});
-    initializedDataPlaneDbs.add(db);
   }
 }

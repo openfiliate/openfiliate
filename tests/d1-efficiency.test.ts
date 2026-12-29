@@ -56,7 +56,7 @@ describe("schema version", () => {
     // Changed applyDataPlaneSchema? Raise DATA_PLANE_SCHEMA_REVISION (deployed databases skip the upgrade
     // otherwise), then record the new pair here.
     const upgrade = source.slice(source.indexOf("export async function applyDataPlaneSchema"));
-    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2026-12-29.1:4a487f5237fc062");
+    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2026-12-29.2:3ec2e3b591715642");
   });
 
   it("an older Worker leaves a newer database alone; a database from before is upgraded and loses the replaced indexes", async () => {
@@ -81,9 +81,11 @@ describe("schema version", () => {
   });
 
   it("the migration files create the same indexes as the code", () => {
-    const sql = fs.readFileSync(path.resolve(__dirname, "../packages/db/migrations/0035_lookup_indexes.sql"), "utf8");
-    const lines = sql.split("\n").filter((l) => l && !l.startsWith("--"));
-    expect(lines).toEqual([...DATA_PLANE_LOOKUP_INDEXES.map((s) => `${s};`), ...DATA_PLANE_RETIRED_INDEXES.map((n) => `DROP INDEX IF EXISTS ${n};`)]);
+    const dir = path.resolve(__dirname, "../packages/db/migrations");
+    // 0035 lists every lookup index that existed then; later files add their own.
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && f >= "0035");
+    const lines = files.flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").split("\n")).filter((l) => /^(CREATE (UNIQUE )?INDEX|DROP INDEX)/.test(l));
+    expect(lines.sort()).toEqual([...DATA_PLANE_LOOKUP_INDEXES.map((s) => `${s};`), ...DATA_PLANE_RETIRED_INDEXES.map((n) => `DROP INDEX IF EXISTS ${n};`)].sort());
   });
 });
 

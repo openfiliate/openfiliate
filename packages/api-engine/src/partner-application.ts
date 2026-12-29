@@ -31,6 +31,23 @@ export function partnerSuppliedApplicationAnswers(raw: unknown): Record<string, 
   return out;
 }
 
+/** A link, or something mail programs turn into one. Email addresses are fine. */
+export function containsLink(text: string): boolean {
+  const withoutEmails = text.replace(/[^\s@<>]+@[^\s@<>]+/g, " ");
+  return /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|[\p{L}\p{N}-]+\.\p{L}{2,}\/|[\p{L}\p{N}-]+\.(?:com|net|org|io|co|app|dev|ai|shop|store|xyz|info|biz|me|ly|link|site|online|top|ru|cn|uk|de|click|live|page|pro)\b/iu.test(withoutEmails);
+}
+
+/** One of the brand's own sale codes (Partner rules): never a partner's. */
+export async function isHousePromoCode(db: D1Database, orgId: string, programId: string, code: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT non_commissionable_promos_json AS list FROM program_guardrails WHERE program_id = ? AND org_id = ?")
+    .bind(programId, orgId)
+    .first<{ list: string | null }>();
+  if (!row?.list) return false;
+  const list = JSON.parse(row.list) as unknown;
+  return Array.isArray(list) && list.some((p) => typeof p === "string" && p.trim().toUpperCase() === code.trim().toUpperCase());
+}
+
 /**
  * Whether an applicant's preferred promo code is already a coupon in this program (another partner's
  * code). Returns null when free, else a refusal body with a free suggestion the applicant can use.
@@ -40,6 +57,7 @@ export async function preferredCouponCodeTakenError(
   input: { orgId: string; programId: string; envMode: string; code: string; now: number },
 ): Promise<{ code: "coupon_taken"; message: string; field: "preferredCouponCode"; suggestion: string | null } | null> {
   const taken = async (code: string) =>
+    (await isHousePromoCode(db, input.orgId, input.programId, code)) ||
     Boolean(
       await db
         .prepare("SELECT 1 AS hit FROM coupons WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND UPPER(code) = ? LIMIT 1")

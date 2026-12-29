@@ -378,6 +378,7 @@ interface PortalMeResponse {
     status: string;
     review_note?: string | null;
     expires_at?: number | null;
+    identity_hidden?: boolean;
   } | null;
   announcements?: Array<{ id: string; title: string; body_markdown: string; published_at: number }>;
   subAffiliates?: Array<{ id: string; display_name: string; referral_handle: string; status: string; created_at: number }>;
@@ -1116,7 +1117,8 @@ export function PortalPage({
       if (me.affiliate.payout_method_type) setPayoutRail(me.affiliate.payout_method_type);
       // The legal name comes only from a saved tax form, and the signature is always typed by the partner.
       if (!taxLegalName && me.taxProfile?.legal_name) setTaxLegalName(me.taxProfile.legal_name);
-      if (me.taxProfile) {
+      // A preview or a session opened by the brand's app sees that a form exists, not what is in it.
+      if (me.taxProfile && !me.taxProfile.identity_hidden) {
         const savedEntity = me.taxProfile.entity_type;
         if (savedEntity === "individual" || savedEntity === "llc" || savedEntity === "corporation") {
           setTaxEntityType(savedEntity);

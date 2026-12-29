@@ -31,6 +31,7 @@ export function memD1(interleave = true) {
     // D1 batch: one transaction, nothing interleaves inside it.
     batch: async (ss: any[]) => { await y(); for (const s of ss) chk(s.__sql); sq.exec("SAVEPOINT b"); try { const o = ss.map((s) => s.__sync()); sq.exec("RELEASE b"); await y(); return o; } catch (e) { sq.exec("ROLLBACK TO b"); sq.exec("RELEASE b"); throw e; } },
     withSession: () => db,
+    getBookmark: () => "",
   };
   const insert = (t: string, row: Record<string, unknown>) => {
     const cols = sq.prepare("PRAGMA table_info(" + t + ")").all() as any[]; const full: any = { ...row };

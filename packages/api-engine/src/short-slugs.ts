@@ -55,3 +55,21 @@ export async function insertDefaultReferralLink(
     return null;
   }
 }
+
+/**
+ * A handle a new partner can't have although no partner uses it now: an imported partner's old tracking id
+ * (their published links still carry it) or the handle of an erased partner. Whoever got it would be paid
+ * for the other partner's old links.
+ */
+export async function isReservedPartnerHandle(db: D1Database, orgId: string, programId: string, handle: string): Promise<boolean> {
+  const clean = handle.trim().toLowerCase();
+  if (!clean) return false;
+  const row = await db
+    .prepare(
+      `SELECT 1 AS t FROM affiliates WHERE LOWER(external_legacy_id) = ? AND external_legacy_id IS NOT NULL AND +org_id = ? AND +program_id = ?
+       UNION ALL SELECT 1 AS t FROM retired_short_slugs WHERE org_id = ? AND short_slug = '@' || ? LIMIT 1`,
+    )
+    .bind(clean, orgId, programId, orgId, clean)
+    .first();
+  return Boolean(row);
+}

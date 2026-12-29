@@ -409,16 +409,19 @@ const MATCHING_CUSTOMERS_SQL = `
 export const FIND_CUSTOMER_SQL = `SELECT c.* FROM (${MATCHING_CUSTOMERS_SQL}) m CROSS JOIN customers c ON c.id = m.id AND c.org_id = ? ORDER BY (m.rank = 7), (c.paid_invoice_count = 0), m.rank, c.created_at, c.id LIMIT 1`;
 
 /**
- * Condition for "the customer with this id of the brand's", following merged ids first: without it a public
- * call could register an id the brand had already merged into another customer. Bind with
- * {@link customerIdBinds}.
+ * The customer with this id of the brand's, following merged ids first: without it a public call could
+ * register an id the brand had already merged into another customer.
  */
-export const CUSTOMER_BY_EXTERNAL_ID_SQL = `id = COALESCE(
-  (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1),
-  (SELECT id FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1))`;
-export const customerIdBinds = (orgId: string, programId: string, envMode: string, externalId: string): string[] => [
-  orgId, programId, envMode, externalId, orgId, programId, envMode, externalId,
-];
+export function findCustomerByExternalId(db: D1Database, orgId: string, programId: string, envMode: string, externalId: string): Promise<CustomerRow | null> {
+  return db
+    .prepare(
+      `SELECT * FROM customers WHERE id = COALESCE(
+         (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1),
+         (SELECT id FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1))`,
+    )
+    .bind(orgId, programId, envMode, externalId, orgId, programId, envMode, externalId)
+    .first<CustomerRow>();
+}
 
 export function customerIdentityBinds(
   orgId: string,
@@ -446,6 +449,13 @@ export function customerIdentityBinds(
     ...scope, v(ids.googleObfuscatedAccountIds?.[0]), v(ids.googleObfuscatedAccountIds?.[1]),
     ...scope, v(ids.emailHash),
   ];
+}
+
+/** The account a stored payout detail points to, in one spelling. */
+function normalizePayoutDestination(decrypted: string): string | null {
+  const cleaned = decrypted.replace(/^(usdc|ach):/i, "").trim();
+  if (!cleaned) return null;
+  return cleaned.includes("@") ? normalizeEmail(cleaned) : cleaned.toLowerCase();
 }
 
 export class OpenFiliateService {
@@ -1537,6 +1547,40 @@ export class OpenFiliateService {
    * Hourly privacy housekeeping: payloads captured from no-code webhook sources (they can hold customer
    * data) are kept 7 days at most, even for a source that never receives another delivery.
    */
+  /** Same payout account, same key: only a keyed hash is stored, so the database alone doesn't reveal the account. */
+  private async payoutDestinationKey(orgId: string, normalizedDest: string): Promise<string> {
+    return hmacSha256Hex(this.getSigningMasterSecret(), `payout-destination:${orgId}:${normalizedDest}`);
+  }
+
+  /**
+   * Fills in the payout keys that are missing: a database trigger clears a partner's key whenever their
+   * payout details change, so no writer has to remember it. Runs before the shared-account check and hourly.
+   */
+  async indexPayoutDestinations(db: D1Database, opts: { programId?: string; limit: number }): Promise<{ indexed: number }> {
+    const todo = (
+      await db
+        .prepare(
+          opts.programId
+            ? "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id = ? LIMIT ?"
+            : "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id > ? LIMIT ?",
+        )
+        .bind(opts.programId ?? "", opts.limit)
+        .all<{ id: string; org_id: string; payout_details_encrypted: string }>()
+    ).results;
+    if (todo.length === 0) return { indexed: 0 };
+    const updates = await Promise.all(
+      todo.map(async (row) => {
+        const dec = await this.decryptSecretCompat(row.payout_details_encrypted, { orgId: row.org_id, purpose: "affiliates.payout_details_encrypted" });
+        const dest = dec ? normalizePayoutDestination(dec) : null;
+        return db
+          .prepare("UPDATE affiliates SET payout_dest_key = ? WHERE id = ? AND payout_details_encrypted = ?")
+          .bind(dest ? await this.payoutDestinationKey(row.org_id, dest) : "unreadable", row.id, row.payout_details_encrypted);
+      }),
+    );
+    await db.batch(updates);
+    return { indexed: todo.length };
+  }
+
   /**
    * Click retention (see CLICK_RETENTION_DEFAULT_MONTHS): deletes raw clicks past the program's
    * retention unless a sale or refund within CLICK_EVIDENCE_HOLD_DAYS depends on them. Each deleted
@@ -1569,7 +1613,7 @@ export class OpenFiliateService {
         .bind(now, CLICK_RETENTION_DEFAULT_MONTHS, MONTH_MS, now, CLICK_EVIDENCE_HOLD_DAYS, now, CLICK_EVIDENCE_HOLD_DAYS, batch)
         .all<{ id: string; link_id: string | null; affiliate_id: string; org_id: string }>()
     ).results;
-    if (!rows.length) return { deleted: 0 };
+    if (!rows.length) return { deleted: await this.pruneClicksOfDeletedPrograms(db, batch) };
     // Clicks without a link (the tracking script's) count toward the partner's handle link, as the link
     // lists count them.
     const byLink = new Map<string, number>();
@@ -1602,6 +1646,32 @@ export class OpenFiliateService {
     }
     await db.batch(stmts);
     return { deleted: rows.length };
+  }
+
+  /** Clicks whose program was deleted belong to nothing: the retention query, which goes by program, never reaches them. */
+  private async pruneClicksOfDeletedPrograms(db: D1Database, batch: number): Promise<number> {
+    const gone = (
+      await db
+        .prepare(
+          `WITH RECURSIVE seen(id) AS (
+             SELECT MIN(program_id) FROM attributed_clicks
+             UNION ALL
+             SELECT (SELECT MIN(k.program_id) FROM attributed_clicks k WHERE k.program_id > seen.id) FROM seen WHERE seen.id IS NOT NULL
+           )
+           SELECT id FROM seen WHERE id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM programs p WHERE p.id = seen.id) LIMIT 20`,
+        )
+        .all<{ id: string }>()
+    ).results;
+    let deleted = 0;
+    for (const { id } of gone) {
+      const res = await db
+        .prepare("DELETE FROM attributed_clicks WHERE id IN (SELECT id FROM attributed_clicks WHERE program_id = ? LIMIT ?)")
+        .bind(id, batch - deleted)
+        .run();
+      deleted += res.meta?.changes ?? 0;
+      if (deleted >= batch) break;
+    }
+    return deleted;
   }
 
   /**
@@ -1673,6 +1743,9 @@ export class OpenFiliateService {
       .catch(() => null);
     await backfillClickChannels(db).catch((err) =>
       console.warn("[retention] click channel backfill failed", err instanceof Error ? err.message : String(err)),
+    );
+    await this.indexPayoutDestinations(db, { limit: 300 }).catch((err) =>
+      console.warn("[maintenance] payout destination index failed", err instanceof Error ? err.message : String(err)),
     );
     await this.pruneOldClicks(db, now).catch((err) =>
       console.warn("[retention] click pruning failed", err instanceof Error ? err.message : String(err)),
@@ -1858,7 +1931,7 @@ export class OpenFiliateService {
   async dispatchAndLogEmail(
     db: D1Database,
     msg: TransactionalEmailMessage,
-  ): Promise<{ delivered: boolean; emailId: string; suppressed?: boolean }> {
+  ): Promise<{ delivered: boolean; emailId: string; suppressed?: boolean; errorCode?: string }> {
     // Optional partner emails honor the partner's email settings and carry a one-click
     // unsubscribe link (footer + RFC 8058 headers). Security and money-safety emails have no
     // category and are always sent.
@@ -1890,8 +1963,10 @@ export class OpenFiliateService {
           )
           .bind(msg.orgId, recipient)
           .all<{ id: string; org_id: string; email_prefs_json: string | null; email_verified_at: number | null; custom_domain: string | null }>()
-          .catch(() => ({ results: [] as Array<{ id: string; org_id: string; email_prefs_json: string | null; email_verified_at: number | null; custom_domain: string | null }> }))
+          // Unknown settings hold an optional email back, like an unreadable opt-out list.
+          .catch(() => ({ results: null }))
       ).results;
+      if (!prefRows) return { delivered: false, emailId: "", suppressed: true };
       // Only a membership whose owner proved the address may turn emails off for it: an unverified
       // duplicate sign-up under someone else's address must not silence that person's emails. A lone
       // membership (no duplicate to abuse) keeps its own setting.
@@ -1950,7 +2025,7 @@ export class OpenFiliateService {
         errorCode,
       )
       .run();
-    return { delivered: res.delivered, emailId: id, ...(res.suppressed ? { suppressed: true } : {}) };
+    return { delivered: res.delivered, emailId: id, ...(res.suppressed ? { suppressed: true } : {}), ...(errorCode ? { errorCode } : {}) };
   }
 
   /**
@@ -4491,40 +4566,21 @@ export class OpenFiliateService {
       if (!aff.payout_details_encrypted) return { email: null, normalizedDest: null };
       const dec = await this.decryptSecretCompat(aff.payout_details_encrypted, { orgId: ctx.orgId, purpose: "affiliates.payout_details_encrypted" });
       if (!dec) return { email: null, normalizedDest: null };
-      const cleaned = dec.replace(/^(usdc|ach):/i, "").trim();
-      if (!cleaned) return { email: null, normalizedDest: null };
-      const normalizedDest = cleaned.includes("@") ? normalizeEmail(cleaned) : cleaned.toLowerCase();
-      return { email: cleaned.includes("@") ? cleaned : null, normalizedDest };
+      const normalizedDest = normalizePayoutDestination(dec);
+      return { email: normalizedDest?.includes("@") ? dec.replace(/^(usdc|ach):/i, "").trim() : null, normalizedDest };
     };
 
-    const findSharedPayoutAffiliateIds = async (
-      targetAffId: string,
-      normalizedDest: string | null,
-    ): Promise<string[]> => {
+    const findSharedPayoutAffiliateIds = async (targetAffId: string, normalizedDest: string | null): Promise<string[]> => {
       if (!normalizedDest || normalizedDest.length < 4) return [];
-      const peers = (
-        await db
-          .prepare(
-            `SELECT id, payout_details_encrypted FROM affiliates
-             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND id != ?
-               AND status != 'rejected' AND payout_details_encrypted IS NOT NULL
-             ORDER BY created_at DESC LIMIT 60`,
-          )
-          .bind(ctx.orgId, program.id, ctx.envMode, targetAffId)
-          .all<{ id: string; payout_details_encrypted: string }>()
-      ).results;
-      if (peers.length === 0) return [];
-      const matches = await Promise.all(
-        peers.map(async (peer) => {
-          const dec = await this.decryptSecretCompat(peer.payout_details_encrypted, { orgId: ctx.orgId, purpose: "affiliates.payout_details_encrypted" });
-          if (!dec) return null;
-          const cleaned = dec.replace(/^(usdc|ach):/i, "").trim();
-          if (!cleaned) return null;
-          const peerNorm = cleaned.includes("@") ? normalizeEmail(cleaned) : cleaned.toLowerCase();
-          return peerNorm === normalizedDest ? peer.id : null;
-        }),
-      );
-      return matches.filter((x): x is string => Boolean(x));
+      await this.indexPayoutDestinations(db, { programId: program.id, limit: 60 });
+      const peers = await db
+        .prepare(
+          `SELECT id FROM affiliates
+           WHERE payout_dest_key = ? AND +org_id = ? AND +program_id = ? AND +env_mode = ? AND id != ? AND status != 'rejected' LIMIT 20`,
+        )
+        .bind(await this.payoutDestinationKey(ctx.orgId, normalizedDest), ctx.orgId, program.id, ctx.envMode, targetAffId)
+        .all<{ id: string }>();
+      return peers.results.map((p) => p.id);
     };
 
     const primaryPayoutInfo = await resolveAffPayoutInfo(primaryAff);
@@ -8187,18 +8243,18 @@ export class OpenFiliateService {
   async gdprEraseAffiliate(db: D1Database, ctx: TenantContext, affiliateId: string): Promise<void> {
     const now = Date.now();
     const targetAff = await db
-      .prepare("SELECT id, program_id, env_mode, email FROM affiliates WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, program_id, env_mode, email, referral_handle FROM affiliates WHERE id = ? AND org_id = ?")
       .bind(affiliateId, ctx.orgId)
-      .first<{ id: string; program_id: string; env_mode: EnvMode; email: string }>();
+      .first<{ id: string; program_id: string; env_mode: EnvMode; email: string; referral_handle: string }>();
     if (!targetAff) return;
 
     // Messages are personal correspondence: erased with the partner.
-    await db.prepare("DELETE FROM partner_messages WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_postbacks WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_postback_deliveries WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_team_members WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_application_screenings WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE +org_id = ? AND affiliate_id = ? AND status = 'active'").bind(ctx.orgId, affiliateId).run().catch(() => {});
+    await db.prepare("DELETE FROM partner_messages WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
+    await db.prepare("DELETE FROM partner_postbacks WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
+    await db.prepare("DELETE FROM partner_postback_deliveries WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
+    await db.prepare("DELETE FROM partner_team_members WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
+    await db.prepare("DELETE FROM partner_application_screenings WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
+    await db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE +org_id = ? AND affiliate_id = ? AND status = 'active'").bind(ctx.orgId, affiliateId).run().catch(nullIfMissingSchema);
     const redactedEmail = `deleted_${affiliateId}@redacted.invalid`;
     const erasedHandle = `erased_${affiliateId.slice(-8).toLowerCase()}_${now.toString(36).slice(-4)}`;
     const activeCoupons = (
@@ -8233,6 +8289,11 @@ export class OpenFiliateService {
           "INSERT OR IGNORE INTO retired_short_slugs (org_id, short_slug, retired_at, link_created_at) SELECT org_id, short_slug, ?, COALESCE(slug_registered_at, created_at) FROM referral_links WHERE affiliate_id = ? AND org_id = ?",
         )
         .bind(now, affiliateId, ctx.orgId),
+      // So does the handle itself (?via=<handle> links). "@" never occurs in a slug, so this reserves the
+      // handle for new partners without touching short links.
+      db
+        .prepare("INSERT OR IGNORE INTO retired_short_slugs (org_id, short_slug, retired_at) VALUES (?, '@' || LOWER(?), ?)")
+        .bind(ctx.orgId, targetAff.referral_handle, now),
       db
         .prepare("DELETE FROM referral_links WHERE affiliate_id = ? AND org_id = ?")
         .bind(affiliateId, ctx.orgId),

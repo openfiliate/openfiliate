@@ -719,7 +719,7 @@ export function AddPartnerDrawer({
         const handle = handleFor(email);
         try {
           if (sendInvite) {
-            const res = await apiFetch<{ inviteUrl: string }>(`/v1/programs/${program.id}/invitations`, {
+            const res = await apiFetch<{ inviteUrl: string; emailSent?: boolean }>(`/v1/programs/${program.id}/invitations`, {
               method: "POST",
               body: JSON.stringify({
                 email,
@@ -729,7 +729,13 @@ export function AddPartnerDrawer({
                 ...(rate !== null ? { customRateBps: rate } : {}),
               }),
             });
-            out.push({ email, ok: true, name: displayName, inviteUrl: res.inviteUrl });
+            out.push({
+              email,
+              ok: true,
+              name: displayName,
+              inviteUrl: res.inviteUrl,
+              message: res.emailSent === false ? t("partnerFlows.inviteEmailNotSent", undefined, "email not sent, share the invite link yourself") : undefined,
+            });
           } else {
             const res = await apiFetch<{
               data?: { id?: string; referral_handle?: string; display_name?: string };

@@ -1,4 +1,4 @@
-import { decryptFieldDetailed, isEncryptedV2, summarizePayoutDestination } from "@openfiliate/core";
+import { decryptFieldDetailed, isEncryptedV2, summarizePayoutDestination, nullIfMissingSchema } from "@openfiliate/core";
 import { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema } from "./schema.js";
 export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schemaVersion } from "./schema.js";
 export * from "./types.js";
@@ -520,6 +520,8 @@ export async function importOrgDataBundle(
     for (const row of sortedRows) {
       const rewritten: Record<string, unknown> = { ...row, org_id: targetOrgId };
 
+      // Made with this server's own secret; it is filled in again after the import.
+      if (table === "affiliates") delete rewritten.payout_dest_key;
       if (table === "affiliates" && options?.stripCreatorPassportIds === true) {
         rewritten.creator_passport_id = null;
       }
@@ -644,6 +646,10 @@ export async function importOrgDataBundle(
     for (let i = 0; i < stmts.length; i += 50) {
       await db.batch(stmts.slice(i, i + 50));
     }
+  }
+  // Imported emails can take row numbers the clean-up of one-time links has already passed: it starts over.
+  if (counts.email_deliveries) {
+    await db.prepare("DELETE FROM maintenance_cursors WHERE name = 'email_bodies_withheld'").run().catch(nullIfMissingSchema);
   }
   if (droppedSecrets > 0) {
     console.log(JSON.stringify({ level: "info", message: "import_encrypted_values_dropped", orgId: targetOrgId, count: droppedSecrets }));

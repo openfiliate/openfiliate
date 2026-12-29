@@ -184,7 +184,7 @@ import {
 } from "./mcp-protocol.js";
 import { validateProgramSettings, validationErrorBody } from "./validation.js";
 import { createProgram, type CreateProgramInput } from "./program-create.js";
-import { CUSTOMER_BY_EXTERNAL_ID_SQL, customerIdBinds, isSafeOutboundWebhookUrl, OpenFiliateService, renderPayoutReceiptHelper, type EngineBindings } from "./service.js";
+import { findCustomerByExternalId, isSafeOutboundWebhookUrl, OpenFiliateService, renderPayoutReceiptHelper, type EngineBindings } from "./service.js";
 import {
   authenticateMerchantRequest,
   checkAuthRateLimit,
@@ -220,7 +220,7 @@ import {
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
-import { insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 
 export interface GatewayDomainRouteContext {
@@ -475,6 +475,27 @@ export function sanitizeTaxProfileRow<T extends Record<string, unknown>>(
     ...(safe as Omit<T, "tin_encrypted">),
     has_encrypted_tin: Boolean(tin_encrypted),
   };
+}
+
+/**
+ * What a session that isn't the partner's own sign-in may see of their tax form: whether there is one and
+ * where it stands. A teammate previewing the portal, or an app the brand signed in, never reads the legal
+ * name, birth date, address or tax number.
+ */
+export function taxProfileForSession(
+  row: Record<string, unknown> | null | undefined,
+  claims: { impersonatedBy?: string; mintedBy?: string },
+): Record<string, unknown> | null {
+  const safe = sanitizeTaxProfileRow(row);
+  if (!safe || !(claims.impersonatedBy || claims.mintedBy)) return safe;
+  const visible = ["affiliate_id", "program_id", "tax_form_type", "status", "verified_at", "expires_at", "created_at", "updated_at", "has_encrypted_tin"];
+  return { ...Object.fromEntries(visible.filter((k) => k in safe).map((k) => [k, (safe as Record<string, unknown>)[k]])), identity_hidden: true };
+}
+
+/** Store and provider bookkeeping (sync errors, shop domain) stays with the brand. */
+const PARTNER_HIDDEN_COLUMN = /^(shopify_|stripe_sync|normalized_email_hash$|invoice_pdf_r2_key$|gdpr_)/;
+export function partnerVisibleRows(rows: readonly unknown[]): Array<Record<string, unknown>> {
+  return (rows as Array<Record<string, unknown>>).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !PARTNER_HIDDEN_COLUMN.test(k))));
 }
 
 export function maskPayoutDestination(rawDest: string | null | undefined): string | null {
@@ -1301,6 +1322,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       totp_pending_secret_enc: _totpPending,
       totp_recovery_json: _totpRecovery,
       totp_last_step: _totpStep,
+      payout_dest_key: _payoutKey,
       ...safe
     } = row;
     return {
@@ -1971,7 +1993,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
 
     const resolveSafeFallbackDest = (): string | null => {
-      const rawTarget = link.destination_url || link.primary_landing_url;
+      // A partner banned for fraud no longer decides where their links lead.
+      const rawTarget = link.affiliate_status === "banned_fraud" ? link.primary_landing_url : link.destination_url || link.primary_landing_url;
       try {
         const parsed = new URL(rawTarget);
         return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
@@ -2939,25 +2962,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     // Check existing customer eligibility BEFORE burning quota in CouponCoordinatorDO!
     const existingCus = coupon
-      ? await db
-          .prepare(
-            `SELECT id, affiliate_id, secondary_affiliate_id, attribution_method, paid_invoice_count, subscription_status, churned_at, attribution_blocked, click_id, coupon_id, total_commission_minor, first_paid_at FROM customers WHERE ${CUSTOMER_BY_EXTERNAL_ID_SQL}`,
-          )
-          .bind(...customerIdBinds(ctx.orgId, coupon.program_id, ctx.envMode, resolvedCustomerExternalId))
-          .first<{
-            id: string;
-            affiliate_id: string;
-            secondary_affiliate_id: string | null;
-            attribution_method?: string;
-            paid_invoice_count: number;
-            subscription_status: string;
-            churned_at: number | null;
-            attribution_blocked?: number;
-            click_id: string | null;
-            coupon_id: string | null;
-            total_commission_minor: number;
-            first_paid_at: number | null;
-          }>()
+      ? await findCustomerByExternalId(db, ctx.orgId, coupon.program_id, ctx.envMode, resolvedCustomerExternalId)
       : null;
 
     const nowValMs = Date.now();
@@ -3479,32 +3484,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         ? await sha256Hex(normalizeEmail(body.email))
         : null;
 
-    const existing = await db
-      .prepare(
-        `SELECT id, affiliate_id, secondary_affiliate_id, attribution_method, subscription_status,
-                paid_invoice_count, total_commission_minor, first_paid_at, churned_at, click_id, coupon_id,
-                attribution_blocked, apple_app_account_token, client_apple_token_uuid, google_obfuscated_account_id
-         FROM customers
-         WHERE ${CUSTOMER_BY_EXTERNAL_ID_SQL}`,
-      )
-      .bind(...customerIdBinds(ctx.orgId, programId, ctx.envMode, resolvedExternalId))
-      .first<{
-        id: string;
-        affiliate_id: string;
-        secondary_affiliate_id: string | null;
-        attribution_method: AttributionMethod;
-        subscription_status: "lead" | "trialing" | "active" | "past_due" | "canceled" | "refunded";
-        paid_invoice_count: number;
-        total_commission_minor: number;
-        first_paid_at: number | null;
-        churned_at: number | null;
-        click_id: string | null;
-        coupon_id: string | null;
-        attribution_blocked: number;
-        apple_app_account_token: string | null;
-        client_apple_token_uuid: string | null;
-        google_obfuscated_account_id: string | null;
-      }>();
+    const existing = await findCustomerByExternalId(db, ctx.orgId, programId, ctx.envMode, resolvedExternalId);
 
     const snapshots: Record<string, AffiliateSnapshot> = {};
     for (const candId of Array.from(
@@ -4131,7 +4111,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const taken = await db
         .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ?")
         .bind(ctx.orgId, program.id, ctx.envMode, baseHandle)
-        .first();
+        .first() ?? (await isReservedPartnerHandle(db, ctx.orgId, program.id, baseHandle));
       const handle = taken ? `${baseHandle}_${now.toString(36).slice(-3)}` : baseHandle;
       const defGrp = await db
         .prepare("SELECT id FROM affiliate_groups WHERE org_id = ? AND program_id = ? AND is_default = 1 LIMIT 1")
@@ -4497,6 +4477,12 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ? LIMIT 1")
       .bind(ctx.orgId, program.id, ctx.envMode, handle)
       .first<{ id: string }>();
+    if (!handleTaken && (await isReservedPartnerHandle(db, ctx.orgId, program.id, handle))) {
+      return c.json(
+        { error: { code: "handle_taken", message: `"${handle}" was another partner's handle or tracking id, and their old links still use it. Choose a different one.` } },
+        409,
+      );
+    }
     if (handleTaken) {
       return c.json(
         { error: { code: "handle_taken", message: `The referral handle "@${handle}" is already used in this program` } },
@@ -9375,6 +9361,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     const bm = session.getBookmark();
     if (bm) c.header("X-D1-Bookmark", bm);
+    const overviewActor = requestActors.get(c.req.raw);
+    const canReadBalances = !overviewActor || hasActorPermission(overviewActor, "ledger:read");
 
     return c.json({
       envMode: ctx.envMode,
@@ -9393,7 +9381,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       flaggedFraudCount: openFraudCount?.cnt ?? 0,
       channels: convByChannel.results,
       customerFunnel: funnel.results,
-      balances,
+      // Balances are ledger data, like the ledger routes.
+      balances: canReadBalances ? balances : null,
       openFraudCount: openFraudCount?.cnt ?? 0,
     });
   });
@@ -10495,7 +10484,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const existingHandle = await db
         .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ?")
         .bind(targetOrgId, prog.id, targetCtx.envMode, rawHandle)
-        .first();
+        .first() ?? (await isReservedPartnerHandle(db, targetOrgId, prog.id, rawHandle));
       const handle = existingHandle
         ? `${rawHandle}_${now.toString(36).slice(-3)}`
         : rawHandle || `creator_${now.toString(36).slice(-4)}`;
@@ -11223,7 +11212,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       },
       emailVerified: Boolean(emailVerifiedAt),
       balance: balance ?? { pending_minor: 0, payable_minor: 0, locked_minor: 0, lifetime_paid_minor: 0, currency: program?.currency ?? "USD" },
-      coupons,
+      coupons: partnerVisibleRows(coupons),
       links,
       conversions: recentConversions,
       payoutItems,
@@ -11231,11 +11220,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       bonuses,
       campaigns,
       deliverables,
-      deals,
+      deals: partnerVisibleRows(deals),
       taxProfile: ownerOnlyHidden
         ? null
         : (() => {
-            const safe = sanitizeTaxProfileRow(taxProfile as Record<string, unknown> | null);
+            const safe = taxProfileForSession(taxProfile as Record<string, unknown> | null, portalAuth.claims);
             return safe ? { ...safe, ...(taxExpired ? { status: "expired", is_expired: true } : { is_expired: false }) } : null;
           })(),
       trialFunnel,

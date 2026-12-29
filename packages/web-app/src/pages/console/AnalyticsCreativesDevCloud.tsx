@@ -991,7 +991,7 @@ export function CreativesBrandTab({
               }
               void runLocked("publish-announcement", async () => {
                 try {
-                  await apiFetch("/v1/announcements", {
+                  const res = await apiFetch<{ emailsNotSent?: number }>("/v1/announcements", {
                     method: "POST",
                     body: JSON.stringify({ programId: program.id, title: annTitle, bodyMarkdown: annBody, sendEmailCopy: true }),
                   });
@@ -1000,7 +1000,11 @@ export function CreativesBrandTab({
                   setAnnFormOpen(false);
                   qc.invalidateQueries({ queryKey: ["announcements"] });
                   qc.invalidateQueries({ queryKey: ["emails"] });
-                  notify(t("console.announcementSent", undefined, "Posted and emailed to your active partners."));
+                  if (res.emailsNotSent) {
+                    notify(t("console.annEmailsNotSent", { count: res.emailsNotSent }, "Posted in the partner portal, but {{count}} email(s) couldn't be sent. See Emails for the reason."), "error");
+                  } else {
+                    notify(t("console.announcementSent", undefined, "Posted and emailed to your active partners."));
+                  }
                 } catch (err) {
                   notify(err instanceof Error ? err.message : t("console.announcementFailed", undefined, "Couldn't post the news"), "error");
                 }

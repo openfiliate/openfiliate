@@ -11,7 +11,7 @@ import {
   signBrandMfaPending,
 } from "@openfiliate/auth";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
-import { insertDefaultReferralLink } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 import {
@@ -46,7 +46,6 @@ import {
   getCurrencyMinorExponent,
   getEnabledLocales,
   getFederal1099NecThresholdUsdMinor,
-  hasRolePermission,
   hashPassword,
   hmacSha256Hex,
   isLoopbackHostname,
@@ -58,7 +57,6 @@ import {
   parseCustomI18nOverridesJson,
   assessApplicantRisk,
   type ApplicantRiskFlag,
-  RBAC_PERMISSIONS,
   renderApplicationReceivedEmail,
   renderBriefApplicationDecisionEmail,
   renderProgramStatusChangedEmail,
@@ -125,7 +123,7 @@ import {
   type ExternalAuthResult,
 } from "./auth.js";
 import { checkPayoutExecutionModePlan, type PayoutExecutionMode } from "./program-create.js";
-import { authenticatePortalAffiliate, describePayoutSetup, isPartnerWhoLeftProgram, maskPayoutDestination, sanitizeTaxProfileRow } from "./routes.js";
+import { authenticatePortalAffiliate, describePayoutSetup, isPartnerWhoLeftProgram, maskPayoutDestination, partnerVisibleRows, sanitizeTaxProfileRow, taxProfileForSession } from "./routes.js";
 import {
   parseTaxReportParams,
   zonedMidnightUtcMs,
@@ -138,7 +136,7 @@ import {
   normalizeCustomHostname,
 } from "./validation.js";
 import { CLICK_RETENTION_DEFAULT_MONTHS, CLICK_RETENTION_MAX_MONTHS, CLICK_RETENTION_MIN_MONTHS, isSafeOutboundWebhookUrl, type EngineBindings, type OpenFiliateService } from "./service.js";
-import { partnerSuppliedApplicationAnswers, preferredCouponCodeTakenError } from "./partner-application.js";
+import { containsLink, isHousePromoCode, partnerSuppliedApplicationAnswers, preferredCouponCodeTakenError } from "./partner-application.js";
 import { loadConversionPaths, loadCustomerJourney, recordCustomerEvent } from "./journey-store.js";
 import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 
@@ -866,6 +864,17 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       ) {
         return c.json(
           { error: { code: "env_mode_mismatch", message: "A test key can't use tax reports or change payout settings. Use a live key." } },
+          403,
+        );
+      }
+      // These lists cover the whole workspace and don't record a mode, so they hold live people and activity.
+      if (
+        authRes.actor.envMode === "test" &&
+        (c.req.method === "GET" || c.req.method === "HEAD") &&
+        /^\/v1\/(?:(?:emails|audit-logs|team|workflows\/runs)(?:\/|$)|programs\/[^/]+\/invitations(?:\/|$))/.test(path)
+      ) {
+        return c.json(
+          { error: { code: "env_mode_mismatch", message: "A test key can't read this list: it covers the live workspace. Use a live key." } },
           403,
         );
       }
@@ -2045,11 +2054,6 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return c.json({ email: cleanEmail, role, inviteToken, inviteUrl }, 201);
   });
 
-  const ALL_RBAC_PERMS = Object.keys(RBAC_PERMISSIONS) as RbacPermission[];
-  const isRoleSupersetOf = (callerRole: OrgRole, targetRole: OrgRole): boolean =>
-    callerRole === "owner" ||
-    ALL_RBAC_PERMS.every((perm) => !hasRolePermission(targetRole, perm) || hasRolePermission(callerRole, perm));
-
   app.patch("/v1/team/:userId", async (c) => {
     if (externalAuthVerifier) {
       return c.json(
@@ -2447,16 +2451,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           403,
         );
       }
-      const keyRole: OrgRole =
-        targetKey.created_by_role && isValidOrgRole(targetKey.created_by_role)
-          ? targetKey.created_by_role
-          : "owner";
-      if (!isRoleSupersetOf(actor.role, keyRole)) {
-        return c.json(
-          { error: { code: "forbidden_key_scope", message: "Cannot revoke an API key created by a higher-privilege role" } },
-          403,
-        );
-      }
+      // Whoever could have made a key with these scopes may also turn it off, whoever made it.
       let targetScopes: string[] = ["*"];
       try {
         targetScopes = JSON.parse(targetKey.scopes_json || '["*"]') as string[];
@@ -3705,9 +3700,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
     const progOwned = await db
-      .prepare("SELECT id FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, name FROM programs WHERE id = ? AND org_id = ?")
       .bind(body.programId, ctx.orgId)
-      .first<{ id: string }>();
+      .first<{ id: string; name: string }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
     for (const gid of body.targetGroupIds ?? []) {
       const grp = await db
@@ -3738,19 +3733,44 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .run();
 
     let emailedCount = 0;
+    let emailsNotSent = 0;
+    let emailErrorCode: string | null = null;
+    const count = (sent: { delivered: boolean; suppressed?: boolean; errorCode?: string }) => {
+      if (sent.delivered) emailedCount++;
+      else if (!sent.suppressed) {
+        emailsNotSent++;
+        emailErrorCode ??= sent.errorCode ?? null;
+      }
+    };
     if (body.sendEmailCopy) {
       const targetIds = body.targetGroupIds ?? [];
       const partners = (
         await db
           // Only partners of the same environment: a test-mode announcement never emails live partners.
           .prepare(
-            "SELECT email, display_name, group_id FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
+            "SELECT email, display_name, group_id, email_verified_at FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
           )
           .bind(ctx.orgId, body.programId, ctx.envMode)
-          .all<{ email: string; display_name: string; group_id: string | null }>()
+          .all<{ email: string; display_name: string; group_id: string | null; email_verified_at: number | null }>()
       ).results.filter((p) => targetIds.length === 0 || (p.group_id != null && targetIds.includes(p.group_id)));
+      const portalUrl = `${new URL(c.req.url).origin}/portal`;
       for (const p of partners) {
-        await service.dispatchAndLogEmail(db, {
+        if (!p.email_verified_at) {
+          // Nobody has shown that this address belongs to the partner (added by hand, imported): it gets a
+          // notice with our own words only, so an announcement can't be used to write to strangers.
+          const notice = `${progOwned.name} posted an announcement for its partners. Sign in to your partner portal to read it:`;
+          count(await service.dispatchAndLogEmail(db, {
+            orgId: ctx.orgId,
+            template: "partner.announcement",
+            to: p.email,
+            fromName: partnerSenderName(progOwned.name),
+            subject: `New announcement in your ${progOwned.name} partner portal`.replace(/[\r\n]+/g, " "),
+            html: `<p>${escapeHtml(notice)}</p><p><a href="${escapeHtml(portalUrl)}">Open the partner portal</a></p>`,
+            text: `${notice}\n${portalUrl}`,
+          }));
+          continue;
+        }
+        count(await service.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
           template: "partner.announcement",
           to: p.email,
@@ -3758,8 +3778,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           subject: body.title.trim(),
           html: `<p>Hi ${escapeHtml(p.display_name)},</p><div style="white-space:pre-line;">${escapeHtml(body.bodyMarkdown)}</div>`,
           text: `Hi ${p.display_name},\n\n${body.bodyMarkdown}`,
-        });
-        emailedCount++;
+        }));
       }
     }
 
@@ -3768,7 +3787,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       emailedCount,
       targetGroupIds: body.targetGroupIds ?? [],
     });
-    return c.json({ data: await db.prepare("SELECT * FROM partner_announcements WHERE id = ?").bind(id).first(), emailedCount }, 201);
+    return c.json({ data: await db.prepare("SELECT * FROM partner_announcements WHERE id = ?").bind(id).first(), emailedCount, ...(emailsNotSent ? { emailsNotSent, emailErrorCode } : {}) }, 201);
   });
 
   app.delete("/v1/announcements/:id", async (c) => {
@@ -4584,6 +4603,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     return c.json({ deleted: true });
   });
 
+  const auditDetailPermissions = (action: string): RbacPermission[] => {
+    const subject = action.split(".")[0] ?? "";
+    if (/^(program|team|api_key|webhook|connector|trigger|automation|workspace|oauth|extension|domain)/.test(subject)) return ["programs:read"];
+    if (/^(affiliate|partner|coupon|link|invitation|deliverable|campaign|deal|announcement|creative|creator|contest|contract|group|platform_import)/.test(subject)) return ["affiliates:read"];
+    if (/^(conversion|customer|refund|fraud|lead)/.test(subject)) return ["conversions:read"];
+    if (/^(payout|commission|ledger|tax|bonus|retainer)/.test(subject)) return ["ledger:read"];
+    return ["affiliates:read", "conversions:read", "ledger:read"];
+  };
   app.get("/v1/audit-logs", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
     const actorType = c.req.query("actorType")?.trim() || null;
@@ -4614,8 +4641,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         Number.isFinite(toMs ?? NaN) ? toMs : null,
         limit,
       )
-      .all();
-    return c.json({ data: rows.results });
+      .all<Record<string, unknown> & { action: string }>();
+    // Everyone who may open the log sees who did what; the details of an entry (names, emails, amounts, the
+    // IP address) need the permission that shows the same data elsewhere.
+    const actor = getAuthenticatedActor?.(c.req.raw);
+    return c.json({
+      data: rows.results.map((r) => (auditDetailPermissions(r.action).every((p) => !actor || hasActorPermission(actor, p)) ? r : { ...r, diff_json: null, ip_address: null })),
+    });
   });
 
   app.get("/v1/audit-logs/export", async (c) => {
@@ -5155,6 +5187,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     ).results;
   }
 
+  // An unknown name must not fall through to the last report: the permission check goes by name.
+  const REPORT_NAMES = /^(skus|cohorts|geos|partners|subids|coupons[-_]vs[-_]links|mobile[-_]cohorts|(ledger-)?reconciliation)$/;
+  const unknownReport = (c: Context) => c.json({ error: { code: "report_not_found", message: "There is no report with this name." } }, 404);
+
   const parseReportRangeQuery = (c: Context): { fromMs: number | null; toMs: number | null } => {
     const rawFrom = c.req.query("fromMs");
     const rawTo = c.req.query("toMs");
@@ -5166,6 +5202,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   app.get("/v1/analytics/reports/:report/export.csv", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
     const report = c.req.param("report");
+    if (!REPORT_NAMES.test(report)) return unknownReport(c);
     const range = parseReportRangeQuery(c);
     const rows = (await queryReportData(db, ctx, report, ctx.restrictedProgramId ?? c.req.query("programId") ?? null, range)) as Array<Record<string, unknown>>;
     const headers = rows[0] ? Object.keys(rows[0]) : ["empty"];
@@ -5193,6 +5230,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   app.get("/v1/analytics/reports/:report", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
     const report = c.req.param("report");
+    if (!REPORT_NAMES.test(report)) return unknownReport(c);
     const range = parseReportRangeQuery(c);
     const data = await queryReportData(db, ctx, report, ctx.restrictedProgramId ?? c.req.query("programId") ?? null, range);
     return c.json({ report, dateRange: range, data, rows: data });
@@ -5553,7 +5591,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const existingHandle = await db
       .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode IN ('live', 'test') AND referral_handle = ?")
       .bind(targetCtx.orgId, program.id, rawHandle)
-      .first();
+      .first() ?? (await isReservedPartnerHandle(db, targetCtx.orgId, program.id, rawHandle));
     const handle = existingHandle ? `${rawHandle}_${now.toString(36).slice(-3)}` : rawHandle || `creator_${now.toString(36).slice(-4)}`;
     const pwHash = await hashPassword(body.password);
     const defaultGroup = await db
@@ -6017,7 +6055,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ...r,
         destination_summary: maskPayoutDestination(typeof r.destination_summary === "string" ? r.destination_summary : null),
       })),
-      taxProfile: sanitizeTaxProfileRow(taxProfile),
+      taxProfile: taxProfileForSession(taxProfile, exportClaims),
       contractAcceptances: contracts,
       messages,
       postback: postbackRows[0]
@@ -6313,6 +6351,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       protectedTerms: parseProtectedSlugTerms(codeProg?.protected_slug_terms_json),
     });
     if (policyError) return { status: 400, code: "coupon_code_not_allowed", message: policyError };
+    if (await isHousePromoCode(db, orgId, programId, code)) {
+      return { status: 409, code: "coupon_taken", message: `Code ${code} is already in use. Please choose a different code.` };
+    }
     const stripeLookup = await service.lookupStripePromotionCode(db, orgId, programId, code);
     if (stripeLookup === "exists") {
       return { status: 409, code: "coupon_taken", message: `Code ${code} is already in use. Please choose a different code.` };
@@ -7209,7 +7250,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     ).results;
     // Raw provider/internal failure text (API errors, funding notes) never reaches the partner.
     const data = items.map((it) => ({
-      ...it,
+      ...partnerVisibleRows([it])[0],
       failure_reason: partnerFacingPayoutFailure(it.failure_reason ?? null, it.payout_rail ?? null),
     }));
     return c.json({ data });
@@ -7433,10 +7474,15 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
   // =========================================================================
 
   // 1. Program Guardrails (Brand-Bidding keywords, Blocked Referrers, Double-Sided Offer, Custom Signup Fields, Custom CSS)
+  const guardrailsWithoutSecret = (row: Record<string, unknown> | null) => {
+    if (!row) return row;
+    const { identify_secret_enc: secret, ...rest } = row;
+    return { ...rest, has_identify_secret: Boolean(secret) };
+  };
   app.get("/v1/programs/:id/guardrails", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
     const programId = c.req.param("id");
-    const [row, progRow] = await Promise.all([
+    const [storedRow, progRow] = await Promise.all([
       db
         .prepare("SELECT * FROM program_guardrails WHERE program_id = ? AND org_id = ?")
         .bind(programId, ctx.orgId)
@@ -7446,6 +7492,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(programId, ctx.orgId)
         .first<{ allow_house_promo_stacking: number; consent_policy: string | null }>(),
     ]);
+    const row = guardrailsWithoutSecret(storedRow);
     const allowStacking = progRow?.allow_house_promo_stacking ?? 1;
     const consentPolicy = progRow?.consent_policy === "auto" ? "auto" : "site";
     if (!row) {
@@ -7607,6 +7654,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const body = (await c.req.json()) as {
       blockedReferrers?: string[];
       blockedUtmTerms?: string[];
+      /** The brand's own sale codes (e.g. BLACKFRIDAY): partners can't claim them, and they never earn commission. */
+      housePromoCodes?: string[];
       doubleSidedEnabled?: boolean;
       allowHousePromoStacking?: boolean;
       buyerDiscountLabel?: string;
@@ -7644,6 +7693,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           field: "clickRetentionMonths",
           message: `A whole number of months from ${CLICK_RETENTION_MIN_MONTHS} to ${CLICK_RETENTION_MAX_MONTHS}, or null for the default (${CLICK_RETENTION_DEFAULT_MONTHS}).`,
         });
+      }
+      if (
+        body.housePromoCodes !== undefined &&
+        (!Array.isArray(body.housePromoCodes) || body.housePromoCodes.length > 200 || body.housePromoCodes.some((p) => typeof p !== "string" || !normalizeCouponCode(p) || p.length > 64))
+      ) {
+        reviewErrors.push({ field: "housePromoCodes", message: "A list of at most 200 codes, each up to 64 characters." });
       }
       if (body.prohibitPaidSocialAds !== undefined && typeof body.prohibitPaidSocialAds !== "boolean") {
         reviewErrors.push({ field: "prohibitPaidSocialAds", message: "Use true or false." });
@@ -7812,6 +7867,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(body.prohibitPaidSocialAds ? 1 : 0, programId, ctx.orgId)
         .run();
     }
+    if (body.housePromoCodes !== undefined) {
+      await db
+        .prepare("UPDATE program_guardrails SET non_commissionable_promos_json = ? WHERE program_id = ? AND org_id = ?")
+        .bind(JSON.stringify([...new Set(body.housePromoCodes.map((p) => normalizeCouponCode(p)))]), programId, ctx.orgId)
+        .run();
+    }
     if (body.consentPolicy !== undefined) {
       await db.prepare("UPDATE programs SET consent_policy = ? WHERE id = ? AND org_id = ?").bind(body.consentPolicy, programId, ctx.orgId).run();
     }
@@ -7822,7 +7883,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .run();
     }
     await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "program.guardrails_updated", "program", programId, body);
-    return c.json({ data: await db.prepare("SELECT * FROM program_guardrails WHERE program_id = ?").bind(programId).first() });
+    return c.json({
+      data: guardrailsWithoutSecret(await db.prepare("SELECT * FROM program_guardrails WHERE program_id = ?").bind(programId).first<Record<string, unknown>>()),
+    });
   });
 
   // 2. Direct Partner Invitations (Pre-approved links with optional VIP Group + Custom Commission Override)
@@ -7873,6 +7936,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (body.displayName != null && (typeof body.displayName !== "string" || body.displayName.trim().length > 120)) {
       return c.json(validationErrorBody([{ field: "displayName", message: "displayName must be text of at most 120 characters." }]), 400);
     }
+    // The invitation goes to people who never asked for it: the only link in it is the invitation itself.
+    for (const field of ["personalMessage", "displayName"] as const) {
+      if (containsLink(body[field] ?? "")) {
+        return c.json(validationErrorBody([{ field, message: "Leave links out: the email already has a button to accept your invitation." }]), 400);
+      }
+    }
     const alreadyPartner = await db
       .prepare("SELECT id, status FROM affiliates WHERE org_id = ? AND program_id = ? AND LOWER(email) = ? LIMIT 1")
       .bind(ctx.orgId, programId, inviteEmail)
@@ -7917,7 +7986,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       const inviteUrl = `${inviteOrigin}/portal/join?invite=${inviteToken}`;
       const greeting = escapeHtml(displayName || "there");
       const note = personalMessage?.trim() ? `<p style="white-space:pre-line;">${escapeHtml(personalMessage.trim())}</p>` : "";
-      await service.dispatchAndLogEmail(db, {
+      const sent = await service.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
         template: "partner.direct_invitation",
         to: inviteEmail,
@@ -7926,7 +7995,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         html: `<p>Hi ${greeting},</p><p>${escapeHtml(progOwned.name)} invited you to join their partner program. You're pre-approved: accept to get your referral link right away.</p>${note}<p><a href="${escapeHtml(inviteUrl)}">Accept your invitation</a></p><p style="font-size:13px;color:#686862;">This invitation expires in 14 days.</p>`,
         text: `${progOwned.name} invited you to join their partner program.${personalMessage?.trim() ? `\n\n${personalMessage.trim()}` : ""}\n\nAccept your invitation: ${inviteUrl}`,
       });
-      return inviteUrl;
+      // The invitation counts either way; when its email was refused (a daily limit, a blocked address), the
+      // brand is told to share the link itself.
+      return { inviteUrl, emailSent: sent.delivered, ...(sent.errorCode ? { emailErrorCode: sent.errorCode } : {}) };
     };
     // Inviting the same address again resends the pending invitation (with a fresh expiry)
     // instead of creating a second one.
@@ -7936,16 +8007,17 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .first<{ id: string; invite_token: string; display_name: string | null; personal_message: string | null }>();
     if (pendingInvite) {
       await db.prepare("UPDATE affiliate_invitations SET expires_at = ? WHERE id = ?").bind(expiresAt, pendingInvite.id).run();
-      const inviteUrl = await sendInviteEmail(
+      const invite = await sendInviteEmail(
         pendingInvite.invite_token,
         body.displayName?.trim() || pendingInvite.display_name,
-        body.personalMessage ?? pendingInvite.personal_message,
+        // A message saved before links were refused goes out without it.
+        body.personalMessage ?? (containsLink(pendingInvite.personal_message ?? "") ? null : pendingInvite.personal_message),
       );
       await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "invitation.resent", "invitation", pendingInvite.id, {
         email: inviteEmail,
       });
       return c.json(
-        { data: await db.prepare("SELECT * FROM affiliate_invitations WHERE id = ?").bind(pendingInvite.id).first(), inviteUrl, resent: true },
+        { data: await db.prepare("SELECT * FROM affiliate_invitations WHERE id = ?").bind(pendingInvite.id).first(), ...invite, resent: true },
         200,
       );
     }
@@ -7971,13 +8043,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       )
       .run();
 
-    const inviteUrl = await sendInviteEmail(token, body.displayName?.trim() || null, body.personalMessage ?? null);
+    const invite = await sendInviteEmail(token, body.displayName?.trim() || null, body.personalMessage ?? null);
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "invitation.created", "invitation", id, {
       email: inviteEmail,
       ...(body.groupId ? { groupId: body.groupId } : {}),
       ...(body.customRateBps != null ? { customRateBps: body.customRateBps } : {}),
     });
-    return c.json({ data: await db.prepare("SELECT * FROM affiliate_invitations WHERE id = ?").bind(id).first(), inviteUrl }, 201);
+    return c.json({ data: await db.prepare("SELECT * FROM affiliate_invitations WHERE id = ?").bind(id).first(), ...invite }, 201);
   });
 
   app.delete("/v1/invitations/:id", async (c) => {
@@ -8191,9 +8263,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       await db
         .prepare("SELECT * FROM workflow_runs WHERE org_id = ? ORDER BY started_at DESC LIMIT 50")
         .bind(ctx.orgId)
-        .all()
+        .all<Record<string, unknown>>()
     ).results;
-    return c.json({ data: rows });
+    // What a run was given and returned names partners, orders and amounts.
+    const actor = getAuthenticatedActor?.(c.req.raw);
+    const full = !actor || (["affiliates:read", "conversions:read", "ledger:read"] as const).every((p) => hasActorPermission(actor, p));
+    return c.json({ data: full ? rows : rows.map(({ input_json: _i, steps_json: _s, output_json: _o, error_message: _e, ...r }) => r) });
   });
 
   // 5. VIP Affiliate Group Auto-Promotion (`POST /v1/programs/:id/auto-upgrade-tiers`)
@@ -9410,10 +9485,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
            FROM creator_deliverables d
            JOIN creator_campaigns c ON c.id = d.campaign_id
            JOIN affiliates a ON a.id = d.affiliate_id
-           WHERE d.org_id = ? AND d.program_id = ?
+           WHERE d.org_id = ? AND d.program_id = ? AND +a.env_mode = ?
            ORDER BY d.submitted_at DESC LIMIT ?`,
         )
-        .bind(ctx.orgId, c.req.param("id"), listLimit + 1)
+        .bind(ctx.orgId, c.req.param("id"), ctx.envMode, listLimit + 1)
         .all()
     ).results;
     return c.json({ data: rows.slice(0, listLimit), hasMore: rows.length > listLimit });
@@ -9885,7 +9960,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT * FROM affiliate_tax_profiles WHERE affiliate_id = ?")
       .bind(claims.sub)
       .first<Record<string, unknown>>();
-    return c.json({ data: sanitizeTaxProfileRow(row) });
+    return c.json({ data: taxProfileForSession(row, claims) });
   });
 
   app.put("/portal/api/tax-profile", async (c) => {
@@ -9976,6 +10051,18 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .bind(claims.sub)
       .first<{ status: string }>()
       .catch(nullIfMissingSchema);
+    // An approved form is a signed statement by the partner: the brand's app may collect one, never replace it.
+    if (claims.mintedBy && prevProfile?.status === "verified") {
+      return c.json(
+        {
+          error: {
+            code: "sso_session_forbidden",
+            message: "Your tax form is already approved. To change it, sign in to the partner portal directly (not through the brand's app).",
+          },
+        },
+        403,
+      );
+    }
     // If previously rejected by finance reviewer, require merchant re-verification (`pending_review`) instead of bypassing review.
     // A form already waiting for that review stays there too: re-submitting twice must never turn a rejection into `verified`.
     const nextTaxStatus =
@@ -10060,7 +10147,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT * FROM affiliate_tax_profiles WHERE affiliate_id = ?")
       .bind(claims.sub)
       .first<Record<string, unknown>>();
-    return c.json({ data: sanitizeTaxProfileRow(savedRow) });
+    return c.json({ data: taxProfileForSession(savedRow, claims) });
   });
 
   // =========================================================================

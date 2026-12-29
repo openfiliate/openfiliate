@@ -2547,6 +2547,7 @@ export async function handleMcpRequest(
           totp_pending_secret_enc: _totpPending,
           totp_recovery_json: _totpRecovery,
           totp_last_step: _totpStep,
+          payout_dest_key: _payoutKey,
           ...safeAff
         } = res.affiliate as unknown as Record<string, unknown>;
         data = {

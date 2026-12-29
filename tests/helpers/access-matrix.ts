@@ -512,7 +512,7 @@ export function fillPath(path: string, ids: Record<string, string>, variant: "" 
     if (name === "orgId") val = ids.__org ?? null;
     else if (name === "userId") val = ids.viewerUser ?? null;
     else if (name === "tokenHash") val = ids.teamInvite ?? null;
-    else if (name === "report") val = "conversions";
+    else if (name === "report") val = "partners";
     else if (name === "slug") val = ids.programSlug ?? null;
     else if (name === "token" && prev === "invitations") val = ids.invitationToken ?? null;
     else if (name === "token") val = ids.ingestToken ?? null;
