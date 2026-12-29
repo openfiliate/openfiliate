@@ -932,7 +932,7 @@ export function OverviewTab({
           ok: stats.clicksTotal > 0,
           text:
             stats.clicksTotal > 0
-              ? t("console.checkTrackingOk", { count: stats.clicksTotal }, "Tracking works: {{count}} partner link click(s) received.")
+              ? t("console.checkTrackingOk", { count: stats.clicksTotal }, "Tracking works: {{count}} partner link {{count|click|clicks}} received.")
               : t("console.checkTrackingBad", undefined, "No partner link clicks received yet. Install the tracking script and open a partner link to test it."),
         });
       } catch (err) {
@@ -957,7 +957,7 @@ export function OverviewTab({
       notify(
         failed === 0
           ? t("console.readinessPassed", undefined, "All checks passed.")
-          : t("console.readinessFailed", { count: failed }, "{{count}} check(s) need attention."),
+          : t("console.readinessFailed", { count: failed }, "{{count}} {{count|check|checks}} {{count|needs attention|need attention}}."),
         failed === 0 ? "info" : "error",
       );
     } finally {
@@ -1653,7 +1653,7 @@ export function CreateProgramForm({
         )}
       </fieldset>
       {template && templateSettings ? (
-        <TemplateSettingsFields settings={templateSettings} onChange={setTemplateSettings} disabled={!canWrite} />
+        <TemplateSettingsFields settings={templateSettings} programName={name} onChange={setTemplateSettings} disabled={!canWrite} />
       ) : (
         <p className="of-muted" style={{ fontSize: 12, margin: 0 }}>
           {t(
@@ -3272,7 +3272,7 @@ export function ProgramsTab({
                         method: "POST",
                       });
                       qc.invalidateQueries({ queryKey: ["affiliates"] });
-                      notify(t("console.tierCheckDone", { count: res.upgradedCount }, "Tier check done: {{count}} partner(s) moved up."));
+                      notify(t("console.tierCheckDone", { count: res.upgradedCount }, "Tier check done: {{count}} {{count|partner|partners}} moved up."));
                     })
                   }
                 >

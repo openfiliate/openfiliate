@@ -1001,7 +1001,7 @@ export function CreativesBrandTab({
                   qc.invalidateQueries({ queryKey: ["announcements"] });
                   qc.invalidateQueries({ queryKey: ["emails"] });
                   if (res.emailsNotSent) {
-                    notify(t("console.annEmailsNotSent", { count: res.emailsNotSent }, "Posted in the partner portal, but {{count}} email(s) couldn't be sent. See Emails for the reason."), "error");
+                    notify(t("console.annEmailsNotSent", { count: res.emailsNotSent }, "Posted in the partner portal, but {{count}} {{count|email|emails}} couldn't be sent. See Emails for the reason."), "error");
                   } else {
                     notify(t("console.announcementSent", undefined, "Posted and emailed to your active partners."));
                   }
@@ -2566,7 +2566,7 @@ export function DevelopersCloudTab({
                   }
                   if (
                     !window.confirm(
-                      t("console.confirmImport", { count: parsedRows.length }, "Import {{count}} partner(s) into this program?"),
+                      t("console.confirmImport", { count: parsedRows.length }, "Import {{count}} {{count|partner|partners}} into this program?"),
                     )
                   ) {
                     return;
@@ -2582,7 +2582,7 @@ export function DevelopersCloudTab({
                     });
                     qc.invalidateQueries({ queryKey: ["affiliates"] });
                     qc.invalidateQueries({ queryKey: ["coupons"] });
-                    notify(t("console.importDone", { count: res.importedAffiliates, total: parsedRows.length }, "Imported {{count}} of {{total}} partner(s)."));
+                    notify(t("console.importDone", { count: res.importedAffiliates, total: parsedRows.length }, "Imported {{count}} of {{total}} {{total|partner|partners}}."));
                   } catch (err) {
                     notify(err instanceof Error ? err.message : t("console.importFailed", undefined, "Import failed"), "error");
                   }

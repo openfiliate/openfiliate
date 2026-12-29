@@ -190,7 +190,7 @@ export async function apiDownloadFile(path: string, filename: string): Promise<v
 }
 
 const RECEIPT_BLOB_CSP_META =
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: https:; base-uri \'none\'; form-action \'none\'">';
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; img-src data: https:; base-uri \'none\'; form-action \'none\'">';
 
 function injectSandboxedReceiptCsp(rawHtml: string): string {
   const strippedScripts = rawHtml.replace(/<script\b[\s\S]*?<\/script>/gi, "");

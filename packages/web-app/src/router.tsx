@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { Suspense } from "react";
 import { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -15,9 +15,11 @@ import {
   createTanStackLocaleRewrite,
   DefaultRouteErrorBoundary,
   DefaultRouteNotFound,
+  lazyPage,
   localizeHref,
   localizePathname,
   resolveDocGuideSlug,
+  routePage,
   resolveOssDocGuideSlug,
   RouterPendingBar,
   sanitizeInternalRedirectPath,
@@ -41,11 +43,11 @@ import {
   type SettingsSubtab,
 } from "./route-constants";
 
-const AuthPage = lazy(() => import("./pages/AuthPage").then((m) => ({ default: m.AuthPage })));
-const ConsolePage = lazy(() => import("./pages/console/ConsolePage").then((m) => ({ default: m.ConsolePage })));
-const DocsPage = lazy(() => import("./pages/DocsPage").then((m) => ({ default: m.DocsPage })));
-const PortalPage = lazy(() => import("./pages/PortalPage").then((m) => ({ default: m.PortalPage })));
-const AccountSecurityPage = lazy(() => import("./pages/AccountSecurityPage").then((m) => ({ default: m.AccountSecurityPage })));
+const AuthPage = lazyPage(() => import("./pages/AuthPage").then((m) => m.AuthPage));
+const ConsolePage = lazyPage(() => import("./pages/console/ConsolePage").then((m) => m.ConsolePage));
+const DocsPage = lazyPage(() => import("./pages/DocsPage").then((m) => m.DocsPage));
+const PortalPage = lazyPage(() => import("./pages/PortalPage").then((m) => m.PortalPage));
+const AccountSecurityPage = lazyPage(() => import("./pages/AccountSecurityPage").then((m) => m.AccountSecurityPage));
 
 export interface OssRouterContext {
   queryClient: QueryClient;
@@ -289,13 +291,16 @@ const indexRoute = createRoute({
       prefetchOssAuthStatus(context.queryClient);
     }
   },
-  component: function IndexSurface() {
+  component: routePage(function IndexSurface() {
     const boot = getBootConfig();
     if (boot.initialSurface === "portal") return <PortalPage />;
     if (boot.initialSurface === "docs") return <DocsPage />;
     if (boot.initialSurface === "auth") return <AuthPage defaultMode="login" />;
     return <ConsolePage />;
-  },
+  }, () => {
+    const surface = getBootConfig().initialSurface;
+    return surface === "portal" ? PortalPage : surface === "docs" ? DocsPage : surface === "auth" ? AuthPage : ConsolePage;
+  }),
 });
 
 /** Sends old console URLs (`/app/ledger`, `?section=`, `?partner=`, `?subtab=`) to their path-based home, replacing history. */
@@ -316,7 +321,7 @@ const appRoute = createRoute({
   loader: ({ context }) => {
     prefetchOssAuthStatus(context.queryClient);
   },
-  component: () => <ConsolePage />,
+  component: routePage(() => <ConsolePage />, ConsolePage),
 });
 
 const appHomeRoute = createRoute({ getParentRoute: () => appRoute, path: "/" });
@@ -342,41 +347,41 @@ const appLegacySectionRoute = createRoute({ getParentRoute: () => appRoute, path
 const accountSecurityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/app/account/security",
-  component: () => <AccountSecurityPage />,
+  component: routePage(() => <AccountSecurityPage />, AccountSecurityPage),
 });
 
 const docsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/docs",
   validateSearch: validateOssDocsSearch,
-  component: () => <DocsPage />,
+  component: routePage(() => <DocsPage />, DocsPage),
 });
 
 const docsOssRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/docs/oss",
   validateSearch: validateOssDocsSearch,
-  component: () => <DocsPage initialEdition="oss" />,
+  component: routePage(() => <DocsPage initialEdition="oss" />, DocsPage),
 });
 
 const docsOssGuideRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/docs/oss/$guide",
   validateSearch: validateOssDocsSearch,
-  component: function DocsOssGuideSurface() {
+  component: routePage(function DocsOssGuideSurface() {
     const { guide } = docsOssGuideRoute.useParams();
     return <DocsPage initialGuide={guide} initialEdition="oss" />;
-  },
+  }, DocsPage),
 });
 
 const docsGuideRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/docs/$guide",
   validateSearch: validateOssDocsSearch,
-  component: function DocsGuideSurface() {
+  component: routePage(function DocsGuideSurface() {
     const { guide } = docsGuideRoute.useParams();
     return <DocsPage initialGuide={guide} />;
-  },
+  }, DocsPage),
 });
 
 const authLoginRoute = createRoute({
@@ -399,7 +404,7 @@ const authLoginRoute = createRoute({
       });
     }
   },
-  component: () => <AuthPage defaultMode="login" />,
+  component: routePage(() => <AuthPage defaultMode="login" />, AuthPage),
 });
 
 const authSignupRoute = createRoute({
@@ -422,7 +427,7 @@ const authSignupRoute = createRoute({
       });
     }
   },
-  component: () => <AuthPage defaultMode="signup" />,
+  component: routePage(() => <AuthPage defaultMode="signup" />, AuthPage),
 });
 
 const portalRoute = createRoute({
@@ -435,7 +440,7 @@ const portalRoute = createRoute({
   loader: ({ context, deps }) => {
     prefetchPublicPortalProgram(context.queryClient, deps.programId);
   },
-  component: () => <PortalPage defaultAuthView="login" />,
+  component: routePage(() => <PortalPage defaultAuthView="login" />, PortalPage),
 });
 
 const portalJoinRoute = createRoute({
@@ -448,7 +453,7 @@ const portalJoinRoute = createRoute({
   loader: ({ context, deps }) => {
     prefetchPublicPortalProgram(context.queryClient, deps.programId);
   },
-  component: () => <PortalPage defaultAuthView="join" />,
+  component: routePage(() => <PortalPage defaultAuthView="join" />, PortalPage),
 });
 
 const portalTabRoute = createRoute({
@@ -461,12 +466,12 @@ const portalTabRoute = createRoute({
   loader: ({ context, deps }) => {
     prefetchPublicPortalProgram(context.queryClient, deps.programId);
   },
-  component: function PortalTabSurface() {
+  component: routePage(function PortalTabSurface() {
     const { tab } = portalTabRoute.useParams();
     if (tab === "join") return <PortalPage defaultAuthView="join" />;
     const valid = asEnumValue(tab, OSS_PORTAL_TABS) ?? "home";
     return <PortalPage defaultAuthView="login" initialTab={valid} />;
-  },
+  }, PortalPage),
 });
 
 const joinShortRoute = createRoute({
@@ -479,7 +484,7 @@ const joinShortRoute = createRoute({
   loader: ({ context, deps }) => {
     prefetchPublicPortalProgram(context.queryClient, deps.programId);
   },
-  component: () => <PortalPage defaultAuthView="join" />,
+  component: routePage(() => <PortalPage defaultAuthView="join" />, PortalPage),
 });
 
 export const routeTree = rootRoute.addChildren([

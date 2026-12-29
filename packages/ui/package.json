@@ -11,7 +11,8 @@
     "./ssr": {
       "types": "./src/ssr.tsx",
       "import": "./src/ssr.tsx"
-    }
+    },
+    "./fonts.css": "./src/fonts/fonts.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -31,5 +32,7 @@
     "@types/react-dom": "^19.1.0",
     "typescript": "^5.8.3"
   },
-  "sideEffects": false
+  "sideEffects": [
+    "*.css"
+  ]
 }

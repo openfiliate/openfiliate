@@ -1161,3 +1161,22 @@ export function TrendAreaChart({
     </div>
   );
 }
+
+type TabBox = { left: number; width: number };
+/** The parts of a DOM element used below (this package is also type-checked without the DOM library). */
+interface TabStripElement {
+  scrollWidth: number;
+  clientWidth: number;
+  querySelector(selector: string): { getBoundingClientRect(): TabBox } | null;
+  getBoundingClientRect(): TabBox;
+  scrollBy(options: { left: number }): void;
+}
+
+/** Scrolls a sideways-scrolling tab strip (the phone menu) so its `.active` tab is in the middle. */
+export function centerActiveTab(strip: TabStripElement | null): void {
+  const active = strip?.querySelector(".active");
+  if (!strip || !active || strip.scrollWidth <= strip.clientWidth) return;
+  const s = strip.getBoundingClientRect();
+  const a = active.getBoundingClientRect();
+  strip.scrollBy({ left: a.left + a.width / 2 - (s.left + s.width / 2) });
+}

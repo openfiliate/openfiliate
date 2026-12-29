@@ -948,7 +948,7 @@ export function PartnerDetailDrawer({
                   <div key={cu.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12.5, padding: "5px 0", borderBottom: "1px solid var(--border)" }}>
                     <span>
                       <span className="of-mono">{cu.external_id}</span> •{" "}
-                      <span className="of-muted">{t("console.customerPayments", { count: cu.paid_invoice_count }, "{{count}} payment(s)")}</span>
+                      <span className="of-muted">{t("console.customerPayments", { count: cu.paid_invoice_count }, "{{count}} {{count|payment|payments}}")}</span>
                     </span>
                     <div className="of-row" style={{ gap: 8 }}>
                       <strong>{formatMoney(cu.total_net_revenue_minor, currency)}</strong>

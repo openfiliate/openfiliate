@@ -1,4 +1,6 @@
 # Vite writes only content-hashed files to /assets/ (e.g. PortalPage-DG5IXXeU.js): the bytes behind a
-# name never change, so browsers and the CDN can keep them for a year without re-checking.
+# name never change. Not `immutable`: a script asked for in the middle of a deploy is answered with the
+# app's HTML and these same headers, and would stay broken in that browser for a year. With
+# stale-while-revalidate the browser uses its copy at once and re-checks it in the background.
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=300, stale-while-revalidate=31536000

@@ -135,7 +135,7 @@ export function PortalUnreadMessagesNotice({ t, count, brandName }: { t: T; coun
       }}
       data-testid="portal-unread-messages"
     >
-      {t("messages.unreadNotice", { count, brand: brandName }, "{{brand}} sent you {{count}} new message(s). Read and reply →")}
+      {t("messages.unreadNotice", { count, brand: brandName }, "{{brand}} sent you {{count}} new {{count|message|messages}}. Read and reply →")}
     </a>
   );
 }
@@ -166,7 +166,7 @@ export function UnreadPartnerMessages({
   return (
     <div className="of-card of-stack" style={{ gap: 6, marginBottom: 14 }} role="status" data-testid="unread-partner-messages">
       <strong style={{ fontSize: 14 }}>
-        {t("messages.unreadPartnersTitle", { count: rows.length }, "{{count}} partner(s) waiting for a reply")}
+        {t("messages.unreadPartnersTitle", { count: rows.length }, "{{count}} {{count|partner|partners}} waiting for a reply")}
       </strong>
       <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
         {rows.slice(0, 12).map((r) => (

@@ -704,7 +704,7 @@ export function renderMerchantTrademarkAlertEmail(
   data: { programName: string; findings: Array<{ handle: string; keyword: string; title: string; url: string }>; reviewUrl: string },
 ): RenderedEmail {
   const vars = { program: data.programName, count: data.findings.length };
-  const subject = sanitizeSubject(etd(brand, "trademarkAlertSubject", "{{count}} partner ad(s) on your brand name ({{program}})", vars));
+  const subject = sanitizeSubject(etd(brand, "trademarkAlertSubject", "{{count}} partner {{count|ad|ads}} on your brand name ({{program}})", vars));
   const title = etd(brand, "trademarkAlertTitle", "Partners bidding on your brand name", vars);
   const intro = etd(brand, "trademarkAlertBody", "These search ads on your brand keywords send people through a partner's referral link:", vars);
   const rows = data.findings.slice(0, 20).map((f) => `@${f.handle} · "${f.keyword}" · ${f.title} · ${sanitizeEmailHref(f.url)}`);
@@ -792,12 +792,12 @@ export function renderMerchantHeldSalesDigestEmail(
   data: { programName: string; heldCount: number; oldestDays: number; reviewUrl: string },
 ): RenderedEmail {
   const vars = { program: data.programName, count: data.heldCount, days: data.oldestDays };
-  const subject = sanitizeSubject(etd(brand, "merchantHeldSubject", "{{count}} sale(s) held for review in {{program}}", vars));
+  const subject = sanitizeSubject(etd(brand, "merchantHeldSubject", "{{count}} {{count|sale|sales}} held for review in {{program}}", vars));
   const title = etd(brand, "merchantHeldTitle", "Sales need your review", vars);
   const bodyText = etd(
     brand,
     "merchantHeldBody",
-    "{{count}} sale(s) in {{program}} were held because they looked risky (for example a partner buying through their own link). The oldest has waited {{days}} day(s). Approve the genuine ones so the partner is paid, or reject them.",
+    "{{count}} {{count|sale|sales}} in {{program}} {{count|was held because it looked|were held because they looked}} risky (for example a partner buying through their own link). The oldest has waited {{days}} {{days|day|days}}. Approve the genuine ones so the partner is paid, or reject them.",
     vars,
   );
   const cta = etd(brand, "merchantHeldCta", "Review held sales");
@@ -813,12 +813,12 @@ export function renderMerchantPendingDigestEmail(
   data: { programName: string; pendingCount: number; oldestDays: number; reviewUrl: string; expiringNote?: string | null },
 ): RenderedEmail {
   const vars = { program: data.programName, count: data.pendingCount, days: data.oldestDays };
-  const subject = sanitizeSubject(etd(brand, "merchantDigestSubject", "{{count}} partner application(s) waiting for {{program}}", vars));
+  const subject = sanitizeSubject(etd(brand, "merchantDigestSubject", "{{count}} partner {{count|application|applications}} waiting for {{program}}", vars));
   const title = etd(brand, "merchantDigestTitle", "Applicants are waiting", vars);
   const bodyText = etd(
     brand,
     "merchantDigestBody",
-    "{{count}} application(s) to {{program}} are waiting for a decision; the oldest has waited {{days}} day(s). Applicants who hear back quickly are more likely to start promoting.",
+    "{{count}} {{count|application|applications}} to {{program}} {{count|is waiting for a decision|are waiting for a decision}}; the oldest has waited {{days}} {{days|day|days}}. Applicants who hear back quickly are more likely to start promoting.",
     vars,
   );
   const note = data.expiringNote ? `<p>${escapeHtml(data.expiringNote)}</p>` : "";

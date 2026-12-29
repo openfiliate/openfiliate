@@ -487,13 +487,19 @@
 }
 
 @media (max-width: 640px) {
+  /* Circle and text side by side, the button under the text. */
   .of-hp-step {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    row-gap: 8px;
   }
   .of-hp-step-action {
+    grid-column: 2;
     min-width: 0;
-    width: 100%;
     justify-content: flex-start;
-    padding-inline-start: 30px;
+  }
+  .of-hp-step-action:empty {
+    display: none;
   }
 }

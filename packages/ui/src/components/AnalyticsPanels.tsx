@@ -409,6 +409,8 @@ export function TrackingHealthCard({ t, apiFetch, programId, locale }: { t: T; a
           {checks
             ? warn
               ? pluralT(t, locale, "charts.healthWarn", warn, {}, "{{n}} checks need attention (last 30 days).")
+              : !checks.some((c) => c.status === "ok")
+              ? t("charts.healthNoData", undefined, "Nothing to check yet. This fills in once clicks, sign-ups and sales arrive.")
               : t("charts.healthOk", undefined, "Tracking data is arriving and complete (last 30 days).")
             : t("charts.healthIntro", undefined, "Whether clicks, sign-ups and sales are arriving and complete.")}
         </p>
@@ -428,6 +430,8 @@ export function TrackingHealthCard({ t, apiFetch, programId, locale }: { t: T; a
             const msg =
               c.status === "warn" && text.warn
                 ? t(`charts.health_${c.id}_warn`, { value: fmt(c) }, text.warn)
+                : c.status === "info" && c.value == null
+                  ? t("charts.healthWaiting", undefined, "No data yet.")
                 : c.status === "info" && text.info
                   ? t(`charts.health_${c.id}_info`, { value: fmt(c) }, text.info)
                   : t(`charts.health_${c.id}_ok`, { value: fmt(c) }, text.ok);

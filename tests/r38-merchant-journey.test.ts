@@ -863,7 +863,7 @@ describe("Merchant journey (self-host, end to end)", () => {
     await runCron();
     const digests = sq.prepare("SELECT to_email, text_body FROM email_deliveries WHERE template = 'merchant.pending_digest'").all() as Array<{ to_email: string; text_body: string }>;
     expect(digests).toHaveLength(1);
-    expect(digests[0]!.text_body).toContain("1 application(s)");
+    expect(digests[0]!.text_body).toContain("1 application to");
     expect((await call(`/v1/programs/${programId}/guardrails`, { method: "PUT", body: { pendingAutoExpireDays: 1 } })).status).toBe(400);
     await call(`/v1/programs/${programId}/guardrails`, { method: "PUT", body: { pendingAutoExpireDays: 3 } });
     sq.prepare("UPDATE affiliates SET created_at = ? WHERE id = ?").run(Date.now() - 4 * 86_400_000, throwaway.json.affiliateId);
@@ -891,7 +891,7 @@ describe("Merchant journey (self-host, end to end)", () => {
     await runCron();
     await runCron();
     expect(heldMails()).toHaveLength(1);
-    expect(heldMails()[0]!.text_body).toContain("2 sale(s)");
+    expect(heldMails()[0]!.text_body).toContain("2 sales in Shop");
     const linked = renderMerchantHeldSalesDigestEmail(
       { brandName: "OpenFiliate", portalUrl: "" },
       { programName: "<Shop>", heldCount: 2, oldestDays: 2, reviewUrl: "https://partners.shop.test/app/orders?status=flagged_hold" },

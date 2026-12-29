@@ -217,7 +217,7 @@ export function notifyBulkResult<T>(
 ) {
   const total = result.succeeded.length + result.failed.length;
   if (result.failed.length === 0) {
-    notify(t("console.bulkAllDone", { count: total }, "Updated {{count}} item(s)."));
+    notify(t("console.bulkAllDone", { count: total }, "Updated {{count}} {{count|item|items}}."));
     return;
   }
   const details = result.failed

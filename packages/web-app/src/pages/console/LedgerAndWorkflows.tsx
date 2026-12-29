@@ -782,7 +782,7 @@ export function LedgerPayoutsTab({
           t(
             "payoutsUi.runStarted",
             { count: res.affiliateCount, amount: formatMoney(res.totalAmountMinor, currency) },
-            "Payout run created: {{count}} partner(s), {{amount}}.",
+            "Payout run created: {{count}} {{count|partner|partners}}, {{amount}}.",
           ),
         );
       } catch (err) {
@@ -819,7 +819,7 @@ export function LedgerPayoutsTab({
             : t(
                 "payoutsUi.releaseDone",
                 { count: res.maturedCount, amount: formatMoney(res.totalMaturedMinor, currency) },
-                "{{count}} commission(s) are now ready to pay ({{amount}}).",
+                "{{count}} {{count|commission|commissions}} {{count|is now|are now}} ready to pay ({{amount}}).",
               ),
         );
       } catch (err) {
@@ -1151,7 +1151,7 @@ export function LedgerPayoutsTab({
                       t(
                         "payoutsUi.confirmMarkRunPaid",
                         { count: b.affiliate_count, amount: formatMoney(b.total_amount_minor, b.currency) },
-                        "Mark all {{count}} payment(s) ({{amount}}) as paid? Only do this after the money has actually been sent. Partners get a receipt email.",
+                        "Mark all {{count}} {{count|payment|payments}} ({{amount}}) as paid? Only do this after the money has actually been sent. Partners get a receipt email.",
                       ),
                       (reference) =>
                         runLocked(markPaidKey, async () => {
@@ -1161,7 +1161,7 @@ export function LedgerPayoutsTab({
                               body: JSON.stringify({ externalReference: reference || undefined }),
                             });
                             refreshAllFinancials();
-                            say(t("console.batchMarkedPaid", { count: res.settledItems }, "Marked as paid: {{count}} payment(s). Partners were emailed a receipt."));
+                            say(t("console.batchMarkedPaid", { count: res.settledItems }, "Marked as paid: {{count}} {{count|payment|payments}}. Partners were emailed a receipt."));
                           } catch (err) {
                             say(err instanceof Error ? err.message : t("console.batchMarkPaidFailed", undefined, "Couldn't mark this payout run as paid."), "error");
                           }
@@ -1353,7 +1353,7 @@ export function LedgerPayoutsTab({
               {t(
                 "payoutsUi.runStarted",
                 { count: lastRun.count, amount: formatMoney(lastRun.totalMinor, currency) },
-                "Payout run created: {{count}} partner(s), {{amount}}.",
+                "Payout run created: {{count}} {{count|partner|partners}}, {{amount}}.",
               )}
             </strong>
             <span className="of-muted" style={{ fontSize: 12.5 }}>
@@ -1592,7 +1592,7 @@ export function LedgerPayoutsTab({
               <span aria-live="polite" id={`${uid}-paybar-status`}>
                 {selectedRows.length > 0 ? (
                   <>
-                    {t("payoutsUi.selectedSummary", { count: selectedRows.length }, "{{count}} partner(s) selected")} ·{" "}
+                    {t("payoutsUi.selectedSummary", { count: selectedRows.length }, "{{count}} {{count|partner|partners}} selected")} ·{" "}
                     <strong>{formatMoney(selectedMinor, currency)}</strong>
                   </>
                 ) : eligibleRows.length === 0 ? (
@@ -1706,7 +1706,7 @@ export function LedgerPayoutsTab({
                   onClick={() => void openPayConfirm(failedItemPartnerIds)}
                 >
                   <RotateCcw size={12} aria-hidden="true" />{" "}
-                  {t("payoutsUi.retryFailed", { count: failedItemPartnerIds.length }, "Pay the {{count}} failed one(s) again…")}
+                  {t("payoutsUi.retryFailed", { count: failedItemPartnerIds.length }, "Pay the {{count}} failed {{count|one|ones}} again…")}
                 </button>
               )}
               <button type="button" className="of-btn of-btn-sm" onClick={() => setExpandedBatchId(null)}>
@@ -1960,7 +1960,7 @@ export function LedgerPayoutsTab({
           const actionable = selected.filter((r) => isActionableRequest(r));
           const skipped = selected.length - actionable.length;
           const skippedNote =
-            skipped > 0 ? t("console.bulkSkippedNotOpen", { count: skipped }, "Skipped {{count}} request(s) that were already handled.") : undefined;
+            skipped > 0 ? t("console.bulkSkippedNotOpen", { count: skipped }, "Skipped {{count}} {{count|request|requests}} {{count|that was already|that were already}} handled.") : undefined;
           return (
             <>
               <button
@@ -2439,7 +2439,7 @@ export function LedgerPayoutsTab({
           value={formatMoney(readiness.balanceMinor, currency)}
           sub={
             <>
-              {t("payoutsUi.tileReadySub", { count: readiness.partnerCount }, "{{count}} partner(s)")}
+              {t("payoutsUi.tileReadySub", { count: readiness.partnerCount }, "{{count}} {{count|partner|partners}}")}
               {readiness.partnerCount > 0 && (
                 <span style={{ display: "block" }} data-testid="payout-summary-ready-split">
                   {t(
@@ -2497,7 +2497,7 @@ export function LedgerPayoutsTab({
           testId="payout-summary-paid"
           label={t("payoutsUi.tilePaid", undefined, "Paid this month")}
           value={formatMoney(paidThisMonthMinor, currency)}
-          sub={t("payoutsUi.tilePaidSub", { count: paidThisMonth.length }, "{{count}} payout run(s)")}
+          sub={t("payoutsUi.tilePaidSub", { count: paidThisMonth.length }, "{{count}} payout {{count|run|runs}}")}
         />
       </div>
 
@@ -2621,7 +2621,7 @@ export function LedgerPayoutsTab({
                 {t(
                   "payoutsUi.someSkipped",
                   { count: payConfirm.ids.length - payConfirm.preview.affiliateCount },
-                  "{{count}} selected partner(s) can't be paid right now (for example, under the minimum). Their money stays in their balance.",
+                  "{{count}} selected {{count|partner|partners}} can't be paid right now (for example, under the minimum). Their money stays in their balance.",
                 )}
               </p>
             )}

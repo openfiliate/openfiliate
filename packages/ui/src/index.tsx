@@ -87,6 +87,7 @@ export {
   normalizeLocale,
   type SupportedLocaleCode,
   type TranslationTree,
+  interpolateTemplate,
 } from "@openfiliate/core/i18n";
 export {
   buildRecordsCsv,
@@ -119,6 +120,7 @@ export {
   useWorkspaceRbac,
   type CurrencyAmountInputProps,
   type DateRangePickerPillProps,
+  centerActiveTab,
   type DateRangePreset,
   type ModalDialogProps,
   type PercentBpsInputProps,
@@ -225,6 +227,7 @@ export {
   type SafeExternalRedirectOptions,
   type SafePopupController,
 } from "./components/RouterPrimitives.js";
+export { lazyPage, loadFirstPage, routePage, type PreloadablePage } from "./lazy-page.js";
 export { createFallbackMemoryRouter, FallbackRouterShell } from "./fallback-router.js";
 export { MerchantConsoleView } from "./merchant-console.js";
 export { CreatorPortalView } from "./creator-portal.js";

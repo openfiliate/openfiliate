@@ -52,7 +52,7 @@
     "tplCoupons": "為每位已核准的合作夥伴產生專屬優惠碼",
     "tplHeroTitle": "招募頁標題",
     "tplHeroIntro": "招募頁簡介",
-    "tplHeroHelp": "儲存為招募頁的未發布草稿，方便你先檢查。{{brand}} 會替換為你的計畫名稱。",
+    "tplHeroHelp": "會儲存為招募頁面的未發布草稿，方便你先檢查。",
     "tpl_saas_recurring_name": "SaaS：12 個月 20% 循環佣金",
     "tpl_saas_recurring_desc": "客戶前 12 個月每筆訂閱付款的 20%，60 天 Cookie，30 天保留期，每月付款。",
     "tpl_saas_recurring_heroTitle": "與 {{brand}} 合作，整整一年賺取 20%",
@@ -99,7 +99,8 @@
     "cbKeySaved": "已儲存。現在會用 API 金鑰核對 Chargebee 事件。",
     "cbKeyRemoved": "已移除金鑰。事件僅憑 Webhook 使用者名稱和密碼即被接受。",
     "cbNewPassword": "建立新密碼",
-    "cbNewPasswordConfirm": "要建立新密碼嗎？在 Chargebee 中填入新密碼之前，Chargebee 的推送將會失敗。"
+    "cbNewPasswordConfirm": "要建立新密碼嗎？在 Chargebee 中填入新密碼之前，Chargebee 的推送將會失敗。",
+    "tplYourBrand": "你的品牌"
   },
   "common": {
     "language": "語言",
@@ -2389,10 +2390,8 @@
     "orders.banConfirmBody": "該合作夥伴將被停權，無法參與你的計畫。之後可在其頁面解除停權。",
     "orders.banConfirm": "拒絕並停權",
     "orders.testPartnerName": "測試合作夥伴",
-    "orders.testPartnerCreated": "已建立測試合作夥伴 @{{handle}}。",
     "orders.testPartnerFailed": "無法建立測試合作夥伴。",
-    "orders.noTestPartners": "測試模式下還沒有啟用中的合作夥伴，因此測試訂單無法產生佣金。",
-    "orders.createTestPartner": "建立測試合作夥伴"
+    "orders.noTestPartners": "測試模式下還沒有合作夥伴。記錄此訂單時會一併新增一個測試合作夥伴，方便你查看佣金。"
   },
   "shell": {
     "cmdkHintPage": "頁面",
@@ -3765,7 +3764,9 @@
     "health_sales_not_recorded_title": "來自支付服務商的銷售",
     "health_sales_not_recorded_ok": "支付服務商傳來的事件都沒有被拒絕。",
     "health_sales_not_recorded_info": "最近 30 天沒有收到已連接支付服務商的事件。",
-    "health_sales_not_recorded_warn": "支付服務商傳來的部分事件未被記錄（{{value}}）。請在連接該服務商的頁面查看「近期事件」清單，解決顯示的原因，然後重新處理。"
+    "health_sales_not_recorded_warn": "支付服務商傳來的部分事件未被記錄（{{value}}）。請在連接該服務商的頁面查看「近期事件」清單，解決顯示的原因，然後重新處理。",
+    "healthNoData": "目前沒有可檢查的內容。收到點擊、註冊和銷售後，這裡會顯示結果。",
+    "healthWaiting": "尚無資料。"
   },
   "reviewReasons": {
     "manual_review": "等待你審查（計畫設定）",

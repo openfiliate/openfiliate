@@ -787,8 +787,8 @@ export function AddPartnerDrawer({
       const okCount = out.filter((r) => r.ok).length;
       notify(
         sendInvite
-          ? t("partnerFlows.invitedSummary", { ok: okCount, total: out.length }, "Sent {{ok}} of {{total}} invite(s).")
-          : t("partnerFlows.addedSummary", { ok: okCount, total: out.length }, "Added {{ok}} of {{total}} partner(s)."),
+          ? t("partnerFlows.invitedSummary", { ok: okCount, total: out.length }, "Sent {{ok}} of {{total}} {{total|invite|invites}}.")
+          : t("partnerFlows.addedSummary", { ok: okCount, total: out.length }, "Added {{ok}} of {{total}} {{total|partner|partners}}."),
         okCount === out.length ? "info" : "error",
       );
       setResults(out);
@@ -868,7 +868,7 @@ export function AddPartnerDrawer({
       <form className="ofp-form" onSubmit={submit} data-testid="add-partner-form" noValidate>
         <div className="of-field">
           <label className="of-label" htmlFor={fid("emails")}>
-            {t("partnerFlows.emailsLabel", undefined, "Email address(es)")}
+            {t("partnerFlows.emailsLabel", undefined, "Email addresses")}
           </label>
           <textarea
             id={fid("emails")}

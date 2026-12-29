@@ -1,9 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { preloadFontsPlugin } from "./preload-fonts-plugin";
 
 export default defineConfig({
-  plugins: [react(), cloudflare()],
+  plugins: [react(), preloadFontsPlugin(), cloudflare()],
   resolve: {
     dedupe: [
       "react",

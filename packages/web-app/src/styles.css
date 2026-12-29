@@ -1,3 +1,4 @@
+@import "@openfiliate/ui/fonts.css";
 /* =========================================================================
    OpenFiliate × Granola Oats Design System
    Exact color tokens, editorial serif + grotesque typography, pill geometry,
@@ -1299,4 +1300,17 @@ main:focus {
 [dir="rtl"] .lucide-chevron-left:not(.of-rtl-flip),
 [dir="rtl"] .lucide-arrow-up-right:not(.of-rtl-flip) {
   transform: scaleX(-1);
+}
+
+/* Radio buttons and checkboxes in the brand colour instead of the browser's blue. */
+input[type="radio"],
+input[type="checkbox"] {
+  accent-color: var(--brand);
+}
+
+/* Keyboard shortcuts are no use on a phone. */
+@media (max-width: 640px) {
+  button .of-kbd {
+    display: none;
+  }
 }

@@ -315,9 +315,9 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       .bind(...CONSENT_REQUIRED_COUNTRIES, ...P, from)
       .first<{ n: number; eu: number | null }>(),
     db
-      .prepare("SELECT observed_consent_mode AS mode, observed_consent_at AS at, consent_policy AS policy FROM programs WHERE org_id = ? AND (? IS NULL OR id = ?)")
+      .prepare("SELECT observed_consent_mode AS mode, observed_consent_at AS at, consent_policy AS policy, created_at FROM programs WHERE org_id = ? AND (? IS NULL OR id = ?)")
       .bind(scope.orgId, opts.programId, opts.programId)
-      .all<{ mode: string | null; at: number | null; policy: string | null }>(),
+      .all<{ mode: string | null; at: number | null; policy: string | null; created_at: number }>(),
   ]);
   const lost = await db
     .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('refused', 'error') THEN 1 ELSE 0 END) AS n FROM billing_events WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND received_at >= ?")
@@ -332,12 +332,15 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
   const hoursSince = (ms: number | null | undefined) => (ms ? Math.round(((now - Number(ms)) / 3_600_000) * 10) / 10 : null);
   const methodCounts = Object.fromEntries(methods.results.map((m) => [m.method, Number(m.n)]));
   const sales = methods.results.reduce((s, m) => s + Number(m.n), 0);
+  // A program from this week with no click yet is new, not broken.
+  const isNew = modeRows.results.every((p) => now - Number(p.created_at) < 7 * DAY);
+  // "ok" is only said about data that exists; with nothing to judge a check is "info" and its value null.
   const checks: HealthCheck[] = [
     {
       id: "clicks_arriving",
       unit: "hours",
       value: hoursSince(last?.click_at),
-      status: last?.click_at == null ? "warn" : now - Number(last.click_at) > 7 * DAY ? "warn" : "ok",
+      status: last?.click_at == null ? (isNew ? "info" : "warn") : now - Number(last.click_at) > 7 * DAY ? "warn" : "ok",
       detail: { clicks30d: clicks, clicksPrev30d: prevClicks },
     },
     {
@@ -346,14 +349,14 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       value: share(signups, clicks),
       previous: share(Number(custsPrev?.n ?? 0), prevClicks),
       // Clicks but no identified sign-ups for 30 days usually means identify isn't wired up.
-      status: clicks >= 100 && signups === 0 ? "warn" : "ok",
+      status: clicks >= 100 && signups === 0 ? "warn" : clicks > 0 ? "ok" : "info",
       detail: { signups30d: signups, hoursSinceLastSignup: hoursSince(last?.signup_at) },
     },
     {
       id: "signups_without_click",
       unit: "share",
       value: share(Number(custs?.no_click ?? 0), signups),
-      status: signups >= 20 && Number(custs?.no_click ?? 0) / signups > 0.5 ? "warn" : "ok",
+      status: signups >= 20 && Number(custs?.no_click ?? 0) / signups > 0.5 ? "warn" : signups > 0 ? "ok" : "info",
       detail: { count: Number(custs?.no_click ?? 0) },
     },
     {
@@ -367,7 +370,7 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       id: "bot_filtered",
       unit: "share",
       value: share(bots, clicks + bots),
-      status: clicks + bots >= 100 && bots / (clicks + bots) > 0.3 ? "warn" : "ok",
+      status: clicks + bots >= 100 && bots / (clicks + bots) > 0.3 ? "warn" : clicks + bots > 0 ? "ok" : "info",
       detail: { count: bots },
     },
     (() => {

@@ -734,8 +734,8 @@ async function serveSpaFromAssets(
   const cspPolicy = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${cspNonce}'${viteDevHashDirective} https://challenges.cloudflare.com https://static.cloudflareinsights.com`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "img-src 'self' https: data: blob:",
     `connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com${configuredConnectSrc}${devConnectSrc}`,
     "frame-src 'self' https://challenges.cloudflare.com https://js.stripe.com",

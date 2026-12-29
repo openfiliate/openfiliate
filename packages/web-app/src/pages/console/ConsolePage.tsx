@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  centerActiveTab,
   UnreadPartnerMessages,
   ContestsPanel,
   asEnumValue,
@@ -147,6 +148,8 @@ export function ConsolePage() {
   const [cmdkIdx, setCmdkIdx] = useState(0);
   const cmdkInputRef = useRef<HTMLInputElement | null>(null);
   const cmdkListRef = useRef<HTMLDivElement | null>(null);
+  // A new callback for each page, so the phone menu scrolls to the open page's tab every time.
+  const mobileNavRef = useCallback((nav: HTMLElement | null) => centerActiveTab(nav), [section]);
   const cmdkTriggerRef = useRef<HTMLButtonElement | null>(null);
   /** Where focus was before ⌘K opened, so closing the palette puts it back. */
   const cmdkReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -886,6 +889,7 @@ export function ConsolePage() {
         )}
 
         <nav
+          ref={mobileNavRef}
           className="of-tabs of-mobile-nav-strip"
           aria-label={t("shell.mainNavAria", undefined, "Main")}
           style={{ padding: "8px 16px", background: "var(--surface)" }}

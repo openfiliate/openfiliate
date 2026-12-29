@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   buildHreflangAlternates,
   extractLocaleFromPath,
+  interpolateTemplate,
   isNonLocalizableBackendPath,
   localizeHref,
   localizePathname,
@@ -255,14 +256,6 @@ function resolveOverride(overrides: CustomI18nOverrides, loc: SupportedLocaleCod
   return lookupPath(overrides as unknown as TranslationTree, key);
 }
 
-function interpolate(str: string, vars?: Record<string, string | number | null | undefined>): string {
-  if (!vars) return str;
-  return str.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, k: string) => {
-    const v = vars[k];
-    return v === undefined || v === null ? "" : String(v);
-  });
-}
-
 export interface SetLocaleOptions {
   updateUrl?: boolean;
   replace?: boolean;
@@ -377,7 +370,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         lookupPath(LOCALE_CATALOGS[fbLoc], key) ??
         fallback ??
         key;
-      return interpolate(raw, vars);
+      return interpolateTemplate(raw, vars, locale);
     },
     // catalogVersion: re-create t once a lazily loaded language arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -434,12 +427,13 @@ export function useI18n(): I18nContextValue {
         localizePathname(pathname, targetLocale ?? currentActiveLocale),
       setCustomOverrides: () => {},
       t: (key, vars, fallback) =>
-        interpolate(
+        interpolateTemplate(
           lookupPath(LOCALE_CATALOGS[currentActiveLocale], key) ??
             lookupPath(LOCALE_CATALOGS.en, key) ??
             fallback ??
             key,
           vars,
+          currentActiveLocale,
         ),
       formatDate: (ms) => (ms ? new Date(ms).toLocaleDateString() : "—"),
     };

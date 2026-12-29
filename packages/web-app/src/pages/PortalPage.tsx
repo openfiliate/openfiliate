@@ -2639,7 +2639,7 @@ export function PortalPage({
                     : t(
                         "portal.setupStepAgreementsTodo",
                         { count: unsignedMandatoryContracts.length },
-                        "{{count}} agreement(s) need your signature before you can cash out.",
+                        "{{count}} {{count|agreement|agreements}} {{count|needs your|need your}} signature before you can cash out.",
                       ),
                 actionLabel: unsignedMandatoryContracts.length === 0 ? undefined : t("portal.setupStepAgreementsAction", undefined, "Review and sign"),
                 onAction: () => selectTab("recruit"),

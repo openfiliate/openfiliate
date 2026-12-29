@@ -52,7 +52,7 @@
     "tplCoupons": "承認したパートナーごとに専用のクーポンコードを発行する",
     "tplHeroTitle": "募集ページの見出し",
     "tplHeroIntro": "募集ページの紹介文",
-    "tplHeroHelp": "募集ページの未公開の下書きとして保存されるので、先に確認できます。{{brand}} はプログラム名に置き換わります。",
+    "tplHeroHelp": "募集ページの未公開の下書きとして保存されるので、先に確認できます。",
     "tpl_saas_recurring_name": "SaaS：12か月間 20% の継続報酬",
     "tpl_saas_recurring_desc": "顧客の最初の12か月間、すべてのサブスクリプション支払いの20%。Cookie 60日、保留30日、毎月支払い。",
     "tpl_saas_recurring_heroTitle": "{{brand}} で1年間 20% を獲得",
@@ -99,7 +99,8 @@
     "cbKeySaved": "保存しました。Chargebee のイベントは API キーで確認されるようになりました。",
     "cbKeyRemoved": "キーを削除しました。イベントは Webhook のユーザー名とパスワードだけで受け付けられます。",
     "cbNewPassword": "新しいパスワードを作成",
-    "cbNewPasswordConfirm": "新しいパスワードを作成しますか？ Chargebee に新しいパスワードを入力するまで、Chargebee からの配信は失敗します。"
+    "cbNewPasswordConfirm": "新しいパスワードを作成しますか？ Chargebee に新しいパスワードを入力するまで、Chargebee からの配信は失敗します。",
+    "tplYourBrand": "あなたのブランド"
   },
   "common": {
     "language": "言語",
@@ -2389,10 +2390,8 @@
     "orders.banConfirmBody": "このパートナーはプログラムから利用停止になります。停止はあとでパートナーのページから解除できます。",
     "orders.banConfirm": "却下して利用停止",
     "orders.testPartnerName": "テストパートナー",
-    "orders.testPartnerCreated": "テストパートナー @{{handle}} を作成しました。",
     "orders.testPartnerFailed": "テストパートナーを作成できませんでした。",
-    "orders.noTestPartners": "テストモードにはまだ有効なパートナーがいないため、テスト注文でコミッションは発生しません。",
-    "orders.createTestPartner": "テストパートナーを作成"
+    "orders.noTestPartners": "テストモードにはまだパートナーがいません。コミッションを確認できるよう、この注文と一緒にテスト用パートナーを追加します。"
   },
   "shell": {
     "cmdkHintPage": "ページ",
@@ -3765,7 +3764,9 @@
     "health_sales_not_recorded_title": "決済サービスからの売上",
     "health_sales_not_recorded_ok": "決済サービスからのイベントで受け付けられなかったものはありません。",
     "health_sales_not_recorded_info": "過去 30 日間、接続済みの決済サービスからイベントは届いていません。",
-    "health_sales_not_recorded_warn": "決済サービスからのイベントの一部が記録されませんでした（{{value}}）。決済サービスを接続した画面の「最近のイベント」で該当するものを探し、表示された原因を解決してから再処理してください。"
+    "health_sales_not_recorded_warn": "決済サービスからのイベントの一部が記録されませんでした（{{value}}）。決済サービスを接続した画面の「最近のイベント」で該当するものを探し、表示された原因を解決してから再処理してください。",
+    "healthNoData": "まだ確認できるデータがありません。クリック、登録、売上が届くと表示されます。",
+    "healthWaiting": "まだデータがありません。"
   },
   "reviewReasons": {
     "manual_review": "承認待ち（プログラムの設定）",

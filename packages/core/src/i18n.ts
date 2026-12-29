@@ -1,3 +1,4 @@
+import { interpolateTemplate } from "./interpolate.js";
 import localeConfigJson from "./locales/config.json" with { type: "json" };
 import enJson from "./locales/en.json" with { type: "json" };
 import zhCnJson from "./locales/zh-CN.json" with { type: "json" };
@@ -519,16 +520,7 @@ export function lookupTranslationPath(tree: TranslationTree | undefined, dotKey:
   return typeof current === "string" ? current : undefined;
 }
 
-export function interpolateTemplate(
-  template: string,
-  vars?: Record<string, string | number | null | undefined>,
-): string {
-  if (!vars) return template;
-  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
-    const val = vars[key];
-    return val === undefined || val === null ? "" : String(val);
-  });
-}
+export { interpolateTemplate };
 
 /**
  * Custom per-program / per-workspace JSON overrides can be structured either as:
@@ -575,7 +567,7 @@ export function translateKey(opts: {
     opts.defaultText ??
     opts.key;
 
-  return interpolateTemplate(raw, opts.vars);
+  return interpolateTemplate(raw, opts.vars, loc);
 }
 
 export function tForLocale(

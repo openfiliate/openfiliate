@@ -250,12 +250,12 @@ export function PlatformImportWizard({
                 </span>
               ))}
             </li>
-            {current.counts.invitesSent > 0 && <li>{t("platformImport.countInvites", { count: current.counts.invitesSent }, "{{count}} invitation email(s) sent")}</li>}
+            {current.counts.invitesSent > 0 && <li>{t("platformImport.countInvites", { count: current.counts.invitesSent }, "{{count}} invitation {{count|email|emails}} sent")}</li>}
           </ul>
           {current.failureReason && <p className="ofs-hint" role="alert">{current.failureReason}</p>}
           {current.errorCount > 0 && (
             <details className="ofs-advanced">
-              <summary>{t("platformImport.issues", { count: current.errorCount }, "{{count}} conflict(s) or skipped row(s)")}</summary>
+              <summary>{t("platformImport.issues", { count: current.errorCount }, "{{count}} {{count|conflict|conflicts}} or skipped {{count|row|rows}}")}</summary>
               <ul className="ofpf-checklist">
                 {(current.errors ?? []).slice(0, 30).map((e, i) => (
                   <li key={i}>

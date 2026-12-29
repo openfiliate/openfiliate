@@ -650,7 +650,7 @@ export function PartnersTab({
           ? t(
               "console.bulkSkipBlocked",
               { count: skippedBlocked },
-              "{{count}} banned or declined partner(s) will be skipped. Open each one to reinstate it.",
+              "{{count}} banned or declined {{count|partner|partners}} will be skipped. {{count|Open the partner to reinstate it|Open each one to reinstate it}}.",
             )
           : t("partnerFlows.bulkNothingToDo", undefined, "None of the selected rows need this change."),
       );
@@ -669,7 +669,7 @@ export function PartnersTab({
           t(
             "console.bulkApprovedSkipped",
             { done: result.succeeded.length, skipped: skippedBlocked },
-            "Approved {{done}}. Skipped {{skipped}} banned or declined partner(s); open each one to reinstate it.",
+            "Approved {{done}}. Skipped {{skipped}} banned or declined {{skipped|partner|partners}}; {{skipped|open the partner to reinstate it|open each one to reinstate it}}.",
           ),
         );
       }
@@ -1939,7 +1939,7 @@ export function ConversionsTab({
                 }}
               >
                 <ShieldAlert size={12} aria-hidden="true" />{" "}
-                {t("partnerFlows.orders.startReview", { count: reviewQueue.length }, "Review {{count}} order(s)")}
+                {t("partnerFlows.orders.startReview", { count: reviewQueue.length }, "Review {{count}} {{count|order|orders}}")}
               </button>
             )}
           </div>

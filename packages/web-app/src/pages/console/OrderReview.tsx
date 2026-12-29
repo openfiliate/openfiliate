@@ -876,47 +876,40 @@ export function TestOrderForm({
   const [createdPartner, setCreatedPartner] = useState<FlowPartner | null>(null);
   const partnerList = createdPartner && !partners.some((p) => p.id === createdPartner.id) ? [...partners, createdPartner] : partners;
   const effectivePartnerId = partnerId ?? partnerList[0]?.id ?? "";
-  const partner = partnerList.find((p) => p.id === effectivePartnerId) ?? null;
+  const selectedPartner = partnerList.find((p) => p.id === effectivePartnerId) ?? null;
 
-  /** Test mode has no active partner yet: make one so the test order can earn a commission. */
-  const createTestPartner = () => {
-    void runLocked("create-test-partner", async () => {
-      try {
-        const stamp = Date.now().toString(36);
-        const res = await apiFetch<{ data?: Partial<FlowPartner> }>("/v1/affiliates", {
-          method: "POST",
-          body: JSON.stringify({
-            programId: program.id,
-            displayName: t("partnerFlows.orders.testPartnerName", undefined, "Test partner"),
-            email: `test-partner-${stamp}@example.com`,
-            referralHandle: `test-partner-${stamp}`,
-            autoApprove: true,
-          }),
-        });
-        const created = res.data;
-        if (!created?.id) throw new Error(t("partnerFlows.orders.testPartnerFailed", undefined, "Couldn't create a test partner."));
-        const next: FlowPartner = {
-          id: created.id,
-          display_name: created.display_name ?? t("partnerFlows.orders.testPartnerName", undefined, "Test partner"),
-          email: created.email ?? "",
-          referral_handle: created.referral_handle ?? `test-partner-${stamp}`,
-          status: created.status ?? "active",
-        };
-        setCreatedPartner(next);
-        setPartnerId(next.id);
-        setResult(null);
-        qc.invalidateQueries({ queryKey: ["affiliates"] });
-        notify(t("partnerFlows.orders.testPartnerCreated", { handle: next.referral_handle }, "Created test partner @{{handle}}."));
-      } catch (err) {
-        notify(err instanceof Error && err.message ? err.message : t("partnerFlows.orders.testPartnerFailed", undefined, "Couldn't create a test partner."), "error");
-      }
+  /** Test mode has no active partner yet: make one, so the test order earns a commission. */
+  const createTestPartner = async (): Promise<FlowPartner> => {
+    const stamp = Date.now().toString(36);
+    const res = await apiFetch<{ data?: Partial<FlowPartner> }>("/v1/affiliates", {
+      method: "POST",
+      body: JSON.stringify({
+        programId: program.id,
+        displayName: t("partnerFlows.orders.testPartnerName", undefined, "Test partner"),
+        email: `test-partner-${stamp}@example.com`,
+        referralHandle: `test-partner-${stamp}`,
+        autoApprove: true,
+      }),
     });
+    const created = res.data;
+    if (!created?.id) throw new Error(t("partnerFlows.orders.testPartnerFailed", undefined, "Couldn't create a test partner."));
+    const next: FlowPartner = {
+      id: created.id,
+      display_name: created.display_name ?? t("partnerFlows.orders.testPartnerName", undefined, "Test partner"),
+      email: created.email ?? "",
+      referral_handle: created.referral_handle ?? `test-partner-${stamp}`,
+      status: created.status ?? "active",
+    };
+    setCreatedPartner(next);
+    setPartnerId(next.id);
+    return next;
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void runLocked("record-test-order", async () => {
       try {
+        const partner = selectedPartner ?? (partnerList.length === 0 ? await createTestPartner() : null);
         const idem = createIdempotencyKey("manual_order");
         const stamp = Date.now();
         const res = await apiFetch<{
@@ -997,19 +990,9 @@ export function TestOrderForm({
             {t(
               "partnerFlows.orders.noTestPartners",
               undefined,
-              "You have no active partners in test mode yet, so a test order can't earn a commission.",
+              "No partners in test mode yet. We'll add a test partner with this order, so you can see the commission.",
             )}
           </span>
-          <button
-            type="button"
-            className="of-btn of-btn-sm"
-            style={{ alignSelf: "flex-start" }}
-            disabled={isLocked("create-test-partner")}
-            data-testid="create-test-partner"
-            onClick={createTestPartner}
-          >
-            {t("partnerFlows.orders.createTestPartner", undefined, "Create a test partner")}
-          </button>
         </div>
       )}
       {result && (

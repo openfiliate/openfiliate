@@ -161,16 +161,24 @@ export function ProgramTemplatePicker({
 /** Every setting the template fills in, editable before the program is created. */
 export function TemplateSettingsFields({
   settings,
+  programName,
   onChange,
   disabled,
 }: {
   settings: TemplateSettings;
+  /** Shown in place of the template's `{{brand}}` while the form is filled in. */
+  programName?: string;
   onChange: (next: TemplateSettings) => void;
   disabled?: boolean;
 }) {
   const { t } = useI18n();
   const uid = useId();
   const set = <K extends keyof TemplateSettings>(k: K, v: TemplateSettings[K]) => onChange({ ...settings, [k]: v });
+  // The template says `{{brand}}`; people see and type the program's real name. It is stored as
+  // `{{brand}}` again, so the text still follows when the name above changes.
+  const brand = programName?.trim() || t("gapWins.tplYourBrand", undefined, "your brand");
+  const showBrand = (text: string) => text.split("{{brand}}").join(brand);
+  const storeBrand = (text: string) => (brand.length > 2 ? text.split(brand).join("{{brand}}") : text);
   const num = (v: string) => (v.trim() === "" ? 0 : Number(v));
   return (
     <div className="of-stack" style={{ gap: 10 }} role="group" aria-labelledby={`${uid}-title`}>
@@ -289,10 +297,10 @@ export function TemplateSettingsFields({
           id={`${uid}-hero`}
           className="of-input"
           maxLength={120}
-          value={settings.heroTitle}
+          value={showBrand(settings.heroTitle)}
           disabled={disabled}
           aria-describedby={`${uid}-hero-help`}
-          onChange={(e) => set("heroTitle", e.target.value)}
+          onChange={(e) => set("heroTitle", storeBrand(e.target.value))}
         />
       </div>
       <div className="of-field">
@@ -304,16 +312,16 @@ export function TemplateSettingsFields({
           className="of-input"
           rows={2}
           maxLength={600}
-          value={settings.heroIntro}
+          value={showBrand(settings.heroIntro)}
           disabled={disabled}
           aria-describedby={`${uid}-hero-help`}
-          onChange={(e) => set("heroIntro", e.target.value)}
+          onChange={(e) => set("heroIntro", storeBrand(e.target.value))}
         />
         <span id={`${uid}-hero-help`} className="of-hp-field-help">
           {t(
             "gapWins.tplHeroHelp",
-            { brand: "{{brand}}" },
-            "Saved as an unpublished draft of your recruiting page, so you can review it first. {{brand}} becomes your program name.",
+            undefined,
+            "Saved as an unpublished draft of your recruiting page, so you can review it first.",
           )}
         </span>
       </div>

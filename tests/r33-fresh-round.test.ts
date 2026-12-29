@@ -316,7 +316,7 @@ describe("Round 33 follow-up: slugs, pagination, stuck payouts and tax years", (
 });
 
 describe("Round 35: faster first load for self-hosters", () => {
-  it("ships only English in the main bundle and caches hashed build files for a year", () => {
+  it("ships only English in the main bundle and lets browsers keep hashed build files", () => {
     const root = path.resolve(__dirname, "..");
     const i18n = fs.readFileSync(path.join(root, "packages/web-app/src/lib/i18n.tsx"), "utf8");
     expect(i18n).not.toMatch(/import\s+\w+\s+from\s+"\.\.\/locales\/(?!en\.json|config\.json)[^"]+\.json"/);
@@ -324,7 +324,8 @@ describe("Round 35: faster first load for self-hosters", () => {
     const main = fs.readFileSync(path.join(root, "packages/web-app/src/main.tsx"), "utf8");
     expect(main).toMatch(/await ensureLocaleLoaded\(getActiveLocale\(\)\)/);
     const headers = fs.readFileSync(path.join(root, "apps/self-host/public/_headers"), "utf8");
-    expect(headers).toMatch(/\/assets\/\*\s*\n\s+Cache-Control: public, max-age=31536000, immutable/);
+    // Used from the cache at once, but re-checked: these headers are also on the answer for a missing file.
+    expect(headers).toMatch(/\/assets\/\*\s*\n\s+Cache-Control: public, max-age=300, stale-while-revalidate=31536000/);
   });
 });
 
