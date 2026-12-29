@@ -1931,7 +1931,33 @@ export async function executeMerchantByokBatch(opts: {
   const batchNonTpsoUsdByAffId = new Map<string, number>();
   const pendingPayPalEntries: Array<{ item: PayoutDispatchItem; receiverEmail: string; taxWithheldMinor: number }> = [];
 
+  // Money that already left is never sent again, whoever asks: providers forget their idempotency keys
+  // after a day or so. An unreadable state stops the batch before anything is sent.
+  const alreadyOut = new Map<string, { status: "sent" | "settled"; external_transfer_id: string | null; tax_withheld_minor: number | null }>();
+  for (let i = 0; i < opts.items.length; i += 80) {
+    const ids = opts.items.slice(i, i + 80).map((it) => it.payoutItemId);
+    const prior = await opts.db
+      .prepare(
+        `SELECT id, status, external_transfer_id, tax_withheld_minor FROM payout_items
+         WHERE org_id = ? AND id IN (${ids.map(() => "?").join(", ")}) AND status IN ('sent', 'settled')`,
+      )
+      .bind(opts.orgId, ...ids)
+      .all<{ id: string; status: "sent" | "settled"; external_transfer_id: string | null; tax_withheld_minor: number | null }>();
+    for (const p of prior.results ?? []) alreadyOut.set(p.id, p);
+  }
+
   for (const item of opts.items) {
+    const prior = alreadyOut.get(item.payoutItemId);
+    if (prior) {
+      netMinorByItemId.set(item.payoutItemId, Math.max(0, item.amountMinor - (prior.tax_withheld_minor ?? 0)));
+      results.push({
+        payoutItemId: item.payoutItemId,
+        status: prior.status,
+        ...(prior.external_transfer_id ? { externalTransferId: prior.external_transfer_id } : {}),
+        ...(prior.tax_withheld_minor ? { taxWithheldMinor: prior.tax_withheld_minor } : {}),
+      });
+      continue;
+    }
     const aff = affById.get(item.affiliateId) ?? null;
     const tax = taxByAffId.get(item.affiliateId) ?? null;
     const decryptedAffDest = aff?.payout_details_encrypted

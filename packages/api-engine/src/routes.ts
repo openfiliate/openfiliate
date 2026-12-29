@@ -4,6 +4,7 @@ import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, 
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import {
+  isEdgeRequest,
   generateRecoveryCodes,
   generateTotpSecret,
   normalizeRecoveryCode,
@@ -8017,7 +8018,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const reqHost = new URL(c.req.url).hostname.toLowerCase();
     const allowLocalDevSkip =
       secret === "dev_skip_sig" &&
-      (c.req.raw as Request & { cf?: unknown }).cf === undefined &&
+      !isEdgeRequest(c.req.raw) &&
       (reqHost === "localhost" || reqHost === "127.0.0.1" || reqHost === "[::1]");
     // A connector that still carries the dev placeholder must never verify real traffic with it.
     if (secret === "dev_skip_sig" && !allowLocalDevSkip) {
@@ -8794,7 +8795,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
     const safeCheck = isSafeOutboundWebhookUrl(body.url, {
       allowLocalhost:
-        (c.req.raw as Request & { cf?: unknown }).cf === undefined && isLoopbackHostname(new URL(c.req.url).hostname),
+        !isEdgeRequest(c.req.raw) && isLoopbackHostname(new URL(c.req.url).hostname),
     });
     if (!safeCheck.ok) {
       return c.json({ error: { code: "unsafe_webhook_url", message: safeCheck.reason } }, 400);

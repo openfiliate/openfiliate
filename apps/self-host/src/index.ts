@@ -1285,7 +1285,7 @@ export default {
             {
               db: env.DB,
               service,
-              signingSecret: resolveVerifiedSigningSecret(env.SIGNING_SECRET, { allowDevFallback: !env.SIGNING_SECRET || env.OF_LOCAL_DEV === "1" }),
+              signingSecret: resolveVerifiedSigningSecret(env.SIGNING_SECRET, { allowDevFallback: env.OF_LOCAL_DEV === "1" }),
               queue: env.EVENTS_QUEUE,
             },
             evt,
@@ -1353,7 +1353,7 @@ export default {
         await resumePlatformImports({
           db: env.DB,
           service,
-          signingSecret: resolveVerifiedSigningSecret(env.SIGNING_SECRET, { allowDevFallback: !env.SIGNING_SECRET || env.OF_LOCAL_DEV === "1" }),
+          signingSecret: resolveVerifiedSigningSecret(env.SIGNING_SECRET, { allowDevFallback: env.OF_LOCAL_DEV === "1" }),
           queue: env.EVENTS_QUEUE,
         });
       } catch (err) {
@@ -1366,7 +1366,7 @@ export default {
       // legacy values) are re-encrypted to v2 a bounded batch at a time.
       try {
         const dataKeyHandle = resolveVerifiedSigningSecret(env.SIGNING_SECRET, {
-          allowDevFallback: !env.SIGNING_SECRET || env.OF_LOCAL_DEV === "1",
+          allowDevFallback: env.OF_LOCAL_DEV === "1",
         });
         await sweepEncryptedColumns(env.DB, dataKeyHandle, DATA_PLANE_ENCRYPTED_COLUMNS, { label: "data_plane" });
       } catch (err) {

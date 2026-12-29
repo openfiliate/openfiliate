@@ -284,7 +284,7 @@ export function extractLocaleFromPath(
   pathname: string,
   config: I18nConfigFile = CORE_LOCALE_CONFIG,
 ): ExtractedPathLocale {
-  const normalizedPath = !pathname ? "/" : pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const normalizedPath = singleSlashPath(pathname);
   if (normalizedPath === "/" || isNonLocalizableBackendPath(normalizedPath)) {
     return {
       locale: null,
@@ -331,12 +331,17 @@ export function extractLocaleFromPath(
  * - Default locale (`en`): `/docs` -> `/docs`, `/` -> `/` (never `/en` or `/en/docs`)
  * - Secondary locales (`zh-CN`, `ja`, `ar`, ...): `/docs` -> `/ja/docs`, `/` -> `/ja`
  */
+/** A path with one leading slash and no empty segments: `/en//evil.example` must never become `//evil.example`, which browsers read as another site. */
+function singleSlashPath(pathname: string | null | undefined): string {
+  return `/${pathname ?? ""}`.replace(/\/{2,}/g, "/");
+}
+
 export function localizePathname(
   pathname: string,
   locale?: string | null,
   config: I18nConfigFile = CORE_LOCALE_CONFIG,
 ): string {
-  const rawPath = !pathname ? "/" : pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const rawPath = singleSlashPath(pathname);
   if (isNonLocalizableBackendPath(rawPath)) return rawPath;
 
   // Strip any existing locale segment cleanly without recursing into localizePathname

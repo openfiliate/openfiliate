@@ -263,6 +263,16 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
+ * Whether a request came in through Cloudflare's edge, so checks that are relaxed for local tooling must apply.
+ * `request.cf` alone isn't enough: it is lost when a request is rebuilt (`new Request(url, request)` after an
+ * own-property copy), which would silently turn those checks off. Cloudflare sets `CF-Ray` on every request it
+ * forwards, callers can't remove it, and headers survive rebuilding.
+ */
+export function isEdgeRequest(request: Request): boolean {
+  return (request as Request & { cf?: unknown }).cf !== undefined || request.headers.has("CF-Ray");
+}
+
+/**
  * Resolves and validates `SIGNING_SECRET`, failing closed on production origins if missing,
  * shorter than 32 chars, or left at a known local development placeholder.
  */

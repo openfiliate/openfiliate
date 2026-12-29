@@ -111,6 +111,11 @@ export function registerBrandAccountSecurityRoutes(app: Hono, deps: BrandAccount
   /** Signs out the person's other devices: other Better Auth sessions and every older session token. */
   const signOutOtherDevices = async (c: Context, a: Account, opts: { passwordChanged?: boolean } = {}) => {
     const removed = a.baUserId ? await revokeOtherBrandSessions(a.db, a.baUserId, a.currentSessionId) : 0;
+    return { removed, token: await endAdminSessionTokens(c, a, opts) };
+  };
+
+  /** Ends every older session token of this person (they aren't tied to a listed session); keeps THIS device signed in. */
+  const endAdminSessionTokens = async (c: Context, a: Account, opts: { passwordChanged?: boolean } = {}): Promise<string | undefined> => {
     let token: string | undefined;
     if (a.admin) {
       const now = Date.now();
@@ -126,7 +131,7 @@ export function registerBrandAccountSecurityRoutes(app: Hono, deps: BrandAccount
         c.header("Set-Cookie", sessionCookie(c, token), { append: true });
       }
     }
-    return { removed, token };
+    return token;
   };
 
   // Second sign-in step: the password (or Google) was right; now the code.
@@ -250,7 +255,8 @@ export function registerBrandAccountSecurityRoutes(app: Hono, deps: BrandAccount
     const ok = a.baUserId ? await revokeBrandSession(a.db, a.baUserId, c.req.param("sessionId")) : false;
     if (!ok) return err(c, 404, "session_not_found", "That session was not found. It may have already ended.");
     await a.service.writeAuditLog(a.db, a.orgId, "merchant_user", a.actor.actorId, "admin.session_revoked", "admin_user", a.actor.actorId).catch(() => {});
-    return c.json({ ok: true });
+    const token = await endAdminSessionTokens(c, a);
+    return c.json({ ok: true, ...(token ? { token } : {}) });
   });
 
   app.post("/auth/account/password", async (c) => {

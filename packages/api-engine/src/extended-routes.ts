@@ -15,6 +15,7 @@ import { insertDefaultReferralLink } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 import {
+  isEdgeRequest,
   parseLandingPage,
   partnerSenderName,
   partnerDisplayNameError,
@@ -11145,7 +11146,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const reqHost = new URL(c.req.url).hostname.toLowerCase();
     const allowLocalDevSkip =
       configuredSecret === "dev_skip_sig" &&
-      (c.req.raw as Request & { cf?: unknown }).cf === undefined &&
+      !isEdgeRequest(c.req.raw) &&
       (reqHost === "localhost" || reqHost === "127.0.0.1" || reqHost === "[::1]" || reqHost.endsWith(".test"));
     if (!allowLocalDevSkip && !(circleSigned && circleApiKey) && (!configuredSecret || configuredSecret === "dev_skip_sig")) {
       return c.json(
