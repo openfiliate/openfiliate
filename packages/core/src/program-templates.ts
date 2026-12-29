@@ -132,7 +132,7 @@ export const PROGRAM_TEMPLATES: readonly ProgramTemplate[] = [
     autoApproveAffiliates: false,
     attributionModel: "last_touch",
     couponVsClickPriority: "coupon_wins",
-    commissionBasis: "net_excl_tax",
+    commissionBasis: "net_proceeds",
     coupons: { autoIssueCouponOnApprove: true, autoCouponTemplate: "{HANDLE}15", doubleSidedEnabled: true, buyerDiscountPercent: 15, buyerDiscountLabel: "15% off with a creator's code" },
     onboarding: {
       heroTitle: "Partner with {{brand}} as a creator",

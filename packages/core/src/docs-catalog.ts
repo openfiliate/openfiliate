@@ -985,7 +985,7 @@ if (res.valid) {
         id: "record-purchases",
         heading: "Record the Purchases",
         paragraphs: [
-          "The app only links the buyer to the partner. Purchases, renewals and refunds are reported by the store or your billing service; connect whichever you use: [Apple App Store](guide:app-store), [Google Play](guide:google-play), [RevenueCat](guide:revenuecat) or [Adapty](guide:adapty) (each article lists the events it records). Apple's and Google's 15% or 30% fee is subtracted before the commission is calculated.",
+          "The app only links the buyer to the partner. Purchases, renewals and refunds are reported by the store or your billing service; connect whichever you use: [Apple App Store](guide:app-store), [Google Play](guide:google-play), [RevenueCat](guide:revenuecat) or [Adapty](guide:adapty) (each article lists the events it records). Apple's and Google's 15% or 30% fee is subtracted before the commission is calculated. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Language-specific details: [Swift](guide:sdk-swift), [Kotlin](guide:sdk-kotlin), [React Native](guide:sdk-react-native) and [Flutter](guide:sdk-flutter).",
         ],
       },
@@ -1034,7 +1034,7 @@ if (res.valid) {
         id: "mor-tax-and-fees",
         heading: "Taxes, Fees and Merchants of Record",
         paragraphs: [
-          "Commissions are calculated on what you actually keep. Tax is excluded; merchants of record (Polar, Paddle, Lemon Squeezy, Creem) collect and remit sales tax and VAT, and that tax is never commissioned. App stores' 15% or 30% fee is subtracted too. Gift-card tender on Shopify orders is not commissioned.",
+          "Commissions are calculated on what you actually keep. Tax is excluded; merchants of record (Polar, Paddle, Lemon Squeezy, Creem) collect and remit sales tax and VAT, and that tax is never commissioned. App stores' 15% or 30% fee is subtracted too. Gift-card tender on Shopify orders is not commissioned. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Amounts in other currencies are converted to your program's currency at the rate on the day of the sale, and refunds use the same rate, so a refund never takes back more than was paid.",
         ],
       },

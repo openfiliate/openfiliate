@@ -24,6 +24,8 @@ export interface ConversionItem {
   channel: string;
   event_kind: string;
   gross_amount_minor: number;
+  tax_amount_minor?: number;
+  store_fee_amount_minor?: number;
   net_basis_amount_minor: number;
   refunded_amount_minor?: number;
   status: string;
@@ -540,6 +542,18 @@ export function OrderDetailDrawer({
   }
 
   const remaining = Math.max(0, order.net_basis_amount_minor - (order.refunded_amount_minor ?? 0));
+  const tax = order.tax_amount_minor ?? 0;
+  const storeFee = order.store_fee_amount_minor ?? 0;
+  // The program's "Pay commission on" setting decides what comes off; the stored basis shows what did.
+  const deductions = [
+    { key: "tax", label: t("console.orderTax", undefined, "Tax"), amount: tax, subtracted: order.net_basis_amount_minor <= order.gross_amount_minor - tax },
+    {
+      key: "store-fee",
+      label: t("console.orderStoreFee", undefined, "Store fee"),
+      amount: storeFee,
+      subtracted: order.net_basis_amount_minor <= Math.max(0, order.gross_amount_minor - tax - storeFee),
+    },
+  ].filter((d) => d.amount > 0);
   const reasons = riskReasons(order, t);
   const orderCommissions = commissions.filter((c) => c.conversion_id === order.id);
   const busy = actions.isLocked(`review-cv-${order.id}`);
@@ -684,11 +698,23 @@ export function OrderDetailDrawer({
           </div>
         ) : null}
         <div className="ofp-fact">
-          <span className="ofp-fact-label">{t("console.colNetRevenue", undefined, "Net revenue")}</span>
+          <span className="ofp-fact-label">{t("console.orderPaid", undefined, "Customer paid")}</span>
+          <span className="ofp-fact-value">{formatMoney(order.gross_amount_minor, currency)}</span>
+        </div>
+        {deductions.map((d) => (
+          <div className="ofp-fact" key={d.key} data-testid={`order-${d.key}`}>
+            <span className="ofp-fact-label">{d.label}</span>
+            <span className="ofp-fact-value">{formatMoney(d.amount, currency)}</span>
+            {!d.subtracted && (
+              <span className="ofp-hint">
+                {t("console.orderNotSubtracted", undefined, "Not subtracted. You can change this in the program's settings under “Pay commission on”.")}
+              </span>
+            )}
+          </div>
+        ))}
+        <div className="ofp-fact" data-testid="order-commission-basis">
+          <span className="ofp-fact-label">{t("console.colCommissionable", undefined, "Amount commission is based on")}</span>
           <span className="ofp-fact-value">{formatMoney(order.net_basis_amount_minor, currency)}</span>
-          <span className="ofp-hint">
-            {t("console.grossValue", { amount: formatMoney(order.gross_amount_minor, currency) }, "Before fees: {{amount}}")}
-          </span>
         </div>
         {(order.refunded_amount_minor ?? 0) > 0 && (
           <div className="ofp-fact">

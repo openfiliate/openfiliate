@@ -32,7 +32,7 @@ OpenFiliate tracks who referred a sale (by link or promo code), works out the pa
 ## What you can do
 
 - **Track referrals on your website.** A small first-party script records clicks on partner links and `?promo=` codes; short links and QR codes are built in.
-- **Credit creators in mobile apps.** Promo codes work with App Store (StoreKit 2), Google Play Billing, RevenueCat and Adapty purchases, with store fees taken out before commission.
+- **Credit creators in mobile apps.** Promo codes work with App Store (StoreKit 2), Google Play Billing, RevenueCat and Adapty purchases, with store fees taken out before commission by default.
 - **Record sales automatically.** Signed webhooks from Stripe, Shopify, Paddle, Polar, Lemon Squeezy, WooCommerce and Chargebee, or send sales from your own server.
 - **Calculate commissions you can audit.** Hold windows, refunds, disputes and bonuses all post to a ledger whose debits and credits always balance.
 - **Run a partner portal.** Applications, links, codes, earnings, messages and payout requests for your partners, plus a console for your team in 10 languages.

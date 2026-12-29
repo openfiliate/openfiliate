@@ -365,7 +365,7 @@ Mobile creators on TikTok, Reels, and YouTube Shorts drive conversions via **spo
    - Returns \`mobileOfferingKey\` (e.g., \`creator_20_off\`) so your paywall (RevenueCat, Superwall, StoreKit 2) shows the discounted product immediately, AND binds \`appUserId\` to the creator.
 3. **Server-Verified IAP Settlement**:
    - Connect RevenueCat, Adapty, Apple App Store Server Notifications V2 (JWS) or Google Play RTDN under Console → **Integrations**. Each connector gets its own webhook URL (\`${c.apiOrigin}/v1/ingest/<provider>/<token>\`); paste it into the store or RevenueCat settings.
-   - OpenFiliate deducts **15%** (Small Business Program) or **30%** (standard store fee) + VAT before computing creator commission, credits renewals, skips free trials until the paid conversion, and claws back refunds.
+   - OpenFiliate deducts **15%** (Small Business Program) or **30%** (standard store fee) + VAT before computing creator commission (when the program's \`commissionBasis\` is \`net_proceeds\`, the default; \`net_excl_tax\` and \`gross\` keep the store fee in), credits renewals, skips free trials until the paid conversion, and claws back refunds.
 
 ${agentGroundRules(c)}
 

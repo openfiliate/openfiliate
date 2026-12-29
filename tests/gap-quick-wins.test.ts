@@ -276,8 +276,8 @@ describe("2. program templates", () => {
     const ok = await mcp({ name: "Creator Codes", primaryLandingUrl: "https://acme.io", templateId: "creator_coupon" });
     expect(ok.json.result?.isError).toBeFalsy();
     expect(ok.json.result.structuredContent).toMatchObject({ name: "Creator Codes", templateId: "creator_coupon" });
-    const prog = await t.db.prepare("SELECT auto_coupon_template, coupon_vs_click_priority FROM programs WHERE name = 'Creator Codes'").first();
-    expect(prog).toEqual({ auto_coupon_template: "{HANDLE}15", coupon_vs_click_priority: "coupon_wins" });
+    const prog = await t.db.prepare("SELECT auto_coupon_template, coupon_vs_click_priority, commission_basis FROM programs WHERE name = 'Creator Codes'").first();
+    expect(prog).toEqual({ auto_coupon_template: "{HANDLE}15", coupon_vs_click_priority: "coupon_wins", commission_basis: "net_proceeds" }); // app-store fees come off before commission
     const bad = await mcp({ name: "X", primaryLandingUrl: "https://acme.io", templateId: "nope" });
     expect(bad.json.result.isError).toBe(true);
     expect(bad.json.result.structuredContent.error.code).toBe("invalid_arguments");

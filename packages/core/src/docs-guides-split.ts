@@ -864,7 +864,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive.",
+          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Family Sharing purchases are not credited."
         ],
         "table": {
@@ -942,7 +942,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive.",
+          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Test notifications from Play Console are acknowledged and ignored."
         ],
         "table": {
@@ -1015,7 +1015,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. RevenueCat's `takehome_percentage` is used when present.",
+          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. RevenueCat's `takehome_percentage` is used when present. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Trials (`period_type: TRIAL`) bind the customer to the partner; the commission comes when they pay."
         ],
         "table": {
@@ -1088,7 +1088,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive."
+          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount."
         ],
         "table": {
           "headers": [
