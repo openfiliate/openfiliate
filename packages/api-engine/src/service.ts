@@ -3020,7 +3020,7 @@ export class OpenFiliateService {
                AND (ep.status = 'active' OR (ep.status = 'paused_failing' AND ep.paused_at >= ?
                  AND COALESCE((SELECT last.http_status FROM webhook_deliveries last
                                WHERE last.org_id = ep.org_id AND last.endpoint_id = ep.id AND last.http_status IS NOT NULL
-                               ORDER BY last.created_at DESC LIMIT 1), 0) != 410))
+                               ORDER BY last.created_at DESC, last.rowid DESC LIMIT 1), 0) != 410))
            )
            WHERE n <= CASE WHEN endpoint_status = 'active' THEN 50 ELSE 1 END
            ORDER BY n, next_retry_at LIMIT 100`,

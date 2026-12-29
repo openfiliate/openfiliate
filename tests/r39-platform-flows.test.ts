@@ -299,6 +299,8 @@ describe("Platform flows (self-host): competitor import, partner email settings,
       await emit(5);
       expect(endpoint(down).status).toBe("paused_failing");
       await emit(6);
+      // Deliveries of the same millisecond: the one written last is the endpoint's latest reply.
+      sq.prepare("UPDATE webhook_deliveries SET created_at = (SELECT MAX(created_at) FROM webhook_deliveries) WHERE endpoint_id = ? AND http_status IS NOT NULL").run(down);
       expect(await service.retryDueWebhooks(db, Date.now() + 3_600_000)).toEqual({ retried: 0, delivered: 0 });
       await service.retryDueWebhooks(db, Date.now() + WEBHOOK_HOLD_MS + 3_600_000);
       expect(nextDue()).toBeNull();
