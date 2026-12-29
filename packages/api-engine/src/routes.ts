@@ -319,6 +319,8 @@ export interface PortalAuthClaims extends Record<string, unknown> {
  */
 /** Marks (in `application_answers_json`) an advocate the referral widget created for a customer. */
 const REFERRAL_WIDGET_SOURCE = "referral_widget";
+/** A code a shopper could still use now (binds: now). An expired or used-up code gets no SafeLink copies. */
+const USABLE_COUPON_SQL = "(expires_at IS NULL OR expires_at >= ?) AND (max_redemptions IS NULL OR redeemed_count < max_redemptions)";
 
 /**
  * Visitor-supplied tracking text (landing URL, referrer, sub1–sub5) is stored on every click: each
@@ -2174,9 +2176,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const parentCpn = ipAllowed
         ? await db
             .prepare(
-              "SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' ORDER BY created_at ASC LIMIT 1",
+              `SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
             )
-            .bind(effectiveOrgId, link.affiliate_id)
+            .bind(effectiveOrgId, link.affiliate_id, now)
             .first<CouponRow>()
         : null;
       // Guard against bot-driven coupon spam: cap unredeemed SafeLink mints per partner at 30 per 5-minute window
@@ -2203,7 +2205,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
               commissionOverrideBps: parentCpn?.commission_override_bps ?? null,
               maxRedemptions: 1,
               newCustomersOnly: parentCpn ? parentCpn.new_customers_only === 1 : true,
-              expiresAt: now + 86_400_000,
+              expiresAt: Math.min(now + 86_400_000, parentCpn?.expires_at ?? Number.MAX_SAFE_INTEGER),
               isSafelink: true,
               parentCouponId: parentCpn?.id ?? null,
               skipStripeSync: false,
@@ -2969,11 +2971,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
 
     const now = Date.now();
-    // Sync D1 redeemed_count projection
-    await db
-      .prepare("UPDATE coupons SET redeemed_count = MAX(redeemed_count, ?), updated_at = ? WHERE id = ?")
-      .bind(result.redeemedCount ?? coupon.redeemed_count + 1, now, coupon.id)
-      .run();
+    // A redemption here only reserves a slot for 30 minutes (the paid order confirms it), so it is not
+    // added to coupons.redeemed_count: anyone can reserve with the public key, and a count saved there
+    // would stay after the reservation expired and use up a limited code for good.
 
     // Permanently bind Customer External ID + Deterministic Apple StoreKit 2 UUIDv5 (server + client-SDK) + Google Play obfuscatedAccountId!
     const [appleUuid, clientAppleUuid, googleObfId] = await Promise.all([
@@ -3280,6 +3280,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     };
 
     programId = programId ?? cpn?.program_id ?? clk?.program_id ?? null;
+    // A click from another program of this workspace can't credit its partner in this one.
+    if (clk && programId && clk.program_id !== programId) clk = null;
     // Signed identify (opt-in per program): a browser call (publishable key) must carry the HMAC of the
     // customer id made by the brand's server. Checked against every program this call can touch (the
     // given one, the coupon's and the click's), after they are resolved, so leaving out programId
@@ -3613,10 +3615,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .prepare(
           `SELECT * FROM coupons
            WHERE org_id = ? AND env_mode = ? AND code = ? AND is_safelink = 0 AND status = 'active'
-             AND (? IS NULL OR program_id = ?)
+             AND (? IS NULL OR program_id = ?) AND ${USABLE_COUPON_SQL}
            LIMIT 1`,
         )
-        .bind(ctx.orgId, ctx.envMode, normalizeCouponCode(body.couponCode), effectiveProgramId, effectiveProgramId)
+        .bind(ctx.orgId, ctx.envMode, normalizeCouponCode(body.couponCode), effectiveProgramId, effectiveProgramId, Date.now())
         .first<CouponRow>();
       if (parentCoupon) {
         aff = await db
@@ -3638,9 +3640,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       if (aff && !parentCoupon) {
         parentCoupon = await db
           .prepare(
-            "SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' ORDER BY created_at ASC LIMIT 1",
+            `SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
           )
-          .bind(ctx.orgId, aff.id)
+          .bind(ctx.orgId, aff.id, Date.now())
           .first<CouponRow>();
       }
     }
@@ -3734,7 +3736,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       commissionOverrideBps: parentCoupon?.commission_override_bps ?? null,
       maxRedemptions: 1,
       newCustomersOnly: parentCoupon ? parentCoupon.new_customers_only === 1 : true,
-      expiresAt: now + ttlMs,
+      // Never longer than the code it stands for.
+      expiresAt: Math.min(now + ttlMs, parentCoupon?.expires_at ?? Number.MAX_SAFE_INTEGER),
       isSafelink: true,
       parentCouponId: parentCoupon?.id ?? null,
     });
@@ -3960,6 +3963,18 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const now = Date.now();
     const origin = new URL(c.req.url).origin;
     if (!aff) {
+      // `affiliates:read` signs an existing partner in. Adding (and approving) one is a change.
+      if (sdkAuth.keyType === "secret" && !(sdkAuth.actor && hasActorPermission(sdkAuth.actor, "affiliates:write"))) {
+        return c.json(
+          {
+            error: {
+              code: "insufficient_api_key_scope",
+              message: "This customer isn't a partner yet, and this secret key can't add partners. Use a key with the 'affiliates:write' scope, or sign the customer instead (customerSignature).",
+            },
+          },
+          403,
+        );
+      }
       if (!canMintPortalSso && widgetSubnet) {
         const recentIpAdvocates = await db
           .prepare(
@@ -6426,7 +6441,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       c.req.param("id"),
       // A future `asOfMs` is the console's deliberate "release holds early" action; it is gated
       // behind `payouts:execute`.
-      body.asOfMs ?? Date.now(),
+      typeof body.asOfMs === "number" && Number.isFinite(body.asOfMs) ? body.asOfMs : Date.now(),
       ctx.envMode,
     );
     return c.json(result);
@@ -6694,15 +6709,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         // The 24-hour wait after a payout-detail change guards real money against a hijacked account.
         // Test mode moves only test money, so it pays at once (and app reviewers can test payouts).
         if (aff.payout_updated_at != null && ctx.envMode !== "test") {
-          const maxApprovedRow = await db
-            .prepare(
-              "SELECT MAX(updated_at) as max_ts FROM commissions WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND status = 'approved'",
-            )
-            .bind(ctx.orgId, program.id, ctx.envMode, aff.id)
-            .first<{ max_ts: number | null }>()
-            .catch(() => null);
-          const effectiveNow = Math.max(now, maxApprovedRow?.max_ts ?? 0);
-          if (effectiveNow - aff.payout_updated_at < 86_400_000) {
+          if (now - aff.payout_updated_at < 86_400_000) {
             skippedCoolingCount++;
             continue;
           }

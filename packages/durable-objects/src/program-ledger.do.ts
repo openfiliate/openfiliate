@@ -197,6 +197,28 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
       }
     }
 
+    // 1c. A settled payout comes back at most once. The provider webhook, a person and Cloud's own webhook
+    // post the return under different keys, so without this the partner would be credited twice.
+    if (input.txType === "payout_return") {
+      const settles = this.ctx.storage.sql
+        .exec<{ cnt: number }>(
+          "SELECT COUNT(*) as cnt FROM journal_transactions WHERE reference_type = ? AND reference_id = ? AND tx_type = 'payout_settle'",
+          input.referenceType,
+          input.referenceId,
+        )
+        .one().cnt;
+      const priorReturns = this.ctx.storage.sql
+        .exec<{ seq: number; tx_id: string }>(
+          "SELECT seq, tx_id FROM journal_transactions WHERE reference_type = ? AND reference_id = ? AND tx_type = 'payout_return' ORDER BY seq DESC",
+          input.referenceType,
+          input.referenceId,
+        )
+        .toArray();
+      if (priorReturns.length >= Math.max(settles, 1)) {
+        return { seq: priorReturns[0]!.seq, txId: priorReturns[0]!.tx_id, duplicate: true };
+      }
+    }
+
     // 2. Verify Double-Entry Zero-Sum Invariant BEFORE any write
     verifyBalancedLines(input.lines);
 
@@ -599,6 +621,19 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
   /**
    * Re-hydrates ProgramLedgerDO SQLite state from an OSS export snapshot atomically!
    */
+  /**
+   * How many of this ledger's entries a snapshot does not contain. Restoring a snapshot replaces the whole
+   * ledger, so anything above zero would erase later sales and payouts, and make paid balances payable again.
+   */
+  async countEntriesMissingFromSnapshot(snapshot: { transactions: Array<{ tx_id: string }> }): Promise<number> {
+    const known = new Set((snapshot.transactions ?? []).map((t) => t.tx_id));
+    let missing = 0;
+    for (const row of this.ctx.storage.sql.exec<{ tx_id: string }>("SELECT tx_id FROM journal_transactions")) {
+      if (!known.has(row.tx_id)) missing++;
+    }
+    return missing;
+  }
+
   async hydrateFromExport(
     orgId: string,
     programId: string,
@@ -658,6 +693,11 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
           .first<{ id: string }>();
         if (foreign) throw new Error(`Invalid ledger snapshot: partner '${foreign.id}' belongs to another workspace`);
       }
+    }
+
+    const missing = await this.countEntriesMissingFromSnapshot(snapshot);
+    if (missing > 0) {
+      throw new Error(`Ledger snapshot is older than this ledger: ${missing} later entries would be lost, so nothing was restored`);
     }
 
     const resolvedCurrency = (snapshot.accounts[0]?.currency ?? snapshot.transactions[0]?.currency ?? "USD")

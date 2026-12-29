@@ -46,7 +46,7 @@ export const SCOPES_GUIDE: DocGuideEntry = {
           ["`ledger:read`", "Read balances, ledger entries, commissions and payout batches."],
           ["`payouts:execute`", "Run and settle payout batches, approve withdrawal requests, manual bonuses, retainers, milestone bonuses, tax profiles and 1099/DAC7 exports, payout settings."],
           ["`domains:write`", "Add and verify custom domains."],
-          ["`developers:write`", "Create API keys, webhook endpoints, connectors and webhook sources; signed-identify secret; data export (`/v1/export-bundle`); audit-log export."],
+          ["`developers:write`", "Create API keys, webhook endpoints, connectors and webhook sources; signed-identify secret; data export (`/v1/export-bundle`, + `ledger:read`, `payouts:execute`); audit-log export."],
           ["`billing:write`", "Change the OpenFiliate Cloud plan and billing details."],
           ["`team:manage`", "Invite, remove and change the role of teammates."],
           ["`workspace:read` / `workspace:write`", "Owner-only keys and OAuth tokens: every read, or every read and write, in the workspace."],

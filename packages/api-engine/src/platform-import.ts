@@ -61,12 +61,14 @@ import { insertDefaultReferralLink } from "./short-slugs.js";
 export const PLATFORM_IMPORT_INVITE_TEMPLATE = "partner.imported_welcome";
 
 /** Why an unpaid approved commission stayed history although the brand asked for payable. */
-export type PayableHoldReason = "currency_not_reported" | "currency_mismatch" | "held_by_other_program" | "grant_failed";
+export type PayableHoldReason = "currency_not_reported" | "currency_mismatch" | "held_by_other_program" | "partner_unverified" | "grant_failed";
 
 const HOLD_REASON_TEXT: Record<PayableHoldReason, string> = {
   currency_not_reported: "the other platform does not say which currency it is in",
   currency_mismatch: "it is in another currency than the program",
   held_by_other_program: "another program in this workspace already made the same commission payable",
+  partner_unverified:
+    "a partner with this email had already joined and hasn't confirmed the address yet; ask them to sign in with an email link, then run the import again",
   grant_failed: "it could not be added to the partner's balance",
 };
 
@@ -894,6 +896,22 @@ async function grantClaimedCommission(
   st: RunState,
   row: { id: string; sourceId: string; affiliateId: string; amountMinor: number },
 ): Promise<void> {
+  // Anyone can join a program with someone else's email. Money earned elsewhere goes only to a partner this
+  // import created (they sign in through their inbox) or one who proved the address. The claim stays, so
+  // running the import again pays it once they have.
+  const owner = await deps.db
+    .prepare(
+      `SELECT a.email_verified_at,
+              EXISTS (SELECT 1 FROM platform_import_records r WHERE r.org_id = a.org_id AND r.program_id = a.program_id
+                        AND r.entity = 'partner' AND r.local_id = a.id AND r.created_local = 1) AS created_by_import
+       FROM affiliates a WHERE a.id = ? AND a.org_id = ?`,
+    )
+    .bind(row.affiliateId, st.job.org_id)
+    .first<{ email_verified_at: number | null; created_by_import: number }>();
+  if (!owner?.email_verified_at && owner?.created_by_import !== 1) {
+    holdAsHistory(st, row.sourceId, "partner_unverified");
+    return;
+  }
   try {
     const granted = await deps.service.grantManualCommission(deps.db, st.ctx, {
       programId: st.job.program_id,

@@ -658,7 +658,7 @@ npx @openfiliate/cli@latest skills install   # or: npx skills add {{API_ORIGIN}}
         heading: "Back up the database and the ledger",
         paragraphs: [
           "Your data lives in two places: the D1 database (programs, partners, clicks, sales, settings) and one Durable Object per program and mode that holds the ledger (balances and journal entries). D1 Time Travel and `wrangler d1 export` cover only the D1 database, **not** the ledger Durable Objects. Back up both.",
-          "The export bundle (`GET /v1/export-bundle`) contains the D1 data plus every program's full ledger state, live and test. It needs a workspace-wide secret key with `developers:write`; keep the file somewhere private, as it holds personal data. Run both exports on a schedule (for example a daily CI job) and before every upgrade. D1 Time Travel can restore the database to any minute in the last 30 days; restoring a ledger needs the export bundle (import it into a fresh instance or OpenFiliate Cloud).",
+          "The export bundle (`GET /v1/export-bundle`) contains the D1 data plus every program's full ledger state, live and test. It needs a workspace-wide secret key with `developers:write`, `ledger:read`, `payouts:execute`; keep the file somewhere private, as it holds personal data. Run both exports on a schedule (for example a daily CI job) and before every upgrade. D1 Time Travel can restore the database to any minute in the last 30 days; restoring a ledger needs the export bundle (import it into a fresh instance or OpenFiliate Cloud).",
         ],
         codeTabs: [
           {

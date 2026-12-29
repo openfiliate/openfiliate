@@ -49,6 +49,17 @@ function formatPayPalPayoutValue(amountMinor: number, currency: string): string 
   return minorToMajorString(amountMinor, upper);
 }
 
+/**
+ * True when a refused provider call may still have moved money: server errors, timeouts and conflicts
+ * (a request with the same key is being, or was already, processed). Such an item stays `sent` until
+ * the provider or a person confirms; unlocking it would pay the partner twice.
+ */
+async function providerOutcomeUnknown(res: Response): Promise<boolean> {
+  if (res.status >= 500 || res.status === 408 || res.status === 409 || res.status === 425) return true;
+  const body = await res.text().catch(() => "");
+  return /DUPLICATE_REQUEST_ID|already (?:been )?(?:used|processed)|idempotency_key_in_use|idempotency_error/i.test(body);
+}
+
 export type SupportedPayoutProvider =
   | "stripe_connect"
   | "stripe_customer_credit"
@@ -384,7 +395,7 @@ export async function executeStripeConnectPayoutItem(opts: {
       body: form.toString(),
     });
     if (!res.ok) {
-      if (res.status >= 500) {
+      if (await providerOutcomeUnknown(res)) {
         return {
           payoutItemId: opts.item.payoutItemId,
           status: "sent",
@@ -399,11 +410,15 @@ export async function executeStripeConnectPayoutItem(opts: {
       };
     }
     const json = (await res.json().catch(() => ({}))) as { id?: string };
-    return {
-      payoutItemId: opts.item.payoutItemId,
-      status: "settled",
-      externalTransferId: json.id ?? `tr_${opts.item.payoutItemId.slice(-12)}`,
-    };
+    if (!json.id) {
+      return {
+        payoutItemId: opts.item.payoutItemId,
+        status: "sent",
+        externalTransferId: `pending_of_stripe_${opts.batchId}_${opts.item.payoutItemId}`,
+        failureReason: "Stripe answered without a transfer id — held locked pending reconciliation",
+      };
+    }
+    return { payoutItemId: opts.item.payoutItemId, status: "settled", externalTransferId: json.id };
   } catch (err) {
     return {
       payoutItemId: opts.item.payoutItemId,
@@ -458,7 +473,7 @@ export async function executeStripeCustomerCreditItem(opts: {
       body: form.toString(),
     });
     if (!res.ok) {
-      if (res.status >= 500) {
+      if (await providerOutcomeUnknown(res)) {
         return {
           payoutItemId: opts.item.payoutItemId,
           status: "sent",
@@ -472,11 +487,14 @@ export async function executeStripeCustomerCreditItem(opts: {
       };
     }
     const json = (await res.json().catch(() => ({}))) as { id?: string };
-    return {
-      payoutItemId: opts.item.payoutItemId,
-      status: "settled",
-      externalTransferId: json.id ?? `cbtxn_${opts.item.payoutItemId.slice(-12)}`,
-    };
+    if (!json.id) {
+      return {
+        payoutItemId: opts.item.payoutItemId,
+        status: "sent",
+        failureReason: "Stripe answered without a credit id — held locked pending reconciliation",
+      };
+    }
+    return { payoutItemId: opts.item.payoutItemId, status: "settled", externalTransferId: json.id };
   } catch (err) {
     return {
       payoutItemId: opts.item.payoutItemId,
@@ -656,7 +674,7 @@ export async function executeWisePayoutItem(opts: {
       }),
     });
     if (!transferRes.ok) {
-      if (transferRes.status >= 500) {
+      if (await providerOutcomeUnknown(transferRes)) {
         return {
           payoutItemId: opts.item.payoutItemId,
           status: "sent",
@@ -681,7 +699,7 @@ export async function executeWisePayoutItem(opts: {
       });
       if (!payRes.ok) {
         // 404 (wrong profile id / transfer not visible yet) is NOT a success: nothing was funded.
-        if (payRes.status >= 500 || payRes.status === 404) {
+        if (payRes.status === 404 || (await providerOutcomeUnknown(payRes))) {
           return {
             payoutItemId: opts.item.payoutItemId,
             status: "sent",
@@ -839,7 +857,7 @@ export async function executePayPalPayoutItem(opts: {
       }),
     });
     if (!ppRes.ok) {
-      if (ppRes.status >= 500) {
+      if (await providerOutcomeUnknown(ppRes)) {
         return {
           payoutItemId: opts.item.payoutItemId,
           status: "sent",
@@ -866,7 +884,8 @@ export async function executePayPalPayoutItem(opts: {
     const ppId = ppData.batch_header?.payout_batch_id ?? opts.item.payoutItemId.slice(-10);
     return {
       payoutItemId: opts.item.payoutItemId,
-      status: batchStatus === "PENDING" || batchStatus === "PROCESSING" || batchStatus === "ACKNOWLEDGED" ? "sent" : "settled",
+      // Only an explicit success counts as paid; anything else waits for PayPal's webhook.
+      status: batchStatus === "SUCCESS" ? "settled" : "sent",
       externalTransferId: ppId.startsWith("pp_") ? ppId : `pp_${ppId}`,
     };
   } catch (err) {
@@ -894,6 +913,8 @@ export async function executePayPalPayoutBatch(opts: {
   if (opts.entries.length === 0) return [];
   const fetchFn = opts.fetchImpl ?? fetch;
   const base = (opts.apiBase ?? (opts.sandbox ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com")).replace(/\/$/, "");
+  const out: PayoutDispatchResult[] = [];
+  let sendingStarted = false;
   try {
     const basic = btoa(`${opts.clientId}:${opts.clientSecret}`);
     const tokRes = await fetchFn(`${base}/v1/oauth2/token`, {
@@ -914,11 +935,11 @@ export async function executePayPalPayoutBatch(opts: {
       }));
     }
     const tokJson = (await tokRes.json().catch(() => ({}))) as { access_token?: string };
-    const out: PayoutDispatchResult[] = [];
 
     for (let cIdx = 0; cIdx < opts.entries.length; cIdx += 500) {
       const chunk = opts.entries.slice(cIdx, cIdx + 500);
       const chunkKey = chunk.length === 1 ? `${opts.batchId}_${chunk[0]!.item.payoutItemId}` : `${opts.batchId}_c${cIdx}`;
+      sendingStarted = true;
       const ppRes = await fetchFn(`${base}/v1/payments/payouts`, {
         method: "POST",
         redirect: "manual",
@@ -943,12 +964,12 @@ export async function executePayPalPayoutBatch(opts: {
       });
 
       if (!ppRes.ok) {
-        const is5xx = ppRes.status >= 500;
+        const unknownOutcome = await providerOutcomeUnknown(ppRes);
         for (const { item, taxWithheldMinor } of chunk) {
           out.push({
             payoutItemId: item.payoutItemId,
-            status: is5xx ? "sent" : "failed_unlocked",
-            failureReason: is5xx
+            status: unknownOutcome ? "sent" : "failed_unlocked",
+            failureReason: unknownOutcome
               ? `PayPal Payouts HTTP ${ppRes.status} — held locked pending webhook/reconciliation`
               : `PayPal Payouts rejected (HTTP ${ppRes.status}) — funds unlocked to payable`,
             ...(taxWithheldMinor > 0 ? { taxWithheldMinor } : {}),
@@ -973,10 +994,7 @@ export async function executePayPalPayoutBatch(opts: {
         } else {
           out.push({
             payoutItemId: item.payoutItemId,
-            status:
-              batchStatus === "PENDING" || batchStatus === "PROCESSING" || batchStatus === "ACKNOWLEDGED"
-                ? "sent"
-                : "settled",
+            status: batchStatus === "SUCCESS" ? "settled" : "sent",
             externalTransferId: ppId.startsWith("pp_") ? ppId : `pp_${ppId}`,
             ...(taxWithheldMinor > 0 ? { taxWithheldMinor } : {}),
           });
@@ -985,12 +1003,20 @@ export async function executePayPalPayoutBatch(opts: {
     }
     return out;
   } catch (err) {
-    return opts.entries.map(({ item, taxWithheldMinor }) => ({
-      payoutItemId: item.payoutItemId,
-      status: "sent" as const,
-      failureReason: `PayPal network timeout (${err instanceof Error ? err.message : "timeout"}) — held locked pending reconciliation`,
-      ...(taxWithheldMinor > 0 ? { taxWithheldMinor } : {}),
-    }));
+    const why = err instanceof Error ? err.message : "timeout";
+    // Answers already received stay as they are. The group being sent is unknown; later groups were never sent.
+    const interrupted = new Set(sendingStarted ? opts.entries.slice(out.length, out.length + 500).map((e) => e.item.payoutItemId) : []);
+    return [
+      ...out,
+      ...opts.entries.slice(out.length).map(({ item, taxWithheldMinor }) => ({
+        payoutItemId: item.payoutItemId,
+        status: interrupted.has(item.payoutItemId) ? ("sent" as const) : ("failed_unlocked" as const),
+        failureReason: interrupted.has(item.payoutItemId)
+          ? `PayPal network timeout (${why}) — held locked pending reconciliation`
+          : `PayPal couldn't be reached (${why}) — not sent, funds unlocked to payable`,
+        ...(taxWithheldMinor > 0 ? { taxWithheldMinor } : {}),
+      })),
+    ];
   }
 }
 
@@ -1074,7 +1100,7 @@ export async function executeUsdcPayoutItem(opts: {
             failureReason: `USDC gateway redirect blocked (HTTP ${res.status}) — funds unlocked to payable`,
           };
         }
-        if (res.status >= 500) {
+        if (await providerOutcomeUnknown(res)) {
           return {
             payoutItemId: opts.item.payoutItemId,
             status: "sent",
@@ -1087,10 +1113,15 @@ export async function executeUsdcPayoutItem(opts: {
           failureReason: `USDC gateway rejected transfer (HTTP ${res.status}) — funds unlocked to payable`,
         };
       }
-      const data = (await res.json().catch(() => ({}))) as { id?: string; txHash?: string };
+      const data = (await res.json().catch(() => ({}))) as { id?: string; txHash?: string; status?: string };
+      const state = String(data.status ?? "").toLowerCase();
       return {
         payoutItemId: opts.item.payoutItemId,
-        status: "settled",
+        // A transaction hash or an explicit success is a payment; an accepted request is not yet one.
+        status:
+          ["complete", "completed", "confirmed", "settled", "success", "succeeded", "paid"].includes(state) || (data.txHash && !state)
+            ? "settled"
+            : "sent",
         externalTransferId: data.txHash ?? data.id ?? `usdc_${network}_${idempotencyKey.slice(0, 10)}`,
       };
     } catch (err) {
@@ -1382,6 +1413,11 @@ export async function verifyAndParsePayoutWebhook(opts: {
     const payoutItemId = meta.payout_item_id ? String(meta.payout_item_id) : null;
     const externalTransferId = obj.id ? String(obj.id) : null;
 
+    // An event from a connected account describes that account's own transfers and metadata, which its
+    // holder controls: it never settles or returns one of our payouts.
+    if (json.account && eventType !== "account.updated") {
+      return { verified: true, event: { eventId, provider, eventType, action: "ignore" } };
+    }
     if (eventType === "transfer.created" || eventType === "payout.paid") {
       return {
         verified: true,
@@ -1933,18 +1969,90 @@ export async function executeMerchantByokBatch(opts: {
 
   // Money that already left is never sent again, whoever asks: providers forget their idempotency keys
   // after a day or so. An unreadable state stops the batch before anything is sent.
-  const alreadyOut = new Map<string, { status: "sent" | "settled"; external_transfer_id: string | null; tax_withheld_minor: number | null }>();
+  type StoredItemState = { id: string; status: string; external_transfer_id: string | null; tax_withheld_minor: number | null };
+  const alreadyOut = new Map<string, StoredItemState>();
+  const storedItemIds = new Set<string>();
   for (let i = 0; i < opts.items.length; i += 80) {
     const ids = opts.items.slice(i, i + 80).map((it) => it.payoutItemId);
     const prior = await opts.db
       .prepare(
         `SELECT id, status, external_transfer_id, tax_withheld_minor FROM payout_items
-         WHERE org_id = ? AND id IN (${ids.map(() => "?").join(", ")}) AND status IN ('sent', 'settled')`,
+         WHERE org_id = ? AND id IN (${ids.map(() => "?").join(", ")})`,
       )
       .bind(opts.orgId, ...ids)
-      .all<{ id: string; status: "sent" | "settled"; external_transfer_id: string | null; tax_withheld_minor: number | null }>();
-    for (const p of prior.results ?? []) alreadyOut.set(p.id, p);
+      .all<StoredItemState>();
+    for (const p of prior.results ?? []) {
+      storedItemIds.add(p.id);
+      if (p.status === "sent" || p.status === "settled") alreadyOut.set(p.id, p);
+    }
   }
+
+  /**
+   * Marks a stored item `sent` just before its provider call, so a crash after the money left can never
+   * leave it looking unpaid. Returns null when the call may go ahead, else the outcome to report.
+   */
+  const claimForSend = async (itemId: string): Promise<PayoutDispatchResult | null> => {
+    if (!storedItemIds.has(itemId)) return null;
+    let claimed = 0;
+    try {
+      const res = await opts.db
+        .prepare("UPDATE payout_items SET status = 'sent' WHERE id = ? AND org_id = ? AND status = 'locked'")
+        .bind(itemId, opts.orgId)
+        .run();
+      claimed = res.meta?.changes ?? 0;
+    } catch {
+      // The write may still have landed; the read below decides. Nothing has been sent at this point.
+    }
+    if (claimed > 0) return null;
+    const cur = await opts.db
+      .prepare("SELECT id, status, external_transfer_id, tax_withheld_minor FROM payout_items WHERE id = ? AND org_id = ?")
+      .bind(itemId, opts.orgId)
+      .first<StoredItemState>()
+      .catch(() => undefined);
+    if (cur && cur.status !== "sent" && cur.status !== "settled") {
+      return { payoutItemId: itemId, status: "failed_unlocked", failureReason: "Payout not sent: it was changed while this run was in progress — funds returned to available balance" };
+    }
+    // Sent by another run, or unreadable: never send and never release.
+    return {
+      payoutItemId: itemId,
+      status: cur?.status === "settled" ? "settled" : "sent",
+      ...(cur?.external_transfer_id ? { externalTransferId: cur.external_transfer_id } : {}),
+      ...(cur?.tax_withheld_minor ? { taxWithheldMinor: cur.tax_withheld_minor } : {}),
+    };
+  };
+  /** Writes a provider's answer to the item at once: outcomes held only in memory are lost when a later step fails. */
+  const saveOutcome = async (r: PayoutDispatchResult): Promise<void> => {
+    if (!storedItemIds.has(r.payoutItemId)) return;
+    const moneyMayHaveMoved = r.status === "sent" || r.status === "settled";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await opts.db
+          .prepare(
+            `UPDATE payout_items
+             SET status = CASE WHEN ? = 1 THEN 'sent' ELSE 'locked' END,
+                 external_transfer_id = COALESCE(?, external_transfer_id),
+                 failure_reason = COALESCE(?, failure_reason),
+                 tax_withheld_minor = CASE WHEN ? = 1 THEN ? ELSE tax_withheld_minor END
+             WHERE id = ? AND org_id = ? AND status = 'sent'`,
+          )
+          .bind(
+            moneyMayHaveMoved ? 1 : 0,
+            r.externalTransferId ?? null,
+            r.failureReason ?? null,
+            moneyMayHaveMoved ? 1 : 0,
+            Math.max(0, Math.round(r.taxWithheldMinor ?? 0)),
+            r.payoutItemId,
+            opts.orgId,
+          )
+          .run();
+        return;
+      } catch (err) {
+        if (attempt === 1) {
+          console.error(JSON.stringify({ message: "payout_outcome_not_saved", payoutItemId: r.payoutItemId, status: r.status, error: err instanceof Error ? err.message : "error" }));
+        }
+      }
+    }
+  };
 
   for (const item of opts.items) {
     const prior = alreadyOut.get(item.payoutItemId);
@@ -1952,7 +2060,7 @@ export async function executeMerchantByokBatch(opts: {
       netMinorByItemId.set(item.payoutItemId, Math.max(0, item.amountMinor - (prior.tax_withheld_minor ?? 0)));
       results.push({
         payoutItemId: item.payoutItemId,
-        status: prior.status,
+        status: prior.status === "settled" ? "settled" : "sent",
         ...(prior.external_transfer_id ? { externalTransferId: prior.external_transfer_id } : {}),
         ...(prior.tax_withheld_minor ? { taxWithheldMinor: prior.tax_withheld_minor } : {}),
       });
@@ -2086,6 +2194,19 @@ export async function executeMerchantByokBatch(opts: {
     const dest = item.destinationAccount ?? cleanAffDest ?? item.recipientEmail;
 
     let itemResult: PayoutDispatchResult;
+    const callsProvider =
+      (stripeSecretKey &&
+        (rail === "stripe_connect" || rail === "stripe_customer_credit" || decryptedAffDest?.toLowerCase().startsWith("stripe_credit:"))) ||
+      (rail === "wise" && wiseApiToken) ||
+      (rail === "paypal" && cfg?.paypal_client_id && paypalClientSecret) ||
+      (rail === "crypto_usdc" && usdcApiKey && whCfg?.usdc_api_base);
+    if (callsProvider) {
+      const notClaimed = await claimForSend(item.payoutItemId);
+      if (notClaimed) {
+        results.push(notClaimed);
+        continue;
+      }
+    }
     if ((rail === "stripe_customer_credit" || decryptedAffDest?.toLowerCase().startsWith("stripe_credit:")) && stripeSecretKey) {
       stripeCredentialUsed = true;
       itemResult = await executeStripeCustomerCreditItem({
@@ -2143,7 +2264,9 @@ export async function executeMerchantByokBatch(opts: {
       // No live API credentials configured for this rail -> queue as 'sent' for CSV export / manual settlement
       itemResult = { payoutItemId: item.payoutItemId, status: "sent" };
     }
-    results.push(taxWithheldMinor > 0 ? { ...itemResult, taxWithheldMinor } : itemResult);
+    const finalResult = taxWithheldMinor > 0 ? { ...itemResult, taxWithheldMinor } : itemResult;
+    if (callsProvider) await saveOutcome(finalResult);
+    results.push(finalResult);
   }
 
   if (stripeCredentialUsed) await auditStripeCredentialUsed();
@@ -2158,6 +2281,7 @@ export async function executeMerchantByokBatch(opts: {
       entries: pendingPayPalEntries,
       fetchImpl: opts.fetchImpl,
     });
+    for (const r of ppResults) await saveOutcome(r);
     results.push(...ppResults);
   }
 

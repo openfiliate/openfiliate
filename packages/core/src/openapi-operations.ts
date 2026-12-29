@@ -1557,13 +1557,13 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "failPayoutItem",
     summary: "Mark one payout as failed and give the money back to the partner's balance",
     description:
-      "For a payout already sent, send `confirmNotPaid: true` after checking with the provider that it did not arrive. For a store-credit payout whose result is unknown (`store_credit_needs_review`), delete the coupon or gift card in the store first, then send `confirmDeleted: true`. The partner sees a plain-language reason.",
+      "For a payout already sent or marked as paid, send `confirmNotPaid: true` after checking with the provider that it did not arrive. For a store-credit payout whose result is unknown (`store_credit_needs_review`), delete the coupon or gift card in the store first, then send `confirmDeleted: true`. The partner sees a plain-language reason.",
     auth: "secret",
     scope: "payouts:execute",
     body: obj({ failureReason: str(), confirmNotPaid: bool(), confirmDeleted: bool() }),
     responses: {
       "200": "Unlocked",
-      "409": "`confirmation_required`: the payout was sent; confirm with `confirmNotPaid: true`. `store_credit_confirmation_required`: a store coupon or gift card may exist; delete it, then confirm with `confirmDeleted: true`",
+      "409": "`confirmation_required`: the payout was sent or is marked as paid; confirm with `confirmNotPaid: true`. `store_credit_confirmation_required`: a store coupon or gift card may exist; delete it, then confirm with `confirmDeleted: true`",
     },
   },
   {
@@ -2644,8 +2644,9 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "exportWorkspaceBundle",
     summary: "Export all workspace data as one JSON bundle",
     auth: "secret",
+    description: "Needs `developers:write`, `ledger:read` and `payouts:execute` together, on a live key that isn't limited to one program.",
     scope: "developers:write",
-    responses: { "200": "The bundle", "403": "`insufficient_oauth_scope`" },
+    responses: { "200": "The bundle", "403": "`insufficient_oauth_scope`, or `forbidden_insufficient_role` when the ledger or payout permission is missing" },
   },
   {
     method: "get",

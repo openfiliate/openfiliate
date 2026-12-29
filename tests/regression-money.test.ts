@@ -13,7 +13,7 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { encryptAesGcm, signPayloadToken } from "../packages/core/src/index.js";
+import { buildPayoutReturnLines, encryptAesGcm, signPayloadToken } from "../packages/core/src/index.js";
 import { CouponCoordinatorDO, ProgramLedgerDO } from "../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
 import { OpenFiliateService } from "../packages/api-engine/src/index.js";
@@ -193,7 +193,7 @@ const stubStripeSettledMeanwhile = (sq: DatabaseSync, affId: string) =>
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.endsWith("/v1/transfers")) {
-      sq.prepare("UPDATE payout_items SET status = 'settled', external_transfer_id = 'tr_webhook' WHERE affiliate_id = ? AND status = 'locked'").run(affId);
+      sq.prepare("UPDATE payout_items SET status = 'settled', external_transfer_id = 'tr_webhook' WHERE affiliate_id = ? AND status IN ('locked', 'sent')").run(affId);
       return new Response(JSON.stringify({ error: { message: "upstream" } }), { status: 500 });
     }
     return new Response("{}", { status: 404 });
@@ -378,5 +378,169 @@ describe("2. BYOK env lookup fails closed", () => {
     const live = await run("pb_live_ok", t.db);
     expect(live.results[0]?.status).toBe("settled");
     expect(calls.some((u) => u.includes("/v1/transfers"))).toBe(true);
+  });
+});
+
+describe("9. money leaves once: what the provider was asked is written down first, and unclear answers aren't released", () => {
+  const ready = async () => {
+    const t = await setup();
+    const maya = await t.mkAff("maya");
+    await t.order("maya", 50_000);
+    await t.mature();
+    await t.stripeSetup(maya);
+    const item = () => t.row<J>("SELECT id, status, external_transfer_id, failure_reason FROM payout_items WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 1", maya);
+    const payable = async () => (await t.realLedger.getAffiliateBalance(maya, "USD")).payableMinor;
+    const pay = () => t.send("POST", "/v1/payout-batches", { programId: t.programId }, t.H);
+    return { ...t, maya, item, payable, pay };
+  };
+  const stripe = (answer: () => Response) =>
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+      String(input instanceof Request ? input.url : input).endsWith("/v1/transfers") ? answer() : new Response("{}", { status: 404 }),
+    );
+
+  it("the item is marked sent before Stripe is called", async () => {
+    const t = await ready();
+    let atCall = "";
+    stripe(() => ((atCall = t.item().status), Response.json({ id: "tr_ok" })));
+    await t.pay();
+    expect(atCall).toBe("sent");
+    expect(t.item()).toMatchObject({ status: "settled", external_transfer_id: "tr_ok" });
+  });
+
+  it("an answer that doesn't say the money stayed keeps the item sent; a clear refusal returns it", async () => {
+    const conflict = await ready();
+    stripe(() => Response.json({ error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters" } }, { status: 400 }));
+    await conflict.pay();
+    expect(conflict.item().status).toBe("sent");
+    expect(await conflict.payable()).toBe(0);
+
+    const noId = await ready();
+    stripe(() => Response.json({}));
+    await noId.pay();
+    expect(noId.item().status).toBe("sent");
+
+    const refused = await ready();
+    stripe(() => Response.json({ error: { type: "invalid_request_error", message: "No such destination" } }, { status: 400 }));
+    await refused.pay();
+    expect(refused.item().status).toBe("failed_unlocked");
+    expect(await refused.payable()).toBe(10_000);
+  });
+
+  it("PayPal and USDC count as paid only when the provider says so", async () => {
+    const { executePayPalPayoutItem } = await import("../packages/integrations/src/index.js");
+    const answer = async (header: J) =>
+      (
+        await executePayPalPayoutItem({
+          clientId: "c", clientSecret: "s", sandbox: true, batchId: "pbt_1", receiverEmail: "m@creator.io",
+          item: { payoutItemId: "pit_1", affiliateId: "aff_1", amountMinor: 5000, currency: "USD", methodType: "paypal", destinationEncrypted: "m@creator.io" },
+          fetchImpl: async (url: RequestInfo | URL) => (String(url).includes("/oauth2/token") ? Response.json({ access_token: "t" }) : Response.json({ batch_header: header }, { status: 201 })),
+        } as never)
+      ).status;
+    expect(await answer({ payout_batch_id: "PB1" })).toBe("sent");
+    expect(await answer({ payout_batch_id: "PB1", batch_status: "PENDING" })).toBe("sent");
+    expect(await answer({ payout_batch_id: "PB1", batch_status: "SUCCESS" })).toBe("settled");
+  });
+
+  it("a paid item returned by two routes credits the partner once", async () => {
+    const t = await ready();
+    stripe(() => Response.json({ id: "tr_ok" }));
+    await t.pay();
+    const id = t.item().id as string;
+    expect((await t.send("POST", `/v1/payout-items/${id}/fail-unlock`, {}, t.H)).json.error?.code).toBe("confirmation_required");
+    expect(t.item().status).toBe("settled");
+    await t.send("POST", `/v1/payout-items/${id}/fail-unlock`, { confirmNotPaid: true }, t.H);
+    expect(await t.payable()).toBe(10_000);
+    const again = { txId: "jtx_again", idempotencyKey: `cloud_wh_bounce:${id}`, txType: "payout_return", currency: "USD", referenceType: "payout_item", referenceId: id, memo: "again", lines: buildPayoutReturnLines(t.maya, 10_000) };
+    await t.realLedger.postTransaction("org_default", t.programId, again as never, Date.now()).catch(() => {});
+    expect(await t.payable()).toBe(10_000);
+    expect(t.row<J>("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'payout_item.returned' AND target_id = ?", id).n).toBe(1);
+  });
+
+  it("an older snapshot can't bring back a balance that was paid out", async () => {
+    const t = await ready();
+    const before = await t.realLedger.exportFullState();
+    stripe(() => Response.json({ id: "tr_ok" }));
+    await t.pay();
+    expect(await t.payable()).toBe(0);
+    await t.realLedger.hydrateFromExport("org_default", t.programId, before as never, "live").catch(() => {});
+    expect(await t.payable()).toBe(0);
+  });
+
+  it("a payout webhook that died halfway is finished by a later retry, and money reported after a release is flagged", async () => {
+    const t = await ready();
+    stripe(() => new Response("{}", { status: 500 }));
+    await t.pay();
+    const id = t.item().id as string;
+    const token = (await t.send("GET", `/v1/programs/${t.programId}/payout-config`, undefined, t.H)).json.data.webhook_token as string;
+    t.sq.prepare("UPDATE payout_provider_webhooks SET stripe_webhook_secret_enc = ? WHERE program_id = ?").run(await encryptAesGcm("dev_skip_sig", SIGNING_SECRET), t.programId);
+    const selfHost = await import("../apps/self-host/src/index.ts");
+    const hook = async (evtId: string) => {
+      const res = await selfHost.default.fetch(
+        new Request(`http://localhost/v1/webhooks/payouts/stripe/${token}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: evtId, type: "transfer.created", data: { object: { id: "tr_late", metadata: { payout_item_id: id } } } }),
+        }),
+        t.env as never,
+        { waitUntil: () => {}, passThroughOnException: () => {} } as never,
+      );
+      return res.status;
+    };
+    const claim = (evtId: string, at: number) =>
+      t.sq
+        .prepare("INSERT INTO payout_webhook_events (event_id, org_id, program_id, provider, event_type, status_applied, payload_json, processed_at) VALUES (?, 'org_default', ?, 'stripe', 'transfer.created', 'processing', '{}', ?)")
+        .run(evtId, t.programId, at);
+    claim("evt_busy", Date.now());
+    expect(await hook("evt_busy")).toBe(503); // the provider asks again
+    expect(t.item().status).toBe("sent");
+    claim("evt_dead", Date.now() - 10 * 60_000);
+    expect(await hook("evt_dead")).toBe(200);
+    expect(t.item().status).toBe("settled");
+
+    await t.send("POST", `/v1/payout-items/${id}/fail-unlock`, { confirmNotPaid: true }, t.H);
+    expect(await hook("evt_after")).toBe(200);
+    expect(t.item().status).toBe("failed_unlocked");
+    expect(t.item().failure_reason).toContain("Check with the provider before paying this partner again");
+    expect(t.row<J>("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'payout_item.paid_after_release'").n).toBe(1);
+  });
+
+  it("approving a withdrawal is written to the activity log", async () => {
+    const t = await ready();
+    stripe(() => Response.json({ id: "tr_ok" }));
+    const req = await t.send("POST", "/portal/api/payout-requests", { amountMinor: 5000 }, await t.portal(t.maya));
+    await t.send("POST", `/v1/payout-requests/${req.json.data.id}/approve`, {}, t.H);
+    expect(t.row<J>("SELECT actor_id, target_id FROM audit_logs WHERE action = 'payout_request.approved'")).toMatchObject({ actor_id: "adm_owner", target_id: req.json.data.id });
+  });
+
+  it("declining a withdrawal that was canceled meanwhile says so and emails nobody", async () => {
+    const t = await ready();
+    const req = await t.send("POST", "/portal/api/payout-requests", { amountMinor: 5000 }, await t.portal(t.maya));
+    const id = req.json.data.id as string;
+    const prepare = t.db.prepare.bind(t.db);
+    (t.db as { prepare: unknown }).prepare = (sql: string) => {
+      if (sql.startsWith("UPDATE payout_requests SET status = 'rejected'")) t.sq.prepare("UPDATE payout_requests SET status = 'canceled' WHERE id = ?").run(id);
+      return prepare(sql);
+    };
+    const res = await t.send("POST", `/v1/payout-requests/${id}/reject`, {}, t.H);
+    expect(res.status).toBe(409);
+    expect(t.row<J>("SELECT COUNT(*) AS n FROM email_deliveries WHERE template = 'partner.withdrawal_rejected'").n).toBe(0);
+  });
+
+  it("the full export and the balance check need the right to see balances, and a live key", async () => {
+    const t = await ready();
+    t.sq.prepare("INSERT INTO admin_users (id, org_id, email, password_hash, full_name, role, session_version, created_at) VALUES ('adm_dev', 'org_default', 'd@acme.io', 'hash', 'Dev', 'developer', 1, ?)").run(Date.now());
+    const dev = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await signPayloadToken({ sub: "adm_dev", orgId: "org_default", role: "developer", scope: "merchant_session", ver: 1, iat: Date.now(), exp: Date.now() + 3600_000 }, SIGNING_SECRET)}`,
+    };
+    const get = async (path: string, h: Record<string, string>) => (await t.send("GET", path, undefined, h)).status;
+    const report = `/v1/analytics/reports/ledger-reconciliation?programId=${t.programId}`;
+    expect(await get("/v1/export-bundle", t.H)).toBe(200);
+    expect(await get("/v1/export-bundle", dev)).toBe(403);
+    expect(await get(report, t.H)).toBe(200);
+    expect(await get(report, dev)).toBe(403);
+    const testKey = (await t.send("POST", "/v1/api-keys", { name: "t", envMode: "test", keyType: "secret", scopes: ["*"] }, t.H)).json.key as string;
+    expect(testKey).toMatch(/^of_sk_test_/);
+    expect(await get("/v1/export-bundle", { Authorization: `Bearer ${testKey}` })).toBe(403);
   });
 });

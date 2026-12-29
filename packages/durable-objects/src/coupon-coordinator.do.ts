@@ -42,7 +42,10 @@ export interface CouponRedeemResult {
   couponId?: string;
   affiliateId?: string;
   code?: string;
+  /** Redemptions with a paid order, plus open reservations (what the cap is checked against). */
   redeemedCount?: number;
+  /** Redemptions with a paid order only: the count to save outside this object. */
+  confirmedCount?: number;
   hourlyRedemptions?: number;
   rewardPayload?: Record<string, JsonPrimitive>;
 }
@@ -215,6 +218,14 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       actor,
       nowMs,
     );
+  }
+
+  /** The count without open reservations. */
+  private confirmedCountSync(code: string, redeemedCount: number): number {
+    const reserved = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) as cnt FROM coupon_redemptions WHERE code = ? AND status = 'reserved'", code)
+      .one().cnt;
+    return Math.max(0, redeemedCount - reserved);
   }
 
   private purgeExpiredReservationsSync(code: string, currentRedeemedCount: number, nowMs: number): number {
@@ -433,6 +444,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
         affiliateId: coupon.affiliate_id,
         code: coupon.code,
         redeemedCount: currentRedeemedCount,
+        confirmedCount: this.confirmedCountSync(code, currentRedeemedCount),
         rewardPayload: parseRewardPayload(coupon.reward_payload_json),
       };
     }
@@ -495,6 +507,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       affiliateId: coupon.affiliate_id,
       code: coupon.code,
       redeemedCount: updated.redeemed_count,
+      confirmedCount: this.confirmedCountSync(code, updated.redeemed_count),
       hourlyRedemptions,
       rewardPayload: parseRewardPayload(coupon.reward_payload_json),
     };
@@ -626,7 +639,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
     code: string,
     customerExternalId: string,
     candidateCustomerIds?: string[],
-  ): Promise<{ released: boolean; redeemedCount: number }> {
+  ): Promise<{ released: boolean; redeemedCount: number; confirmedCount: number }> {
     const cleanCode = normalizeCouponCode(code);
     const candidateIds = Array.from(
       new Set(
@@ -639,7 +652,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       const q = this.ctx.storage.sql
         .exec<{ redeemed_count: number }>("SELECT redeemed_count FROM coupon_quotas WHERE code = ?", cleanCode)
         .toArray()[0];
-      return { released: false, redeemedCount: q?.redeemed_count ?? 0 };
+      return { released: false, redeemedCount: q?.redeemed_count ?? 0, confirmedCount: this.confirmedCountSync(cleanCode, q?.redeemed_count ?? 0) };
     }
     const placeholders = candidateIds.map(() => "?").join(", ");
     const deletedRows = this.ctx.storage.sql
@@ -655,7 +668,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       const q = this.ctx.storage.sql
         .exec<{ redeemed_count: number }>("SELECT redeemed_count FROM coupon_quotas WHERE code = ?", cleanCode)
         .toArray()[0];
-      return { released: false, redeemedCount: q?.redeemed_count ?? 0 };
+      return { released: false, redeemedCount: q?.redeemed_count ?? 0, confirmedCount: this.confirmedCountSync(cleanCode, q?.redeemed_count ?? 0) };
     }
     const updated = this.ctx.storage.sql
       .exec<{ redeemed_count: number }>(
@@ -664,7 +677,11 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
         cleanCode,
       )
       .toArray()[0];
-    return { released: true, redeemedCount: updated?.redeemed_count ?? 0 };
+    return {
+      released: true,
+      redeemedCount: updated?.redeemed_count ?? 0,
+      confirmedCount: this.confirmedCountSync(cleanCode, updated?.redeemed_count ?? 0),
+    };
   }
 
   async getCouponStats(code: string, nowMs: number = Date.now()): Promise<{ redeemedCount: number; maxRedemptions: number | null; status: string } | null> {

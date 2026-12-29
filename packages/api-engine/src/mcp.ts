@@ -2838,8 +2838,10 @@ export async function handleMcpRequest(
         data = reviewResult as unknown as Record<string, unknown>;
       } else if (toolName === "review_creator_deliverable") {
         const dlvRow = await db
-          .prepare("SELECT id, program_id FROM creator_deliverables WHERE id = ? AND org_id = ? LIMIT 1")
-          .bind(String(args.deliverableId), ctx.orgId)
+          .prepare(
+            "SELECT d.id, d.program_id FROM creator_deliverables d JOIN affiliates a ON a.id = d.affiliate_id WHERE d.id = ? AND d.org_id = ? AND COALESCE(a.env_mode, 'live') = ? LIMIT 1",
+          )
+          .bind(String(args.deliverableId), ctx.orgId, ctx.envMode)
           .first<{ id: string; program_id: string }>();
         if (!dlvRow) {
           throw new Error(
@@ -3109,7 +3111,7 @@ export async function handleMcpRequest(
       } else if (toolName === "list_unread_partner_messages") {
         const programId = args.programId ? String(args.programId).trim() : (ctx.restrictedProgramId ?? "");
         enforceRestrictedProgram(programId);
-        const unread = await listUnreadPartnerMessages(db, ctx.orgId, programId || null);
+        const unread = await listUnreadPartnerMessages(db, ctx.orgId, programId || null, ctx.envMode);
         const withMessages = args.includeMessages !== false;
         const partners = [];
         for (const [i, p] of unread.data.entries()) {
@@ -3120,7 +3122,7 @@ export async function handleMcpRequest(
         const affiliateId = typeof args.affiliateId === "string" ? args.affiliateId.trim() : "";
         if (!affiliateId) throw new McpToolError("invalid_arguments", "affiliateId is required (use search_partners to find it). Nothing was changed.");
         const aff = await loadMessagePartner(db, ctx.orgId, affiliateId, ctx.restrictedProgramId);
-        if (!aff) {
+        if (!aff || (aff.env_mode ?? "live") !== ctx.envMode) {
           throw new McpToolError("not_found", `Partner '${affiliateId}' was not found in this workspace. Use search_partners to get valid affiliateId values. Nothing was changed.`);
         }
         const sent = await sendBrandMessage(db, service, checkAuthRateLimit, {

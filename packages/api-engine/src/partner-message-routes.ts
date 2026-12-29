@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { createId, normalizeLocale, renderPartnerMessageEmail, partnerSenderName, type TenantContext } from "@openfiliate/core";
+import { createId, normalizeLocale, renderPartnerMessageEmail, partnerSenderName, type EnvMode, type TenantContext } from "@openfiliate/core";
 import { requireSigningSecret } from "./auth.js";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
 import type { authenticatePortalAffiliate as AuthenticatePortalAffiliate } from "./routes.js";
@@ -59,7 +59,7 @@ async function loadThread(db: D1Database, orgId: string, affiliateId: string) {
 }
 
 /** Partners whose messages the brand hasn't read yet (newest first, at most 100 partners). */
-export async function listUnreadPartnerMessages(db: D1Database, orgId: string, programId: string | null | undefined) {
+export async function listUnreadPartnerMessages(db: D1Database, orgId: string, programId: string | null | undefined, envMode: EnvMode) {
   const pid = programId ?? "";
   const rows = (
     await db
@@ -67,9 +67,10 @@ export async function listUnreadPartnerMessages(db: D1Database, orgId: string, p
         `SELECT m.affiliate_id, a.display_name, a.referral_handle, COUNT(*) AS unread, MAX(m.created_at) AS last_at
          FROM partner_messages m JOIN affiliates a ON a.id = m.affiliate_id
          WHERE m.org_id = ? AND (? = '' OR m.program_id = ?) AND m.sender = 'partner' AND m.read_at IS NULL
+           AND COALESCE(a.env_mode, 'live') = ?
          GROUP BY m.affiliate_id, a.display_name, a.referral_handle ORDER BY last_at DESC LIMIT 100`,
       )
-      .bind(orgId, pid, pid)
+      .bind(orgId, pid, pid, envMode)
       .all<{ affiliate_id: string; display_name: string; referral_handle: string; unread: number; last_at: number }>()
   ).results;
   return {
@@ -100,6 +101,7 @@ export type MessagePartner = {
   display_name: string;
   preferred_locale: string | null;
   status: string;
+  env_mode?: string | null;
   program_name: string;
   custom_domain: string | null;
 };
@@ -108,7 +110,7 @@ export type MessagePartner = {
 export async function loadMessagePartner(db: D1Database, orgId: string, affiliateId: string, restrictedProgramId?: string | null): Promise<MessagePartner | null> {
   const aff = await db
     .prepare(
-      `SELECT a.id, a.org_id, a.program_id, a.email, a.display_name, a.preferred_locale, a.status, p.name AS program_name, p.custom_domain
+      `SELECT a.id, a.org_id, a.program_id, a.email, a.display_name, a.preferred_locale, a.status, a.env_mode, p.name AS program_name, p.custom_domain
        FROM affiliates a JOIN programs p ON p.id = a.program_id
        WHERE a.id = ? AND a.org_id = ?`,
     )
@@ -236,7 +238,7 @@ export function registerPartnerMessageRoutes(
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: `This key or token is limited to program ${ctx.restrictedProgramId}. Leave out programId or pass that program's id.` } }, 403);
     }
-    return c.json(await listUnreadPartnerMessages(db, ctx.orgId, programId));
+    return c.json(await listUnreadPartnerMessages(db, ctx.orgId, programId, ctx.envMode));
   });
 
   // ---------------------------------------------------------------- partner side

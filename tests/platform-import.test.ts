@@ -683,7 +683,7 @@ describe("platform import money and email safety", { timeout: 90_000 }, () => {
     h.setRoutes(rewardfulRoutes());
     // Maya exists already but is paused, so the first grant fails after the history row is written.
     const maya = await h.call("/v1/affiliates", { headers: h.owner, body: { programId: h.programId, email: "maya@creator.io", displayName: "Maya", referralHandle: "maya", status: "active" } });
-    h.sq.prepare("UPDATE affiliates SET status = 'paused' WHERE id = ?").run(maya.json.data.id);
+    h.sq.prepare("UPDATE affiliates SET status = 'paused', email_verified_at = 1 WHERE id = ?").run(maya.json.data.id);
     const first = await start(h, "rewardful", h.programId, payable);
     expect(first.counts.commissions).toMatchObject({ payable: 0, historyReasons: { grant_failed: 1 } });
     expect(h.sq.prepare("SELECT payout_excluded, payable_commission_id FROM imported_commissions WHERE source_id = 'rw_com_2'").get()).toMatchObject({ payout_excluded: 0, payable_commission_id: null });
@@ -696,6 +696,17 @@ describe("platform import money and email safety", { timeout: 90_000 }, () => {
     // A third run changes nothing (idempotent grant, already linked).
     await start(h, "rewardful", h.programId, payable);
     expect(h.sq.prepare("SELECT status, amount_minor FROM commissions").all()).toEqual([{ status: "approved", amount_minor: 2000 }]);
+  });
+
+  it("money earned elsewhere waits until a partner who typed the email themselves has confirmed it", async () => {
+    const h = await harness();
+    h.setRoutes(rewardfulRoutes());
+    const maya = await h.call("/v1/affiliates", { headers: h.owner, body: { programId: h.programId, email: "maya@creator.io", displayName: "Maya", referralHandle: "maya", status: "active" } });
+    const first = await start(h, "rewardful", h.programId, payable);
+    expect(first.counts.commissions).toMatchObject({ payable: 0, historyReasons: { partner_unverified: 1 } });
+    expect(h.sq.prepare("SELECT COUNT(*) AS n FROM commissions").get()).toMatchObject({ n: 0 });
+    h.sq.prepare("UPDATE affiliates SET email_verified_at = 1 WHERE id = ?").run(maya.json.data.id);
+    expect((await start(h, "rewardful", h.programId, payable)).counts.commissions).toMatchObject({ payable: 1 });
   });
 
   it("the same source commission is payable in only one program of the workspace", async () => {

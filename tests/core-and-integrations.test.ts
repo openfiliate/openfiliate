@@ -1518,7 +1518,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         }
         const parsed = JSON.parse(String(init?.body ?? "{}")) as { items?: Array<{ amount?: { value?: string } }> };
         capturedPayPalValue = parsed.items?.[0]?.amount?.value ?? "";
-        return new Response(JSON.stringify({ batch_header: { payout_batch_id: "pp_jpy_1" } }), { status: 201 });
+        return new Response(JSON.stringify({ batch_header: { payout_batch_id: "pp_jpy_1", batch_status: "SUCCESS" } }), { status: 201 });
       },
     });
     expect(jpyPayPalRes.status).toBe("settled");
@@ -4431,6 +4431,8 @@ describe("OpenFiliate Integrations & SDKs", () => {
         autoSettleThresholdMinor: 500,
       }),
     });
+    // The payout destination was set just now: age it past the 24-hour wait.
+    await memDb.prepare("UPDATE affiliates SET payout_updated_at = payout_updated_at - 90000000 WHERE payout_updated_at IS NOT NULL").run();
     const pbtRes = await app.request("http://localhost/v1/payout-batches", {
       method: "POST",
       headers: adminHeaders,

@@ -4948,10 +4948,12 @@ export class OpenFiliateService {
           mode: "confirm",
           nowMs: now,
         });
-        if (redeemSync.valid && typeof redeemSync.redeemedCount === "number") {
+        // Only paid orders count here: a reservation expires in the coupon coordinator, but a count
+        // saved here never goes down by itself.
+        if (redeemSync.valid && typeof redeemSync.confirmedCount === "number") {
           await db
             .prepare("UPDATE coupons SET redeemed_count = MAX(redeemed_count, ?), updated_at = ? WHERE id = ?")
-            .bind(redeemSync.redeemedCount, now, effectiveCouponRow.id)
+            .bind(redeemSync.confirmedCount, now, effectiveCouponRow.id)
             .run();
         }
       }
@@ -5320,7 +5322,7 @@ export class OpenFiliateService {
         if (rel?.released) {
           await db
             .prepare("UPDATE coupons SET redeemed_count = ?, updated_at = ? WHERE id = ?")
-            .bind(rel.redeemedCount, now, cpnRow.id)
+            .bind(rel.confirmedCount, now, cpnRow.id)
             .run();
         }
       }
@@ -6511,6 +6513,10 @@ export class OpenFiliateService {
             .all<CommissionRow>()
     ).results;
 
+    // "Release holds early" passes a future `asOfMs`. It only chooses which holds end: rows and ledger
+    // entries carry the real time, so nothing that measures time from them (the 24-hour wait after a
+    // payout destination change, reports) can be moved by the caller.
+    const stampMs = Math.min(asOfMs, Date.now());
     if (dueRows.length === 0) return { maturedCount: 0, totalMaturedMinor: 0 };
 
     let totalMaturedMinor = 0;
@@ -6573,7 +6579,7 @@ export class OpenFiliateService {
             // run can't book the same reversal twice; give the row back if the ledger post fails.
             const voidClaim = await db
               .prepare("UPDATE commissions SET amount_minor = 0, status = 'voided', updated_at = ? WHERE id = ? AND status = 'pending' AND amount_minor = ?")
-              .bind(asOfMs, com.id, com.amount_minor)
+              .bind(stampMs, com.id, com.amount_minor)
               .run();
             if ((voidClaim.meta?.changes ?? 1) === 0) continue;
             if (com.amount_minor > 0) {
@@ -6581,7 +6587,7 @@ export class OpenFiliateService {
                 orgId,
                 programId,
                 {
-                  txId: createId("jtx", asOfMs),
+                  txId: createId("jtx", stampMs),
                   idempotencyKey: `bonus_void_refund:${com.id}`,
                   txType: "pending_adjustment",
                   currency: com.currency,
@@ -6590,12 +6596,12 @@ export class OpenFiliateService {
                   memo: `Voided milestone bonus ${com.bonus_id} after hold-window refunds reduced metric below threshold`,
                   lines: buildPendingAdjustmentLines(com.affiliate_id, com.amount_minor),
                 },
-                asOfMs,
+                stampMs,
                 rowEnv,
               ).catch(async (err: unknown) => {
                 await db
                   .prepare("UPDATE commissions SET amount_minor = ?, status = 'pending', updated_at = ? WHERE id = ? AND status = 'voided' AND amount_minor = 0")
-                  .bind(com.amount_minor, asOfMs, com.id)
+                  .bind(com.amount_minor, stampMs, com.id)
                   .run()
                   .catch(() => {});
                 throw err;
@@ -6614,7 +6620,7 @@ export class OpenFiliateService {
       // clawback against payable, so the two can never both reverse the same pending money.
       const claimRow = await db
         .prepare("UPDATE commissions SET status = 'approved', updated_at = ? WHERE id = ? AND status = 'pending' AND amount_minor = ?")
-        .bind(asOfMs, com.id, com.amount_minor)
+        .bind(stampMs, com.id, com.amount_minor)
         .run();
       if ((claimRow.meta?.changes ?? 1) === 0) continue;
       try {
@@ -6626,7 +6632,7 @@ export class OpenFiliateService {
           orgId,
           programId,
           {
-            txId: createId("jtx", asOfMs),
+            txId: createId("jtx", stampMs),
             idempotencyKey: `accrual:${com.id}`,
             txType: "accrual",
             currency: com.currency,
@@ -6635,7 +6641,7 @@ export class OpenFiliateService {
             memo: `Accrual reconciled at maturation for commission ${com.id}`,
             lines: buildAccrualLines(com.affiliate_id, com.amount_minor),
           },
-          asOfMs,
+          stampMs,
           rowEnv,
         );
       }
@@ -6644,7 +6650,7 @@ export class OpenFiliateService {
           orgId,
           programId,
           {
-            txId: createId("jtx", asOfMs),
+            txId: createId("jtx", stampMs),
             idempotencyKey: `mature:${com.id}`,
             txType: "maturation",
             currency: com.currency,
@@ -6653,7 +6659,7 @@ export class OpenFiliateService {
             memo: `Hold window matured for commission ${com.id}`,
             lines: buildMaturationLines(com.affiliate_id, com.amount_minor),
           },
-          asOfMs,
+          stampMs,
           rowEnv,
         );
         totalMaturedMinor += com.amount_minor;
@@ -6665,7 +6671,7 @@ export class OpenFiliateService {
         // longer matches; leave it and flag it for review rather than guess.
         const reverted = await db
           .prepare("UPDATE commissions SET status = 'pending', updated_at = ? WHERE id = ? AND status = 'approved' AND amount_minor = ?")
-          .bind(asOfMs, com.id, com.amount_minor)
+          .bind(stampMs, com.id, com.amount_minor)
           .run()
           .catch(() => null);
         if (reverted && (reverted.meta?.changes ?? 1) === 0) {
@@ -6684,7 +6690,7 @@ export class OpenFiliateService {
         console.error(`[maturation] commission ${com.id} deferred:`, matureErr instanceof Error ? matureErr.message : matureErr);
         await db
           .prepare("UPDATE commissions SET matures_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
-          .bind(Date.now() + 6 * 3_600_000, asOfMs, com.id)
+          .bind(Date.now() + 6 * 3_600_000, stampMs, com.id)
           .run()
           .catch(() => {});
         await this.writeAuditLog(
@@ -6705,7 +6711,7 @@ export class OpenFiliateService {
           .prepare(
             "UPDATE conversions SET status = 'approved', approved_at = ? WHERE id = ? AND status IN ('pending', 'partially_refunded')",
           )
-          .bind(asOfMs, com.conversion_id)
+          .bind(stampMs, com.conversion_id)
           .run()
           .catch(() => {});
       }
@@ -6719,7 +6725,7 @@ export class OpenFiliateService {
       if (modeRows.length === 0) continue;
       const uniqueAffs = Array.from(new Set(modeRows.map((r) => r.affiliate_id)));
       for (const affId of uniqueAffs) {
-        await this.reconcileApprovedCommissionsToPayableCeiling(db, orgId, programId, mode, affId, asOfMs);
+        await this.reconcileApprovedCommissionsToPayableCeiling(db, orgId, programId, mode, affId, stampMs);
       }
       const matCtx: TenantContext = systemTenantContext(orgId, mode, "commission_maturation");
       await this.emitOutboundEvent(db, matCtx, programId, "commission.matured", {
@@ -8703,6 +8709,12 @@ export class OpenFiliateService {
       bountyAmountMinor: bountyMinor,
       commissionId: comId,
     });
+    await this.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "deliverable.approved", "deliverable", dlv.id, {
+      affiliateId: aff.id,
+      bountyAmountMinor: bountyMinor,
+      currency: program.currency,
+      commissionId: comId,
+    });
 
     return {
       deliverableId: dlv.id,
@@ -8879,6 +8891,12 @@ export class OpenFiliateService {
       batchId: item.batch_id,
       affiliateId: item.affiliate_id,
       amountMinor: item.amount_minor,
+      externalTransferId: ref,
+    });
+    await this.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "finance", "payout_item.settled", "payout_item", item.id, {
+      amountMinor: item.amount_minor,
+      currency: item.currency,
+      rail: item.payout_rail,
       externalTransferId: ref,
     });
 
@@ -9117,26 +9135,44 @@ export class OpenFiliateService {
       Number((item as { tax_withheld_minor?: number }).tax_withheld_minor ?? 0),
     );
 
-    await ledgerDO.postTransaction(
-      ctx.orgId,
-      item.program_id,
-      {
-        txId: createId("jtx", now),
-        idempotencyKey: `item_return:${item.id}`,
-        txType: "payout_return",
-        currency: item.currency,
-        referenceType: "payout_item",
-        referenceId: item.id,
-        affiliateId: item.affiliate_id,
-        memo: failureReason,
-        lines: buildPayoutReturnLines(item.affiliate_id, item.amount_minor, {
-          taxWithheldMinor,
-          writeOffOffsetMinor,
-        }),
-      },
-      now,
-      itemEnv,
-    );
+    // Compare-and-set before the ledger: only the caller that moves the item off `settled` returns the money.
+    const claim = await db
+      .prepare("UPDATE payout_items SET status = 'failed_unlocked', failure_reason = ? WHERE id = ? AND org_id = ? AND status = 'settled'")
+      .bind(failureReason, item.id, ctx.orgId)
+      .run();
+    if ((claim.meta?.changes ?? 0) === 0) {
+      return { reversed: true, payoutItemId: item.id, status: "failed_unlocked" };
+    }
+    try {
+      await ledgerDO.postTransaction(
+        ctx.orgId,
+        item.program_id,
+        {
+          txId: createId("jtx", now),
+          idempotencyKey: `item_return:${item.id}`,
+          txType: "payout_return",
+          currency: item.currency,
+          referenceType: "payout_item",
+          referenceId: item.id,
+          affiliateId: item.affiliate_id,
+          memo: failureReason,
+          lines: buildPayoutReturnLines(item.affiliate_id, item.amount_minor, {
+            taxWithheldMinor,
+            writeOffOffsetMinor,
+          }),
+        },
+        now,
+        itemEnv,
+      );
+    } catch (err) {
+      // Nothing was returned: put the item back so the return can be tried again.
+      await db
+        .prepare("UPDATE payout_items SET status = 'settled' WHERE id = ? AND org_id = ? AND status = 'failed_unlocked'")
+        .bind(item.id, ctx.orgId)
+        .run()
+        .catch(() => {});
+      throw err;
+    }
     await ledgerDO.flushOutboxToD1();
 
     await db.batch([
@@ -9217,6 +9253,11 @@ export class OpenFiliateService {
       amountMinor: item.amount_minor,
       failureReason,
       postSettlementReturn: true,
+    });
+    await this.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "finance", "payout_item.returned", "payout_item", item.id, {
+      failureReason,
+      amountMinor: item.amount_minor,
+      currency: item.currency,
     });
 
     return { reversed: true, payoutItemId: item.id, status: "failed_unlocked" };

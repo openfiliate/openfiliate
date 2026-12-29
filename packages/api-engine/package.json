@@ -20,7 +20,7 @@
     "@openfiliate/durable-objects": "workspace:*",
     "@openfiliate/integrations": "workspace:*",
     "@openfiliate/tracking-script": "workspace:*",
-    "hono": "^4.7.5",
+    "hono": "^4.13.26",
     "zod": "^4.6.6"
   }
 }

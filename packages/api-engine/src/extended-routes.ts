@@ -508,6 +508,8 @@ export function resolveRequiredPermission(method: string, path: string): RbacPer
   if (path.startsWith("/v1/ledger") || path.startsWith("/v1/commissions")) {
     return method === "GET" ? "ledger:read" : "conversions:write";
   }
+  // This report lists balances and payouts, like the ledger routes.
+  if (/^\/v1\/analytics\/reports\/(?:ledger-)?reconciliation(?:\/|$)/.test(path)) return "ledger:read";
   if (path.startsWith("/v1/audit-logs") || path.startsWith("/v1/analytics/")) {
     if (path === "/v1/audit-logs/export") return "developers:write";
     return "programs:read";
@@ -799,6 +801,18 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!authRes.ok) {
       return c.json({ error: { code: authRes.code, message: authRes.message } }, authRes.status);
     }
+    // The export holds everything: personal data, every balance and payout. Developer rights alone are not enough.
+    if (path === "/v1/export-bundle") {
+      if (!hasActorPermission(authRes.actor, "ledger:read") || !hasActorPermission(authRes.actor, "payouts:execute")) {
+        return c.json(
+          { error: { code: "forbidden_insufficient_role", message: "A full export needs developers:write, ledger:read and payouts:execute (workspace owners and admins have all three)." } },
+          403,
+        );
+      }
+      if (authRes.actor.envMode === "test") {
+        return c.json({ error: { code: "env_mode_mismatch", message: "A test key can't export the workspace: the export holds live data. Use a live key." } }, 403);
+      }
+    }
     // Single-object reads (GET /v1/affiliates/:id and friends) scope their own query by workspace,
     // mode and the key's program, and answer anything outside that as 404, so a key can't tell an
     // object of another mode or program apart from one that doesn't exist.
@@ -810,6 +824,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const envScopedEntities: Array<[RegExp, string, string]> = [
         [/^\/v1\/affiliates\/([^/]+)/, "affiliates", "id"],
         [/^\/v1\/coupons\/([^/]+)/, "coupons", "id"],
+        [/^\/v1\/tax-profiles\/([^/]+)/, "affiliates", "id"],
         [/^\/v1\/conversions\/(?!client-token$)([^/]+)/, "conversions", "id"],
         [/^\/v1\/customers\/(?!merge$)([^/]+)/, "customers", "id"],
         [/^\/v1\/payout-batches\/([^/]+)/, "payout_batches", "id"],
@@ -826,6 +841,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         [/^\/v1\/payout-requests\/([^/]+)/, "payout_requests"],
         [/^\/v1\/deliverables\/([^/]+)/, "creator_deliverables"],
         [/^\/v1\/campaign-applications\/([^/]+)/, "creator_campaign_applications"],
+        [/^\/v1\/links\/([^/]+)/, "referral_links"],
       ];
       // A billing connector holds the secret that proves real sales, so a test key may only touch one
       // that is explicitly for test data (saving is checked again in the handler, with the new settings).
@@ -838,6 +854,17 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             .first<{ config_json: string | null }>();
           if (conn && !isTestOnlyConnector(conn.config_json)) return c.json(TEST_KEY_LIVE_CONNECTOR_ERROR, 403);
         }
+      }
+      // Real tax documents and the credentials that send real money have no test copy.
+      if (
+        authRes.actor.envMode === "test" &&
+        (/^\/v1\/programs\/[^/]+\/tax-(?:1099|dac7)(?:\/|$)/.test(path) ||
+          (c.req.method !== "GET" && c.req.method !== "HEAD" && /^\/v1\/programs\/[^/]+\/payout-config(?:\/|$)/.test(path)))
+      ) {
+        return c.json(
+          { error: { code: "env_mode_mismatch", message: "A test key can't use tax reports or change payout settings. Use a live key." } },
+          403,
+        );
       }
       let envRow: { env_mode: string } | null | undefined;
       for (const [rx, tbl, pkCol] of envScopedEntities) {
@@ -8228,10 +8255,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           `SELECT tp.*, a.display_name, a.email, a.referral_handle
            FROM affiliate_tax_profiles tp
            JOIN affiliates a ON a.id = tp.affiliate_id
-           WHERE tp.org_id = ? AND tp.program_id = ?
+           WHERE tp.org_id = ? AND tp.program_id = ? AND COALESCE(a.env_mode, 'live') = ?
            ORDER BY tp.signed_at DESC`,
         )
-        .bind(ctx.orgId, programId)
+        .bind(ctx.orgId, programId, ctx.envMode)
         .all<Record<string, unknown>>()
     ).results;
     return c.json({ data: rows.map((r) => sanitizeTaxProfileRow(r)) });
@@ -9575,10 +9602,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
            FROM creator_campaign_applications a
            JOIN affiliates af ON af.id = a.affiliate_id
            JOIN creator_campaigns cp ON cp.id = a.campaign_id
-           WHERE a.org_id = ? AND a.campaign_id = ?
+           WHERE a.org_id = ? AND a.campaign_id = ? AND COALESCE(af.env_mode, 'live') = ?
            ORDER BY a.created_at DESC`,
         )
-        .bind(ctx.orgId, c.req.param("id"))
+        .bind(ctx.orgId, c.req.param("id"), ctx.envMode)
         .all()
         .catch(() => ({ results: [] }))
     ).results;
@@ -9594,10 +9621,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
            FROM creator_campaign_applications a
            JOIN affiliates af ON af.id = a.affiliate_id
            JOIN creator_campaigns cp ON cp.id = a.campaign_id
-           WHERE a.org_id = ? AND a.program_id = ?
+           WHERE a.org_id = ? AND a.program_id = ? AND COALESCE(af.env_mode, 'live') = ?
            ORDER BY a.created_at DESC`,
         )
-        .bind(ctx.orgId, c.req.param("id"))
+        .bind(ctx.orgId, c.req.param("id"), ctx.envMode)
         .all()
         .catch(() => ({ results: [] }))
     ).results;
@@ -10521,6 +10548,20 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         return c.json({ error: { code: "invalid_usdc_api_base", message: safeUsdc.reason } }, 400);
       }
     }
+    // The saved gateway key is sent to this address. A new address needs the key entered again, so
+    // changing the address alone can't make us send the saved key somewhere else.
+    const savedUsdc = await db
+      .prepare("SELECT usdc_api_base, (usdc_api_key_enc IS NOT NULL) AS has_key FROM payout_provider_webhooks WHERE program_id = ? AND org_id = ?")
+      .bind(programId, ctx.orgId)
+      .first<{ usdc_api_base: string | null; has_key: number }>();
+    const trimBase = (v: string | null | undefined) => (v ?? "").trim().replace(/\/+$/, "");
+    const usdcBaseChanged = Boolean(body.usdcApiBase?.trim()) && trimBase(body.usdcApiBase) !== trimBase(savedUsdc?.usdc_api_base);
+    if (usdcBaseChanged && savedUsdc?.has_key && !body.usdcApiKey?.trim()) {
+      return c.json(
+        validationErrorBody([{ field: "usdcApiKey", message: "Enter the USDC gateway API key again to change its address." }]),
+        400,
+      );
+    }
 
     const now = Date.now();
     // Each saved credential is bound to this workspace and its own column.
@@ -10672,6 +10713,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         scheduleFrequency: body.scheduleFrequency,
         // Which credentials were added or replaced (names only, never values).
         credentials: credentialChanges,
+        ...(usdcBaseChanged ? { usdcApiBase: { from: savedUsdc?.usdc_api_base ?? null, to: body.usdcApiBase!.trim() } } : {}),
         encryption: "AES-256-GCM",
       },
     );
@@ -11229,6 +11271,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .bind(wh.org_id, normProv, evt.eventId)
       .first<{ event_id: string; status_applied: string }>()
       .catch(() => null);
+    // A delivery that died halfway leaves its claim behind: after a few minutes the next retry takes over.
+    if (already?.status_applied === "processing") {
+      await db
+        .prepare("DELETE FROM payout_webhook_events WHERE org_id = ? AND provider = ? AND event_id = ? AND status_applied = 'processing' AND processed_at < ?")
+        .bind(wh.org_id, normProv, evt.eventId, Date.now() - 5 * 60_000)
+        .run();
+    }
     if (already && already.status_applied !== "processing") {
       return c.json({
         received: true,
@@ -11247,13 +11296,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .bind(evt.eventId, wh.org_id, wh.program_id, normProv, evt.eventType, rawBody.slice(0, 8000), Date.now())
       .run();
     if ((claimEvt.meta?.changes ?? 0) === 0) {
-      return c.json({
-        received: true,
-        deduplicated: true,
-        duplicate: true,
-        eventId: evt.eventId,
-        statusApplied: already?.status_applied ?? "processing",
-      });
+      // Another delivery of this event is being handled right now. If it fails, only a retry can finish it.
+      c.header("Retry-After", "300");
+      return c.json({ error: { code: "event_in_progress", message: "This event is already being processed. Please retry shortly." }, eventId: evt.eventId }, 503);
     }
 
     let targetItemId: string | null = evt.payoutItemId ?? null;
@@ -11276,15 +11321,22 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       const itemRow = targetItemId
         ? await db
             .prepare(
-              `SELECT pi.status, a.env_mode
+              `SELECT pi.status, pi.external_transfer_id, a.env_mode
                FROM payout_items pi
                JOIN payout_batches pb ON pb.id = pi.batch_id
                JOIN affiliates a ON a.id = pi.affiliate_id
                WHERE pi.id = ? AND pi.org_id = ? AND pb.program_id = ?`,
             )
             .bind(targetItemId, wh.org_id, wh.program_id)
-            .first<{ status: string; env_mode: "live" | "test" }>()
+            .first<{ status: string; external_transfer_id: string | null; env_mode: "live" | "test" }>()
         : null;
+      // A reversal only counts for the transfer that paid the item, not for an earlier attempt's.
+      const otherTransfer = Boolean(
+        evt.action === "fail_unlock" &&
+          evt.externalTransferId?.startsWith("tr_") &&
+          itemRow?.external_transfer_id?.startsWith("tr_") &&
+          itemRow.external_transfer_id !== evt.externalTransferId,
+      );
 
       const whCtx: TenantContext = systemTenantContext(
         wh.org_id,
@@ -11302,11 +11354,30 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
             new URL(c.req.url).origin,
           );
           statusApplied = "settled";
+        } else if (itemRow?.status === "failed_unlocked") {
+          // The money was released (by a person or a sweep), and now the provider says it did arrive. Events can
+          // also come out of order, so nothing is booked by itself: the item says so and the log keeps it.
+          await db
+            .prepare("UPDATE payout_items SET failure_reason = ? WHERE id = ? AND org_id = ? AND status = 'failed_unlocked'")
+            .bind(
+              "The provider reported this payout as paid after it was returned to the partner's balance. Check with the provider before paying this partner again.",
+              targetItemId,
+              wh.org_id,
+            )
+            .run();
+          await service.writeAuditLog(db, wh.org_id, "system_workflow", "payout_provider_webhook", "payout_item.paid_after_release", "payout_item", targetItemId, {
+            provider: normProv,
+            eventId: evt.eventId,
+            externalTransferId: evt.externalTransferId ?? null,
+          });
+          statusApplied = "paid_after_release";
         } else {
           statusApplied = itemRow?.status ?? "not_found";
         }
       } else if (targetItemId && evt.action === "fail_unlock") {
-        if (itemRow && (itemRow.status === "locked" || itemRow.status === "sent")) {
+        if (otherTransfer) {
+          statusApplied = "ignored_other_transfer";
+        } else if (itemRow && (itemRow.status === "locked" || itemRow.status === "sent")) {
           await service.failAndUnlockPayoutItem(db, whCtx, targetItemId, evt.failureReason);
           statusApplied = "failed_unlocked";
         } else if (itemRow && itemRow.status === "settled") {
@@ -11447,9 +11518,17 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         409,
       );
     }
-    if (itemRow?.status === "sent" && body.confirmNotPaid !== true) {
+    if ((itemRow?.status === "sent" || itemRow?.status === "settled") && body.confirmNotPaid !== true) {
       return c.json(
-        { error: { code: "confirmation_required", message: "This payout was sent and may still arrive. Check with the provider, then send confirmNotPaid: true to unlock it." } },
+        {
+          error: {
+            code: "confirmation_required",
+            message:
+              itemRow.status === "settled"
+                ? "This payout is marked as paid. Check with the provider that the money came back, then send confirmNotPaid: true to return it to the partner's balance."
+                : "This payout was sent and may still arrive. Check with the provider, then send confirmNotPaid: true to unlock it.",
+          },
+        },
         409,
       );
     }
@@ -11486,10 +11565,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
                   CASE WHEN pr.status = 'locked_in_batch' AND pr.review_state = 'needs_review' THEN 1 ELSE 0 END AS needs_review
            FROM payout_requests pr
            JOIN affiliates a ON a.id = pr.affiliate_id
-           WHERE pr.org_id = ? AND pr.program_id = ?${after ? " AND (pr.requested_at < ? OR (pr.requested_at = ? AND pr.id < ?))" : ""}
+           WHERE pr.org_id = ? AND pr.program_id = ? AND COALESCE(a.env_mode, 'live') = ?${after ? " AND (pr.requested_at < ? OR (pr.requested_at = ? AND pr.id < ?))" : ""}
            ORDER BY pr.requested_at DESC, pr.id DESC LIMIT ?`,
         )
-        .bind(ctx.orgId, c.req.param("id"), ...(after ? [after.createdAt, after.createdAt, after.id] : []), listLimit + 1)
+        .bind(ctx.orgId, c.req.param("id"), ctx.envMode, ...(after ? [after.createdAt, after.createdAt, after.id] : []), listLimit + 1)
         .all<{ requested_at: number; id: string }>()
     ).results;
     const page = rows
@@ -11714,12 +11793,16 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         return { status: 409, body: { error: { code: "invalid_status", message: "This withdrawal request was already resolved." } } };
       }
     } else {
-      await db
+      const upd = await db
         .prepare(
           "UPDATE payout_requests SET status = 'rejected', note = ?, processed_at = ? WHERE id = ? AND org_id = ? AND status IN ('requested', 'held_missing_tax')",
         )
         .bind(note, now, reqId, ctx.orgId)
         .run();
+      // Approved or canceled meanwhile: nothing was declined, so nobody is told it was.
+      if ((upd.meta?.changes ?? 0) === 0) {
+        return { status: 409, body: { error: { code: "invalid_status", message: "This withdrawal request was already resolved." } } };
+      }
     }
     await service.dispatchAndLogEmail(db, {
       orgId: ctx.orgId,
@@ -11877,15 +11960,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const now = Date.now();
     // No 24-hour wait in test mode: only test money moves (see the batch payout route).
     if (pr.payout_updated_at != null && affEnv !== "test") {
-      const maxApprovedRow = await db
-        .prepare(
-          "SELECT MAX(updated_at) as max_ts FROM commissions WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND status = 'approved'",
-        )
-        .bind(ctx.orgId, pr.program_id, affEnv, pr.affiliate_id)
-        .first<{ max_ts: number | null }>()
-        .catch(() => null);
-      const effectiveNow = Math.max(now, maxApprovedRow?.max_ts ?? 0);
-      if (effectiveNow - pr.payout_updated_at < 86_400_000) {
+      if (now - pr.payout_updated_at < 86_400_000) {
         return c.json(
           {
             error: {
@@ -12021,6 +12096,17 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         { affiliateId: pr.affiliate_id, amountMinor, currency: pr.program_currency, previousStatus: pr.status },
       );
     }
+
+    await service.writeAuditLog(
+      db,
+      ctx.orgId,
+      ctx.actorType ?? "merchant_user",
+      ctx.actorId ?? "finance",
+      "payout_request.approved",
+      "payout_request",
+      reqId,
+      { affiliateId: pr.affiliate_id, payoutItemId: itemId, amountMinor, currency: pr.program_currency, rail },
+    );
 
     let disp: Awaited<ReturnType<typeof ports.payouts.dispatchBatch>>;
     let approveDispatchStarted = false;
@@ -12454,18 +12540,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
             effectiveInstantMode === "cloud_auto_payout" ? "cloud_auto_payout" : "byok_auto_payout",
           )
         : { allowed: true };
-    let effectiveInstantNow = now;
-    if (aff.payout_updated_at != null) {
-      const maxAppInst = await db
-        .prepare(
-          "SELECT MAX(updated_at) as max_ts FROM commissions WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND status = 'approved'",
-        )
-        .bind(claims.orgId, prog.id, affEnv, aff.id)
-        .first<{ max_ts: number | null }>()
-        .catch(() => null);
-      effectiveInstantNow = Math.max(now, maxAppInst?.max_ts ?? 0);
-    }
-    const payoutCoolingActive = Boolean(aff.payout_updated_at != null && effectiveInstantNow - aff.payout_updated_at < 86_400_000);
+    const payoutCoolingActive = Boolean(aff.payout_updated_at != null && now - aff.payout_updated_at < 86_400_000);
     if (
       initialStatus === "requested" &&
       !payoutCoolingActive &&

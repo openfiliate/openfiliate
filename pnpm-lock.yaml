@@ -227,8 +227,8 @@ importers:
         specifier: ^8.21.2
         version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       hono:
-        specifier: ^4.7.5
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.28
       lucide-react:
         specifier: ^0.487.0
         version: 0.487.0(react@19.3.1)
@@ -240,7 +240,7 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@cloudflare/vite-plugin':
-        specifier: rc
+        specifier: 2.0.0-rc.10
         version: 2.0.0-rc.10(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(tsx@4.23.15))(workerd@1.20261203.1)
       '@types/react':
         specifier: ^19.1.0
@@ -283,8 +283,8 @@ importers:
         specifier: workspace:*
         version: link:../../sdks/tracking-script
       hono:
-        specifier: ^4.7.5
-        version: 4.13.23
+        specifier: ^4.13.26
+        version: 4.13.28
       zod:
         specifier: ^4.6.6
         version: 4.6.6
@@ -1746,8 +1746,8 @@ packages:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   isbot@5.2.5:
@@ -3090,7 +3090,7 @@ snapshots:
 
   gensync@1.0.0-beta.2: {}
 
-  hono@4.13.23: {}
+  hono@4.13.28: {}
 
   isbot@5.2.5: {}
 

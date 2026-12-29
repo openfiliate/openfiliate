@@ -255,7 +255,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Datenbank und Ledger sichern",
           "paragraphs": [
             "Deine Daten liegen an zwei Orten: in der D1-Datenbank (Programme, Partner, Klicks, Verkäufe, Einstellungen) und in je einem Durable Object pro Programm und Modus, das das Ledger enthält (Salden und Journalbuchungen). D1 Time Travel und `wrangler d1 export` erfassen nur die D1-Datenbank, **nicht** die Ledger-Durable-Objects. Sichere beides.",
-            "Das Export-Bundle (`GET /v1/export-bundle`) enthält die D1-Daten plus den vollständigen Ledger-Stand jedes Programms, live und test. Dafür brauchst du einen workspaceweiten Secret Key mit `developers:write`; bewahre die Datei an einem privaten Ort auf, da sie personenbezogene Daten enthält. Führe beide Exporte nach Zeitplan aus (zum Beispiel als täglichen CI-Job) und vor jedem Upgrade. D1 Time Travel kann die Datenbank auf jede Minute der letzten 30 Tage zurücksetzen; für die Wiederherstellung eines Ledgers brauchst du das Export-Bundle (importiere es in eine neue Instanz oder in OpenFiliate Cloud)."
+            "Das Export-Bundle (`GET /v1/export-bundle`) enthält die D1-Daten plus den vollständigen Ledger-Stand jedes Programms, live und test. Dafür brauchst du einen workspaceweiten Secret Key mit `developers:write`, `ledger:read`, `payouts:execute`; bewahre die Datei an einem privaten Ort auf, da sie personenbezogene Daten enthält. Führe beide Exporte nach Zeitplan aus (zum Beispiel als täglichen CI-Job) und vor jedem Upgrade. D1 Time Travel kann die Datenbank auf jede Minute der letzten 30 Tage zurücksetzen; für die Wiederherstellung eines Ledgers brauchst du das Export-Bundle (importiere es in eine neue Instanz oder in OpenFiliate Cloud)."
           ]
         },
         "upgrade-steps": {
@@ -625,7 +625,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Sauvegarder la base de données et le grand livre",
           "paragraphs": [
             "Vos données se trouvent à deux endroits : la base de données D1 (programmes, partenaires, clics, ventes, paramètres) et un Durable Object par programme et par mode qui contient le grand livre (soldes et écritures comptables). D1 Time Travel et `wrangler d1 export` ne couvrent que la base de données D1, **pas** les Durable Objects du grand livre. Sauvegardez les deux.",
-            "Le bundle d’export (`GET /v1/export-bundle`) contient les données D1 ainsi que l’état complet du grand livre de chaque programme, en live et en test. Il nécessite une clé secrète valable pour tout l’espace de travail avec `developers:write` ; conservez le fichier en lieu sûr, car il contient des données personnelles. Planifiez les deux exports (par exemple une tâche CI quotidienne) et lancez-les avant chaque mise à jour. D1 Time Travel peut restaurer la base de données à n’importe quelle minute des 30 derniers jours ; restaurer un grand livre nécessite le bundle d’export (importez-le dans une nouvelle instance ou dans OpenFiliate Cloud)."
+            "Le bundle d’export (`GET /v1/export-bundle`) contient les données D1 ainsi que l’état complet du grand livre de chaque programme, en live et en test. Il nécessite une clé secrète valable pour tout l’espace de travail avec `developers:write`, `ledger:read`, `payouts:execute` ; conservez le fichier en lieu sûr, car il contient des données personnelles. Planifiez les deux exports (par exemple une tâche CI quotidienne) et lancez-les avant chaque mise à jour. D1 Time Travel peut restaurer la base de données à n’importe quelle minute des 30 derniers jours ; restaurer un grand livre nécessite le bundle d’export (importez-le dans une nouvelle instance ou dans OpenFiliate Cloud)."
           ]
         },
         "upgrade-steps": {
@@ -995,7 +995,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Copia de seguridad de la base de datos y del libro mayor",
           "paragraphs": [
             "Tus datos están en dos sitios: la base de datos D1 (programas, socios, clics, ventas, configuración) y un Durable Object por programa y modo que guarda el libro mayor (saldos y asientos contables). D1 Time Travel y `wrangler d1 export` solo cubren la base de datos D1, **no** los Durable Objects del libro mayor. Haz copia de seguridad de ambos.",
-            "El paquete de exportación (`GET /v1/export-bundle`) contiene los datos de D1 y el estado completo del libro mayor de cada programa, en modo live y test. Necesita una clave secreta de todo el espacio de trabajo con `developers:write`; guarda el archivo en un lugar privado, ya que contiene datos personales. Programa ambas exportaciones (por ejemplo, un job de CI diario) y ejecútalas antes de cada actualización. D1 Time Travel puede restaurar la base de datos a cualquier minuto de los últimos 30 días; para restaurar un libro mayor necesitas el paquete de exportación (impórtalo en una instancia nueva o en OpenFiliate Cloud)."
+            "El paquete de exportación (`GET /v1/export-bundle`) contiene los datos de D1 y el estado completo del libro mayor de cada programa, en modo live y test. Necesita una clave secreta de todo el espacio de trabajo con `developers:write`, `ledger:read`, `payouts:execute`; guarda el archivo en un lugar privado, ya que contiene datos personales. Programa ambas exportaciones (por ejemplo, un job de CI diario) y ejecútalas antes de cada actualización. D1 Time Travel puede restaurar la base de datos a cualquier minuto de los últimos 30 días; para restaurar un libro mayor necesitas el paquete de exportación (impórtalo en una instancia nueva o en OpenFiliate Cloud)."
           ]
         },
         "upgrade-steps": {
@@ -1365,7 +1365,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Faça backup do banco de dados e do ledger",
           "paragraphs": [
             "Seus dados ficam em dois lugares: o banco de dados D1 (programas, parceiros, cliques, vendas, configurações) e um Durable Object por programa e modo que guarda o ledger (saldos e lançamentos contábeis). O D1 Time Travel e o `wrangler d1 export` cobrem apenas o banco de dados D1, **não** os Durable Objects do ledger. Faça backup dos dois.",
-            "O pacote de exportação (`GET /v1/export-bundle`) contém os dados do D1 mais o estado completo do ledger de cada programa, em produção e em teste. Ele exige uma chave secreta válida para todo o workspace com `developers:write`; guarde o arquivo em local privado, pois ele contém dados pessoais. Execute as duas exportações de forma agendada (por exemplo, um job diário de CI) e antes de cada upgrade. O D1 Time Travel pode restaurar o banco de dados para qualquer minuto dos últimos 30 dias; restaurar um ledger exige o pacote de exportação (importe-o em uma nova instância ou no OpenFiliate Cloud)."
+            "O pacote de exportação (`GET /v1/export-bundle`) contém os dados do D1 mais o estado completo do ledger de cada programa, em produção e em teste. Ele exige uma chave secreta válida para todo o workspace com `developers:write`, `ledger:read`, `payouts:execute`; guarde o arquivo em local privado, pois ele contém dados pessoais. Execute as duas exportações de forma agendada (por exemplo, um job diário de CI) e antes de cada upgrade. O D1 Time Travel pode restaurar o banco de dados para qualquer minuto dos últimos 30 dias; restaurar um ledger exige o pacote de exportação (importe-o em uma nova instância ou no OpenFiliate Cloud)."
           ]
         },
         "upgrade-steps": {
@@ -1735,7 +1735,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "データベースと台帳をバックアップする",
           "paragraphs": [
             "データは 2 か所にあります。D1 データベース（プログラム、パートナー、クリック、売上、設定）と、プログラムとモードごとに 1 つずつあり台帳（残高と仕訳）を保持する Durable Object です。D1 Time Travel と `wrangler d1 export` の対象は D1 データベースだけで、台帳の Durable Objects は**含まれません**。両方をバックアップしてください。",
-            "エクスポートバンドル（`GET /v1/export-bundle`）には、D1 のデータに加えて、全プログラムの台帳の完全な状態（本番とテストの両方）が含まれます。`developers:write` を持つワークスペース全体のシークレットキーが必要です。個人データを含むため、ファイルは非公開の場所に保管してください。両方のエクスポートを定期的に（例：毎日の CI ジョブで）実行し、アップグレードの前にも必ず実行してください。D1 Time Travel では過去 30 日間の任意の時点（分単位）にデータベースを復元できます。台帳の復元にはエクスポートバンドルが必要です（新しいインスタンスまたは OpenFiliate Cloud にインポートします）。"
+            "エクスポートバンドル（`GET /v1/export-bundle`）には、D1 のデータに加えて、全プログラムの台帳の完全な状態（本番とテストの両方）が含まれます。`developers:write`, `ledger:read`, `payouts:execute` を持つワークスペース全体のシークレットキーが必要です。個人データを含むため、ファイルは非公開の場所に保管してください。両方のエクスポートを定期的に（例：毎日の CI ジョブで）実行し、アップグレードの前にも必ず実行してください。D1 Time Travel では過去 30 日間の任意の時点（分単位）にデータベースを復元できます。台帳の復元にはエクスポートバンドルが必要です（新しいインスタンスまたは OpenFiliate Cloud にインポートします）。"
           ]
         },
         "upgrade-steps": {
@@ -2105,7 +2105,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "데이터베이스와 원장 백업",
           "paragraphs": [
             "데이터는 두 곳에 있습니다. D1 데이터베이스(프로그램, 파트너, 클릭, 판매, 설정)와, 프로그램 및 모드마다 하나씩 있으며 원장(잔액과 분개)을 보관하는 Durable Object입니다. D1 Time Travel과 `wrangler d1 export`는 D1 데이터베이스만 다루며 원장 Durable Objects는 **포함하지 않습니다**. 둘 다 백업하세요.",
-            "내보내기 번들(`GET /v1/export-bundle`)에는 D1 데이터와 모든 프로그램의 전체 원장 상태(라이브와 테스트 모두)가 들어 있습니다. `developers:write` 권한이 있는 워크스페이스 전체 시크릿 키가 필요합니다. 개인 데이터가 담겨 있으므로 파일은 비공개 장소에 보관하세요. 두 가지 내보내기를 정기적으로(예: 매일 실행되는 CI 작업) 그리고 업그레이드할 때마다 그 전에 실행하세요. D1 Time Travel은 최근 30일 이내의 어느 분 단위 시점으로든 데이터베이스를 복원할 수 있습니다. 원장을 복원하려면 내보내기 번들이 필요합니다(새 인스턴스나 OpenFiliate Cloud로 가져오기)."
+            "내보내기 번들(`GET /v1/export-bundle`)에는 D1 데이터와 모든 프로그램의 전체 원장 상태(라이브와 테스트 모두)가 들어 있습니다. `developers:write`, `ledger:read`, `payouts:execute` 권한이 있는 워크스페이스 전체 시크릿 키가 필요합니다. 개인 데이터가 담겨 있으므로 파일은 비공개 장소에 보관하세요. 두 가지 내보내기를 정기적으로(예: 매일 실행되는 CI 작업) 그리고 업그레이드할 때마다 그 전에 실행하세요. D1 Time Travel은 최근 30일 이내의 어느 분 단위 시점으로든 데이터베이스를 복원할 수 있습니다. 원장을 복원하려면 내보내기 번들이 필요합니다(새 인스턴스나 OpenFiliate Cloud로 가져오기)."
           ]
         },
         "upgrade-steps": {
@@ -2475,7 +2475,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "备份数据库和账本",
           "paragraphs": [
             "你的数据存放在两个地方：D1 数据库（计划、合作伙伴、点击、销售、设置），以及每个计划在每种模式下各一个、保存账本（余额和日记账分录）的 Durable Object。D1 Time Travel 和 `wrangler d1 export` 只覆盖 D1 数据库，**不**包括账本 Durable Objects。两者都要备份。",
-            "导出包（`GET /v1/export-bundle`）包含 D1 数据，以及每个计划正式和测试模式下完整的账本状态。它需要一个具有 `developers:write` 权限的工作区级私密密钥；导出文件包含个人数据，请妥善私密保存。请定期运行这两种导出（例如每日 CI 任务），并在每次升级前运行。D1 Time Travel 可以把数据库恢复到过去 30 天内的任意一分钟；恢复账本则需要导出包（将其导入新实例或 OpenFiliate Cloud）。"
+            "导出包（`GET /v1/export-bundle`）包含 D1 数据，以及每个计划正式和测试模式下完整的账本状态。它需要一个具有 `developers:write`, `ledger:read`, `payouts:execute` 权限的工作区级私密密钥；导出文件包含个人数据，请妥善私密保存。请定期运行这两种导出（例如每日 CI 任务），并在每次升级前运行。D1 Time Travel 可以把数据库恢复到过去 30 天内的任意一分钟；恢复账本则需要导出包（将其导入新实例或 OpenFiliate Cloud）。"
           ]
         },
         "upgrade-steps": {
@@ -2845,7 +2845,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "備份資料庫與帳本",
           "paragraphs": [
             "你的資料存放在兩個地方：D1 資料庫（計畫、合作夥伴、點擊、銷售、設定），以及每個計畫在每種模式下各一個、存放帳本（餘額與日記帳分錄）的 Durable Object。D1 Time Travel 與 `wrangler d1 export` 只涵蓋 D1 資料庫，**不**包含帳本 Durable Objects。兩者都要備份。",
-            "匯出套件（`GET /v1/export-bundle`）包含 D1 資料，以及每個計畫正式與測試模式下完整的帳本狀態。它需要一把具有 `developers:write` 權限的工作區層級私密金鑰；匯出檔案含有個人資料，請存放在不公開的地方。請排程定期執行這兩種匯出（例如每日的 CI 工作），並在每次升級前執行。D1 Time Travel 可將資料庫還原到過去 30 天內的任一分鐘；還原帳本則需要匯出套件（將它匯入新的執行個體或 OpenFiliate Cloud）。"
+            "匯出套件（`GET /v1/export-bundle`）包含 D1 資料，以及每個計畫正式與測試模式下完整的帳本狀態。它需要一把具有 `developers:write`, `ledger:read`, `payouts:execute` 權限的工作區層級私密金鑰；匯出檔案含有個人資料，請存放在不公開的地方。請排程定期執行這兩種匯出（例如每日的 CI 工作），並在每次升級前執行。D1 Time Travel 可將資料庫還原到過去 30 天內的任一分鐘；還原帳本則需要匯出套件（將它匯入新的執行個體或 OpenFiliate Cloud）。"
           ]
         },
         "upgrade-steps": {
@@ -3215,7 +3215,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "النسخ الاحتياطي لقاعدة البيانات والدفتر المحاسبي",
           "paragraphs": [
             "تُحفظ بياناتك في مكانين: قاعدة بيانات D1 (البرامج والشركاء والنقرات والمبيعات والإعدادات)، وDurable Object واحد لكل برنامج ولكل وضع يحتفظ بالدفتر المحاسبي (الأرصدة وقيود اليومية). لا يغطي D1 Time Travel ولا `wrangler d1 export` إلا قاعدة بيانات D1، و**لا** يشملان Durable Objects الخاصة بالدفتر. انسخ الاثنين احتياطيًا.",
-            "تحتوي حزمة التصدير (`GET /v1/export-bundle`) على بيانات D1 بالإضافة إلى الحالة الكاملة لدفتر كل برنامج، في الوضعين المباشر والتجريبي. تتطلب مفتاحًا سريًا على مستوى مساحة العمل بصلاحية `developers:write`؛ واحفظ الملف في مكان خاص لأنه يحتوي على بيانات شخصية. شغّل عمليتي التصدير وفق جدول منتظم (مثل مهمة CI يومية) وقبل كل ترقية. يستطيع D1 Time Travel استعادة قاعدة البيانات إلى أي دقيقة خلال آخر 30 يومًا؛ أما استعادة الدفتر فتحتاج إلى حزمة التصدير (استوردها إلى نسخة جديدة أو إلى OpenFiliate Cloud)."
+            "تحتوي حزمة التصدير (`GET /v1/export-bundle`) على بيانات D1 بالإضافة إلى الحالة الكاملة لدفتر كل برنامج، في الوضعين المباشر والتجريبي. تتطلب مفتاحًا سريًا على مستوى مساحة العمل بصلاحية `developers:write`, `ledger:read`, `payouts:execute`؛ واحفظ الملف في مكان خاص لأنه يحتوي على بيانات شخصية. شغّل عمليتي التصدير وفق جدول منتظم (مثل مهمة CI يومية) وقبل كل ترقية. يستطيع D1 Time Travel استعادة قاعدة البيانات إلى أي دقيقة خلال آخر 30 يومًا؛ أما استعادة الدفتر فتحتاج إلى حزمة التصدير (استوردها إلى نسخة جديدة أو إلى OpenFiliate Cloud)."
           ]
         },
         "upgrade-steps": {

@@ -2607,7 +2607,7 @@ export function DevelopersCloudTab({
               type="button"
               className="of-btn of-btn-primary of-btn-sm"
               style={{ alignSelf: "flex-start" }}
-              disabled={!rbac.canWriteDevelopers || isLocked("export-bundle")}
+              disabled={!rbac.canWriteDevelopers || !rbac.canExecutePayouts || isLocked("export-bundle")}
               onClick={() =>
                 void runLocked("export-bundle", async () => {
                   try {

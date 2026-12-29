@@ -230,6 +230,12 @@ export interface PayoutDispatchItem {
   taxVerified?: boolean;
   countryCode?: string | null;
   ytdPaidUsdMinor?: number;
+  /**
+   * Set when this item must not be sent (for example the partner's payout details changed after the
+   * run was created). The adapter returns it as `failed_unlocked` with this reason, unless it was
+   * already sent, and never counts it as paid out of the run's funding.
+   */
+  blockedReason?: string | null;
 }
 
 export interface PayoutDispatchResult {
