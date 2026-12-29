@@ -62,7 +62,7 @@ import {
   runIdempotentWorkflowStart,
   type OpenFiliateQueueEvent,
 } from "@openfiliate/api-engine";
-import { applyDataPlaneSchema, type AffiliateRow, type ProgramRow } from "@openfiliate/db";
+import { applyDataPlaneSchema, resumeLedgerIntents, type AffiliateRow, type ProgramRow } from "@openfiliate/db";
 import {
   CouponCoordinatorDO,
   LiveStreamDO,
@@ -1372,6 +1372,13 @@ export default {
       } catch (err) {
         console.error("[scheduled] re-encryption sweep failed:", err instanceof Error ? err.message : err);
       }
+
+      // Ledger entries an interrupted request left behind, before anything below reads or pays balances.
+      await resumeLedgerIntents(env.DB, (orgId, programId, envMode) => service.getLedgerDO(orgId, programId, envMode), now)
+        .then((r) => {
+          if (r.stale > 0) console.error(JSON.stringify({ message: "ops_alert", kind: "ledger_intents_stuck", ...r }));
+        })
+        .catch((err) => console.error("[scheduled] ledger repair failed:", err instanceof Error ? err.message : err));
 
       for (const p of programs.results ?? []) {
         // One program's failure (a bad commission row, a provider outage) must never stop the

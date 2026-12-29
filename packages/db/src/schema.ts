@@ -1400,6 +1400,18 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     UNIQUE(org_id, program_id, external_event_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_pending_wh_refunds_order ON pending_webhook_refunds(org_id, program_id, env_mode, external_order_id)`,
+  // Ledger entries a request is about to post, written with the commission change they belong to and removed
+  // once posted (see ledger-intents.ts). Normally empty.
+  `CREATE TABLE IF NOT EXISTS ledger_post_intents (
+    idempotency_key TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    env_mode TEXT NOT NULL DEFAULT 'live',
+    posts_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    taken_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (org_id, program_id, env_mode, idempotency_key)
+  )`,
 ];
 
 /**
@@ -1528,6 +1540,7 @@ export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_bonus_awards_affiliate ON milestone_bonus_awards(affiliate_id)",
   "CREATE INDEX IF NOT EXISTS idx_bonus_awards_commission ON milestone_bonus_awards(commission_id)",
   "CREATE INDEX IF NOT EXISTS idx_bonus_awards_org ON milestone_bonus_awards(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_post_intents_queue ON ledger_post_intents(taken_at, created_at)",
   "CREATE INDEX IF NOT EXISTS idx_milestone_bonuses_org ON milestone_bonuses(org_id, program_id)",
   "CREATE INDEX IF NOT EXISTS idx_operation_idempotency_org ON operation_idempotency(org_id)",
   "CREATE INDEX IF NOT EXISTS idx_order_aliases_alias ON order_aliases(alias_id, org_id)",
@@ -1622,7 +1635,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.2";
+export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.3";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**

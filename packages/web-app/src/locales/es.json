@@ -3773,7 +3773,6 @@
     "self_referral_email": "El correo del comprador coincide con el del socio",
     "self_referral_company_domain": "El dominio de correo de empresa del comprador coincide con el del socio",
     "self_referral_customer_id": "La cuenta del comprador es la del propio socio",
-    "self_referral_card_fingerprint": "Misma tarjeta de pago que el socio",
     "self_referral_ip_subnet": "Misma red de casa u oficina que el socio",
     "coupon_scraper_referrer": "El código promocional vino de un sitio o extensión de cupones",
     "coupon_velocity_leak_spike": "Aumento repentino de usos del código promocional (posible filtración)",

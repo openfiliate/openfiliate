@@ -27,14 +27,12 @@ export interface FraudEvaluationInput {
   buyerEmail?: string | null;
   buyerExternalId?: string | null;
   buyerIpSubnet?: string | null;
-  buyerCardFingerprint?: string | null;
   affiliateEmail: string;
   affiliateNormalizedEmail: string;
   affiliatePayoutEmail?: string | null;
   affiliatePayoutNormalizedEmail?: string | null;
   affiliateExternalId?: string | null;
   affiliateLastIpSubnet?: string | null;
-  affiliateKnownCardFingerprints?: string[];
   sharedPayoutAffiliateIds?: string[];
   affiliateIsApprovedAgency?: boolean;
   referrerDomain?: string | null;
@@ -112,22 +110,12 @@ export function evaluateConversionFraud(input: FraudEvaluationInput): FraudEvalu
     }
   }
 
-  // 2. Direct Self-Referral: External ID or Stripe Card Fingerprint
+  // 2. Direct Self-Referral: External ID
   if (input.buyerExternalId && input.affiliateExternalId && input.buyerExternalId === input.affiliateExternalId) {
     signals.push({
       ruleCode: "self_referral_customer_id",
       points: 100,
       evidence: { externalId: input.buyerExternalId },
-    });
-  }
-  if (
-    input.buyerCardFingerprint &&
-    input.affiliateKnownCardFingerprints?.includes(input.buyerCardFingerprint)
-  ) {
-    signals.push({
-      ruleCode: "self_referral_card_fingerprint",
-      points: 100,
-      evidence: { cardFingerprint: input.buyerCardFingerprint },
     });
   }
 

@@ -943,8 +943,9 @@ export function parseWooCommerceWebhook(
   const billing = (payload.billing as Record<string, unknown> | undefined) ?? {};
   const buyerEmail = typeof billing.email === "string" && billing.email.trim() ? billing.email.trim() : null;
   const customerId = Number(payload.customer_id ?? 0);
-  const customerExternalId =
-    customerId > 0 ? `wc_${siteKey ? `${siteKey}_` : ""}${customerId}` : buyerEmail ? `wc_guest_${buyerEmail.toLowerCase()}` : `wc_ord_${orderId}`;
+  // A guest is known by the order. An id made from the email could be registered in advance by anyone who
+  // knows it; the email itself still brings a returning guest back to the same customer (service.ts).
+  const customerExternalId = customerId > 0 ? `wc_${siteKey ? `${siteKey}_` : ""}${customerId}` : `wc_ord_${orderId}`;
 
   // WooCommerce sends amounts as decimal strings ("19.99"): each is read exactly into minor units and
   // all arithmetic below is on integers.

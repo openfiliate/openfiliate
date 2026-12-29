@@ -3773,7 +3773,6 @@
     "self_referral_email": "구매자 이메일이 파트너와 일치",
     "self_referral_company_domain": "구매자의 회사 이메일 도메인이 파트너와 일치",
     "self_referral_customer_id": "구매자 계정이 파트너 본인의 계정",
-    "self_referral_card_fingerprint": "파트너와 같은 결제 카드",
     "self_referral_ip_subnet": "파트너와 같은 집 또는 사무실 네트워크",
     "coupon_scraper_referrer": "프로모션 코드가 쿠폰 사이트나 확장 프로그램에서 유입",
     "coupon_velocity_leak_spike": "프로모션 코드 사용량 급증(유출 가능성)",

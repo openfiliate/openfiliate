@@ -1985,8 +1985,8 @@ describe("OpenFiliate Integrations & SDKs", () => {
     expect(splitBanned.winners[0]!.affiliateId).toBe("aff_maya");
     expect(splitBanned.winners[0]!.shareBps).toBe(5000);
 
-    // 3. USDC payout rail converts non-USD (10,000 JPY -> $67.00 -> 67.00 USDC) instead of sending 10,000 USDC!
-    let capturedUsdcBody: Record<string, unknown> = {};
+    // 3. USDC payout rail never sends a JPY balance: not as 10,000 USDC, and not at a made-up exchange rate
+    let usdcTransfers = 0;
     const jpyUsdcRes = await executeUsdcPayoutItem({
       apiBase: "https://treasury.example",
       apiKey: "usdc_sec_test",
@@ -2000,14 +2000,14 @@ describe("OpenFiliate Integrations & SDKs", () => {
         currency: "JPY",
         payoutRail: "crypto_usdc",
       },
-      fetchImpl: async (_url, init) => {
-        capturedUsdcBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      fetchImpl: async () => {
+        usdcTransfers++;
         return new Response(JSON.stringify({ txHash: "0xabc123def456" }), { status: 201 });
       },
     });
-    expect(jpyUsdcRes.status).toBe("settled");
-    expect(capturedUsdcBody.amount).toBe("67.00");
-    expect(capturedUsdcBody.currency).toBe("USDC");
+    expect(jpyUsdcRes.status).toBe("failed_unlocked");
+    expect(jpyUsdcRes.failureReason).toContain("only available for USD balances");
+    expect(usdcTransfers).toBe(0);
 
     // 4. End-to-end SQLite D1 + Ledger harness: Cross-source order dedup, signed Passport-Tax-Token & Approve/Cancel Payout Requests
     const sqlite = new DatabaseSync(":memory:");
@@ -3340,7 +3340,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
       .first<{ s: number }>();
     expect(approvedSum?.s).toBe(1000);
 
-    // Run payout batch for ¥1,000 JPY & export `?format=usdc` -> MUST FX-convert ¥1,000 JPY (~$6.70 USDC) on Polygon!
+    // Run payout batch for ¥1,000 JPY & export `?format=usdc` -> refused, there is no exchange rate for a USDC amount
     const pbtRes = await app.request("http://localhost/v1/payout-batches", {
       method: "POST",
       headers: adminHeaders,
@@ -3352,12 +3352,11 @@ describe("OpenFiliate Integrations & SDKs", () => {
     // Payment files only list items still due to be paid (a settled item is never exported again), so
     // look at the item while it is still waiting to be sent.
     await memDb.prepare("UPDATE payout_items SET status = 'sent' WHERE batch_id = ?").bind(batchId).run();
-    const usdcCsvRes = await app.request(`http://localhost/v1/payout-batches/${batchId}/export.csv?format=usdc`, {
-      headers: adminHeaders,
-    });
-    const usdcCsv = await usdcCsvRes.text();
-    expect(usdcCsv).toContain(",6.70,POLYGON,");
-    expect(usdcCsv).not.toContain("1000.00");
+    const exportUsdc = () => app.request(`http://localhost/v1/payout-batches/${batchId}/export.csv?format=usdc`, { headers: adminHeaders });
+    expect((await exportUsdc()).status).toBe(409);
+    // The same item in dollars is exported, on the network saved with the wallet.
+    await memDb.prepare("UPDATE payout_items SET currency = 'USD' WHERE batch_id = ?").bind(batchId).run();
+    expect(await (await exportUsdc()).text()).toContain(",10.00,POLYGON,");
     expect((await realLedgerDo.auditLedgerIntegrity()).balanced).toBe(true);
   });
 

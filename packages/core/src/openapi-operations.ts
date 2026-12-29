@@ -227,7 +227,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     body: ref("IdentifyRequest"),
     responses: {
       "200": { description: "Attribution result", schema: ref("IdentifyResponse") },
-      "400": "`missing_external_id`",
+      "400": "`missing_external_id` / `reserved_customer_id`",
       "401": "`identity_verification_failed`: the program requires `identitySignature` = hex HMAC-SHA256(identify secret, externalId), computed on your server",
       "403": "`program_inactive`",
     },

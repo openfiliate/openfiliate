@@ -504,7 +504,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           required: ["handle"],
           properties: {
             handle: { type: "string", description: "Affiliate referral handle or legacy Tapfiliate ref" },
-            landingUrl: { type: "string", format: "uri" },
+            landingUrl: { type: "string", format: "uri", description: "Stored without its query, except campaign tags (`utm_*`) and ad click ids." },
             referrer: { type: ["string", "null"] },
             sub1: { type: "string", maxLength: 128 },
             sub2: { type: "string", maxLength: 128 },
@@ -521,7 +521,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           required: ["code"],
           properties: {
             code: { type: "string", examples: ["MAYA20"] },
-            landingUrl: { type: "string", format: "uri" },
+            landingUrl: { type: "string", format: "uri", description: "Stored without its query, except campaign tags (`utm_*`) and ad click ids." },
             referrer: { type: ["string", "null"] },
           },
         },
@@ -683,7 +683,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
               description:
                 "Deterministic StoreKit 2 `appleAppAccountTokenUuid`, Play `googleObfuscatedAccountId`, and offer payload; or `valid: false` with `reason`",
             },
-            "400": { description: "`validation_failed` (missing `code` or customer id)", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
+            "400": { description: "`validation_failed` (missing `code` or customer id) / `reserved_customer_id` (a publishable key sent an id a store connection makes, such as `wc_cus_5`)", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
             "401": {
               description: "`identity_verification_failed`: the program requires `identitySignature` on app/browser redemptions",
               content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } },
@@ -710,7 +710,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           },
           responses: {
             "200": { description: "Attribution result (`attributed: false` when nothing to credit)", content: { "application/json": { schema: { $ref: "#/components/schemas/IdentifyResponse" } } } },
-            "400": { description: "`missing_external_id`", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
+            "400": { description: "`missing_external_id` / `reserved_customer_id` (a publishable key sent an id a store connection makes, such as `wc_cus_5`)", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
             "401": {
               description: "`identity_verification_failed`: send `identitySignature` = hex HMAC-SHA256(identify secret, externalId) from your server",
               content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } },

@@ -3773,7 +3773,6 @@
     "self_referral_email": "买家邮箱与合作伙伴的一致",
     "self_referral_company_domain": "买家的公司邮箱域名与合作伙伴的一致",
     "self_referral_customer_id": "买家账户是合作伙伴本人的",
-    "self_referral_card_fingerprint": "与合作伙伴使用同一张支付卡",
     "self_referral_ip_subnet": "与合作伙伴处于同一家庭或办公网络",
     "coupon_scraper_referrer": "优惠码来自优惠券网站或浏览器插件",
     "coupon_velocity_leak_spike": "优惠码使用量突增（可能已泄露）",

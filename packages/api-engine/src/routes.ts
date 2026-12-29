@@ -108,6 +108,9 @@ import {
   visitorNeedsConsent,
   classifyDevice,
   classifyTrafficChannel,
+  clickLandingUrl,
+  CONNECTOR_CUSTOMER_ID_ERROR,
+  isConnectorCustomerId,
   extractUtmTags,
   nullIfMissingSchema,
 } from "@openfiliate/core";
@@ -375,7 +378,7 @@ const BROWSER_EMAILS_PER_CLICK = 3;
  * With signed identify the brand's server has to vouch for it: the signed customer id is that email, or
  * `emailSignature` signs it. Without, one click may attach emails to a few customers only.
  */
-async function browserEmailUsable(
+export async function browserEmailUsable(
   db: D1Database,
   bindings: { SIGNING_SECRET?: string },
   req: Request,
@@ -402,7 +405,7 @@ async function browserEmailUsable(
   return (used?.n ?? 0) < BROWSER_EMAILS_PER_CLICK;
 }
 
-async function signedIdentifyProblem(
+export async function signedIdentifyProblem(
   db: D1Database,
   bindings: { SIGNING_SECRET?: string },
   req: Request,
@@ -479,15 +482,16 @@ export function sanitizeTaxProfileRow<T extends Record<string, unknown>>(
 
 /**
  * What a session that isn't the partner's own sign-in may see of their tax form: whether there is one and
- * where it stands. A teammate previewing the portal, or an app the brand signed in, never reads the legal
- * name, birth date, address or tax number.
+ * where it stands. A teammate previewing the portal, an app the brand signed in, and an app or AI assistant the
+ * partner connected never read the legal name, birth date, address or tax number.
  */
 export function taxProfileForSession(
   row: Record<string, unknown> | null | undefined,
-  claims: { impersonatedBy?: string; mintedBy?: string },
+  claims: { impersonatedBy?: string; mintedBy?: string; jti?: string; oauthScopes?: unknown; mcpToken?: string },
 ): Record<string, unknown> | null {
   const safe = sanitizeTaxProfileRow(row);
-  if (!safe || !(claims.impersonatedBy || claims.mintedBy)) return safe;
+  const partnerSignedIn = !(claims.impersonatedBy || claims.mintedBy || claims.jti || claims.oauthScopes != null || claims.mcpToken);
+  if (!safe || partnerSignedIn) return safe;
   const visible = ["affiliate_id", "program_id", "tax_form_type", "status", "verified_at", "expires_at", "created_at", "updated_at", "has_encrypted_tin"];
   return { ...Object.fromEntries(visible.filter((k) => k in safe).map((k) => [k, (safe as Record<string, unknown>)[k]])), identity_hidden: true };
 }
@@ -627,11 +631,12 @@ export async function authenticatePortalAffiliate(
     }
   }
   // Apps the partner connected with OAuth act for the partner, even with `portal:write`, but never
-  // change where the partner is paid, sign-in security, the team, the postback or the account itself.
+  // change where the partner is paid, sign-in security, the team, the postback or the account itself, and
+  // never sign for the partner: tax forms and agreements carry a personal signature.
   // (Switching between the partner's own programs stays allowed: it keeps the grant's scopes.)
-  if (isMutationMethod && (Array.isArray(claims.oauthScopes) || claims.jti) && c.req.raw) {
+  if (isMutationMethod && (claims.oauthScopes != null || claims.jti || claims.mcpToken) && c.req.raw) {
     const oauthPath = routePath(c.req.raw);
-    if (/^\/portal\/api\/(payout-settings|payouts\/stripe-connect|2fa|team|postback|account)(\/|$)/.test(oauthPath) || (oauthPath === "/portal/api/me" && reqMethod === "PATCH")) {
+    if (/^\/portal\/api\/(payout-settings|payouts\/stripe-connect|2fa|team|postback|account|tax-profile|contracts)(\/|$)/.test(oauthPath) || (oauthPath === "/portal/api/me" && reqMethod === "PATCH")) {
       return {
         ok: false,
         status: 403,
@@ -2096,9 +2101,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
 
     // Persist incoming request URL query params on landing_url so paid-search brand bidding (gclid, msclkid, utm_*) is caught!
-    const storedLandingUrl = (
-      url.search ? `${link.destination_url}${link.destination_url.includes("?") ? "&" : "?"}${url.search.slice(1)}` : link.destination_url
-    ).slice(0, 2048);
+    const page = link.destination_url.split("#", 1)[0]!;
+    const storedLandingUrl = clickLandingUrl(url.search ? `${page}${page.includes("?") ? "&" : "?"}${url.search.slice(1)}` : page);
 
     // Campaign tags come from the visitor's link first, then the destination's own tags. Device is a
     // coarse class (never the user agent itself).
@@ -2420,13 +2424,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     // The request address lets the shipped local-dev secret work on localhost only (never in production).
     const ipHashSecret = resolveVerifiedSigningSecret(bindings.SIGNING_SECRET, { requestUrl: c.req.raw.url });
     const ipSubnetHash = ipSubnet ? await hmacSha256Hex(ipHashSecret, `ip_subnet:${ctx.orgId}:${ipSubnet}`) : null;
+    const landingUrl = clickLandingUrl(body.landingUrl);
     // The same page load reported twice (a Shopify web pixel and the theme embed both see `?ref=`) stays one click.
     const duplicateOf = await findRecentDuplicateClick(db, {
       orgId: ctx.orgId,
       programId: aff.prog_id,
       envMode: ctx.envMode,
       affiliateId: aff.id,
-      landingUrl: body.landingUrl ?? null,
+      landingUrl,
       ipSubnetHash,
       now,
     });
@@ -2485,7 +2490,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         body.sub3 ?? null,
         body.sub4 ?? null,
         body.sub5 ?? null,
-        body.landingUrl ?? null,
+        landingUrl,
         refDomain,
         countryCode,
         ipSubnetHash,
@@ -2773,7 +2778,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           ctx.envMode,
           coupon.affiliate_id,
           body.sub1 ?? `coupon:${coupon.code}`,
-          body.landingUrl,
+          clickLandingUrl(body.landingUrl),
           refDomain,
           valIpHash,
           now,
@@ -2866,6 +2871,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         ? "Send the promo code to redeem as `code` (e.g. \"MAYA20\")."
         : "Send the app's user id as `customerExternalId` (or `appUserId`), 1–256 characters, so the redemption can be credited later.";
       return c.json({ valid: false, reason: "invalid_request", error: { code: "validation_failed", field, message } }, 400);
+    }
+    if (sdkAuth.keyType !== "secret" && isConnectorCustomerId(resolvedCustomerExternalId)) {
+      return c.json({ valid: false, reason: "invalid_request", error: CONNECTOR_CUSTOMER_ID_ERROR }, 400);
     }
     // Real (non-dry-run) redemptions with the public publishable key are capped per network. Each
     // one reserves a cap slot, creates a lead and fires webhooks, so an unthrottled loop could burn
@@ -3301,6 +3309,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     if (!resolvedExternalId) {
       return c.json({ error: { code: "missing_external_id", message: "externalId is required" } }, 400);
+    }
+    if (sdkAuth.keyType !== "secret" && isConnectorCustomerId(resolvedExternalId)) {
+      return c.json({ error: CONNECTOR_CUSTOMER_ID_ERROR }, 400);
     }
 
     let programId = sdkAuth.programId ?? body.programId ?? null;
@@ -6251,6 +6262,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       housePromoCode?: string | null;
       buyerEmail?: string;
       buyerIp?: string;
+      /** Accepted from older clients and ignored. */
       buyerCardFingerprint?: string;
       referrerDomain?: string;
     };
@@ -6348,7 +6360,6 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       housePromoCode: body.housePromoCode,
       buyerEmail: body.buyerEmail,
       buyerIpSubnet: body.buyerIp ? extractIpSubnet(body.buyerIp) : null,
-      buyerCardFingerprint: body.buyerCardFingerprint,
       referrerDomain: body.referrerDomain,
       countryCode: body.countryCode ?? c.req.header("cf-ipcountry") ?? null,
     });
@@ -11799,9 +11810,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 }
 
 /**
- * The payout methods a partner can choose that this brand can actually pay. Bank, PayPal, Wise and
- * USDC can always be paid (by API when credentials are saved, otherwise from the payout file);
- * Stripe needs a Stripe key (the program's own or the host's platform key) to onboard and pay.
+ * The payout methods a partner can choose that this brand can actually pay. Bank, PayPal and Wise can
+ * always be paid (by API when credentials are saved, otherwise from the payout file); USDC only when the
+ * program pays in US dollars (there is no exchange rate source for the rest); Stripe needs a Stripe key (the program's own or the host's platform key) to onboard and pay.
  */
 export async function describeAcceptedPayoutMethods(
   db: D1Database,
@@ -11811,13 +11822,17 @@ export async function describeAcceptedPayoutMethods(
   /** `stripeApp`: the brand's Stripe App pays this program (OpenFiliate Cloud), no key saved needed. */
   opts: { stripePlatformKey?: boolean; stripeApp?: boolean } = {},
 ): Promise<string[]> {
-  const cfg = await db
-    .prepare("SELECT stripe_secret_key_enc FROM payout_rail_configs WHERE program_id = ? AND org_id = ?")
-    .bind(programId, orgId)
-    .first<{ stripe_secret_key_enc: string | null }>()
-    .catch(() => null);
+  const [cfg, program] = await Promise.all([
+    db
+      .prepare("SELECT stripe_secret_key_enc FROM payout_rail_configs WHERE program_id = ? AND org_id = ?")
+      .bind(programId, orgId)
+      .first<{ stripe_secret_key_enc: string | null }>()
+      .catch(() => null),
+    db.prepare("SELECT currency FROM programs WHERE id = ? AND org_id = ?").bind(programId, orgId).first<{ currency: string | null }>(),
+  ]);
   const programStripe = Boolean(cfg?.stripe_secret_key_enc) || Boolean(opts.stripeApp);
-  const methods = ["paypal", "wise", "ach", "wire", "crypto_usdc"];
+  const methods = ["paypal", "wise", "ach", "wire"];
+  if ((program?.currency ?? "USD").toUpperCase() === "USD") methods.push("crypto_usdc");
   if (programStripe || opts.stripePlatformKey) methods.unshift("stripe_connect");
   if (programStripe) methods.push("stripe_customer_credit");
   return methods;

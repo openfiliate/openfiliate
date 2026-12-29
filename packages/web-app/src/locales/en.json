@@ -3773,7 +3773,6 @@
     "self_referral_email": "Buyer's email matches the partner's",
     "self_referral_company_domain": "Buyer's company email domain matches the partner's",
     "self_referral_customer_id": "Buyer's account is the partner's own",
-    "self_referral_card_fingerprint": "Same payment card as the partner",
     "self_referral_ip_subnet": "Same home or office network as the partner",
     "coupon_scraper_referrer": "Promo code came from a coupon site or extension",
     "coupon_velocity_leak_spike": "Sudden spike in uses of the promo code (possible leak)",

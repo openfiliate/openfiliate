@@ -96,6 +96,13 @@ export class LiveStreamDO<TEnv = Record<string, unknown>> extends DurableObject<
    * purged by the alarm even when no new event arrives. Overridable in tests.
    */
   protected recentEventsMaxAgeMs = 24 * 60 * 60 * 1000;
+  /**
+   * A console feed socket ends after this long; the console reconnects and its access is checked again.
+   * So someone who was removed, signed out or lost a role doesn't keep an open feed. Overridable in tests.
+   */
+  protected liveSocketMaxAgeMs = 10 * 60 * 1000;
+  /** Open console feeds per workspace; the oldest ends when one more opens. Overridable in tests. */
+  protected maxLiveSockets = 100;
 
   constructor(ctx: DurableObjectState, env: TEnv) {
     super(ctx, env);
@@ -270,13 +277,33 @@ export class LiveStreamDO<TEnv = Record<string, unknown>> extends DurableObject<
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
 
-    const tags = [programId, ...(envMode ? [`env:${envMode}`] : []), `perms:${perms.join(",")}`];
+    const now = Date.now();
+    const open = this.ctx.getWebSockets().map((ws) => ({ ws, until: this.liveSocketUntil(ws) }));
+    for (const s of open) if (s.until <= now) this.endLiveSocket(s.ws);
+    const current = open.filter((s) => s.until > now).sort((a, b) => a.until - b.until);
+    for (const s of current.slice(0, Math.max(0, current.length - this.maxLiveSockets + 1))) this.endLiveSocket(s.ws);
+
+    const tags = [programId, ...(envMode ? [`env:${envMode}`] : []), `perms:${perms.join(",")}`, `until:${now + this.liveSocketMaxAgeMs}`];
     this.ctx.acceptWebSocket(server, tags);
     // Push last 10 matching recent events immediately upon connect
     const recent = await this.getRecentEvents(10, programId, envMode, perms);
     server.send(JSON.stringify({ kind: "snapshot", events: recent }));
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** When a console feed socket must end (0 for one opened before this limit existed). */
+  private liveSocketUntil(ws: WebSocket): number {
+    const tag = this.ctx.getTags(ws).find((t) => t.startsWith("until:"));
+    return Number(tag?.slice("until:".length)) || 0;
+  }
+
+  private endLiveSocket(ws: WebSocket): void {
+    try {
+      ws.close(1000, "reconnect");
+    } catch {
+      // already closed
+    }
   }
 
   /**
@@ -559,6 +586,10 @@ export class LiveStreamDO<TEnv = Record<string, unknown>> extends DurableObject<
     let delivered = 0;
     for (const ws of sockets) {
       const tags = this.ctx.getTags(ws);
+      if (this.liveSocketUntil(ws) <= storedAt) {
+        this.endLiveSocket(ws);
+        continue;
+      }
       const programMatch = tags.includes("all") || (Boolean(event.programId) && tags.includes(event.programId!));
       const envTag = tags.find((t) => t.startsWith("env:"));
       const envMatch = !envTag || envTag === `env:${event.envMode}`;

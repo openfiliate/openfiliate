@@ -7,7 +7,6 @@ export function reviewReasonLabel(code: string, t: (key: string, vars?: Record<s
     self_referral_email: t("reviewReasons.self_referral_email", undefined, "Buyer's email matches the partner's"),
     self_referral_company_domain: t("reviewReasons.self_referral_company_domain", undefined, "Buyer's company email domain matches the partner's"),
     self_referral_customer_id: t("reviewReasons.self_referral_customer_id", undefined, "Buyer's account is the partner's own"),
-    self_referral_card_fingerprint: t("reviewReasons.self_referral_card_fingerprint", undefined, "Same payment card as the partner"),
     self_referral_ip_subnet: t("reviewReasons.self_referral_ip_subnet", undefined, "Same home or office network as the partner"),
     coupon_scraper_referrer: t("reviewReasons.coupon_scraper_referrer", undefined, "Promo code came from a coupon site or extension"),
     coupon_velocity_leak_spike: t("reviewReasons.coupon_velocity_leak_spike", undefined, "Sudden spike in uses of the promo code (possible leak)"),

@@ -63,7 +63,6 @@ export type NormalizedBillingEvent =
       appleAppAccountToken?: string | null;
       googleObfuscatedAccountId?: string | null;
       buyerEmail?: string | null;
-      buyerCardFingerprint?: string | null;
       /** Credit lands in manual review (e.g. it came from an unsigned "any provider" source). */
       holdForReview?: { ruleCode: string; detail: string } | null;
       clickId?: string | null;

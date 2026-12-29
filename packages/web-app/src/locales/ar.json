@@ -3773,7 +3773,6 @@
     "self_referral_email": "بريد المشتري يطابق بريد الشريك",
     "self_referral_company_domain": "نطاق البريد المؤسسي للمشتري يطابق نطاق الشريك",
     "self_referral_customer_id": "حساب المشتري هو حساب الشريك نفسه",
-    "self_referral_card_fingerprint": "بطاقة الدفع نفسها التي يستخدمها الشريك",
     "self_referral_ip_subnet": "شبكة المنزل أو المكتب نفسها التي يستخدمها الشريك",
     "coupon_scraper_referrer": "جاء الرمز الترويجي من موقع قسائم أو إضافة متصفح",
     "coupon_velocity_leak_spike": "ارتفاع مفاجئ في استخدام الرمز الترويجي (تسرّب محتمل)",

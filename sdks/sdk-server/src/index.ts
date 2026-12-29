@@ -436,6 +436,7 @@ export class OpenFiliateServer {
       clickId?: string | null;
       couponCode?: string | null;
       buyerEmail?: string;
+      /** @deprecated Accepted and ignored. */
       buyerCardFingerprint?: string;
       referrerDomain?: string;
     }) =>
@@ -462,6 +463,7 @@ export class OpenFiliateServer {
       clickId?: string | null;
       couponCode?: string | null;
       buyerEmail?: string;
+      /** @deprecated Accepted and ignored. */
       buyerCardFingerprint?: string;
       referrerDomain?: string;
     }) => this.recordConversion(input),
@@ -650,6 +652,7 @@ export class OpenFiliateServer {
     clickId?: string | null;
     couponCode?: string | null;
     buyerEmail?: string;
+    /** @deprecated Accepted and ignored. */
     buyerCardFingerprint?: string;
     referrerDomain?: string;
   }) {

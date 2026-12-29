@@ -2714,6 +2714,10 @@ export async function handleMcpRequest(
           throw new Error("flatBountyMinor must be a whole number of minor units between 0 and 100,000,000. Nothing was changed.");
         }
         const safeBounty = parsedBounty;
+        // Same rule as POST /v1/programs/:id/campaigns: approving a deliverable pays the bounty into the ledger.
+        if (safeBounty > 0 && actor && !hasActorPermission(actor, "payouts:execute")) {
+          throw new McpToolError("forbidden_insufficient_role", "Setting a paid campaign bounty requires payouts:execute. Use flatBountyMinor 0, or ask a workspace owner or admin. Nothing was changed.");
+        }
         await db
           .prepare(
             `INSERT INTO creator_campaigns (id, org_id, program_id, title, platform, brief_markdown, flat_bounty_minor, status, created_at, updated_at)

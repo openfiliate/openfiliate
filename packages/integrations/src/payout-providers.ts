@@ -1042,6 +1042,14 @@ export async function executeUsdcPayoutItem(opts: {
   fetchImpl?: typeof fetch;
 }): Promise<PayoutDispatchResult> {
   const network = opts.network ?? "base";
+  const itemCcy = (opts.item.currency || "USD").trim().toUpperCase();
+  if (itemCcy !== "USD" && itemCcy !== "USDC") {
+    return {
+      payoutItemId: opts.item.payoutItemId,
+      status: "failed_unlocked",
+      failureReason: `USDC payouts are only available for USD balances (this balance is in ${itemCcy}; no FX rate source is configured) — funds unlocked to payable`,
+    };
+  }
   if (!isValidUsdcWalletAddress(opts.walletAddress, network)) {
     return {
       payoutItemId: opts.item.payoutItemId,
@@ -1050,11 +1058,6 @@ export async function executeUsdcPayoutItem(opts: {
     };
   }
   const idempotencyKey = await deterministicIdempotencyUuid(`usdc:${opts.batchId}:${opts.item.payoutItemId}`);
-  const itemCcy = (opts.item.currency || "USD").trim().toUpperCase();
-  const usdcAmountMinor =
-    itemCcy === "USD" || itemCcy === "USDC"
-      ? opts.item.amountMinor
-      : convertCurrencyMinor(opts.item.amountMinor, itemCcy, "USDC", resolveFxRateMicros(itemCcy, "USDC"));
 
   if (opts.apiKey && opts.apiBase) {
     const fetchFn = opts.fetchImpl ?? fetch;
@@ -1082,7 +1085,7 @@ export async function executeUsdcPayoutItem(opts: {
           idempotencyKey,
           destinationAddress: opts.walletAddress.trim(),
           blockchain: network.toUpperCase(),
-          amount: minorToMajorString(usdcAmountMinor, "USDC"),
+          amount: minorToMajorString(opts.item.amountMinor, "USDC"),
           currency: "USDC",
           metadata: {
             batchId: opts.batchId,
@@ -1693,6 +1696,9 @@ export function partnerFacingPayoutFailure(raw: string | null | undefined, rail?
   }
   if (r.includes("tax form") || r.includes("w-9") || r.includes("w-8") || r.includes("dac7")) {
     return "The brand needs a verified tax form before paying you. Submit it in the portal — your money is waiting in your available balance.";
+  }
+  if (r.includes("only available for usd balances")) {
+    return `USDC payouts only work for earnings in US dollars. ${back} — choose another payout method.`;
   }
   if (r.includes("wallet address")) {
     return `Your USDC wallet address doesn't look right. ${back} — check the address in your payout settings.`;

@@ -396,3 +396,14 @@ export interface PartnerContractAcceptanceRow {
   content_sha256_hex: string;
   accepted_at: number;
 }
+
+/** Ledger entries still to be posted for a commission change (see ledger-intents.ts). */
+export interface LedgerPostIntentRow {
+  idempotency_key: string;
+  org_id: string;
+  program_id: string;
+  env_mode: string;
+  posts_json: string;
+  created_at: number;
+  taken_at: number;
+}

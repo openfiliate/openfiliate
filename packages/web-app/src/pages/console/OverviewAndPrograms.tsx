@@ -830,6 +830,8 @@ export function OverviewTab({
     if (program?.id) wsParams.set("programId", program.id);
     let ws: WebSocket | null = null;
     let cancelled = false;
+    let failures = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     type RawLiveEvent = { id?: string; type?: string; envMode?: string; programId?: string; summary?: string; timestamp?: number };
     const activeEnv = apiCtx.envMode || "live";
     const matchesScope = (e: { programId?: string; envMode?: string }) =>
@@ -852,8 +854,14 @@ export function OverviewTab({
       if (cancelled) return;
       const qs = wsParams.toString();
       ws = new WebSocket(`${proto}//${window.location.host}/ws/live${qs ? `?${qs}` : ""}`);
-      ws.onopen = () => setWsConnected(true);
-      ws.onclose = () => setWsConnected(false);
+      ws.onopen = () => {
+        failures = 0;
+        setWsConnected(true);
+      };
+      ws.onclose = () => {
+        setWsConnected(false);
+        retry();
+      };
       ws.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(String(evt.data)) as RawLiveEvent & {
@@ -873,9 +881,17 @@ export function OverviewTab({
         } catch {}
       };
     };
-    connect().catch(() => {});
+    // The feed ends every few minutes so access is checked again: connect once more, waiting longer after
+    // each failure, and stop when it keeps failing (signed out, or access removed).
+    const retry = () => {
+      if (cancelled || failures >= 6) return;
+      retryTimer = setTimeout(() => connect().catch(retry), 1_000 * 2 ** failures);
+      failures += 1;
+    };
+    connect().catch(retry);
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
       try {
         ws?.close();
       } catch {}

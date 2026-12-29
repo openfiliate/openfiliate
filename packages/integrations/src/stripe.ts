@@ -61,15 +61,6 @@ function readStripeReferralHandle(...bags: Array<Record<string, string | undefin
   return null;
 }
 
-function extractStripeCardFingerprint(dataObj: Record<string, unknown>, metadata: Record<string, string | undefined>): string | null {
-  if (metadata.card_fingerprint) return metadata.card_fingerprint;
-  const chargeObj = dataObj.charge && typeof dataObj.charge === "object" ? (dataObj.charge as Record<string, unknown>) : dataObj;
-  const pmDetails = (chargeObj.payment_method_details ?? {}) as Record<string, unknown>;
-  const card = (pmDetails.card ?? {}) as Record<string, unknown>;
-  if (typeof card.fingerprint === "string" && card.fingerprint.trim()) return card.fingerprint.trim();
-  return null;
-}
-
 export function extractStripeSettlementFx(
   dataObj: Record<string, unknown>,
   sourceCurrency: string,
@@ -371,7 +362,6 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId,
       stripeCustomerId,
       buyerEmail,
-      buyerCardFingerprint: extractStripeCardFingerprint(dataObj, metadata),
       clickId,
       couponCode,
       referralHandle,
@@ -542,7 +532,6 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId,
       stripeCustomerId,
       buyerEmail: (dataObj.customer_email as string | undefined) ?? null,
-      buyerCardFingerprint: extractStripeCardFingerprint(dataObj, metadata),
       clickId,
       couponCode,
       referralHandle,
@@ -620,7 +609,6 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId,
       stripeCustomerId,
       buyerEmail,
-      buyerCardFingerprint: extractStripeCardFingerprint(dataObj, metadata),
       clickId,
       couponCode,
       referralHandle,

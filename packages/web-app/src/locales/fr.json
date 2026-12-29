@@ -3773,7 +3773,6 @@
     "self_referral_email": "L'e-mail de l'acheteur correspond à celui du partenaire",
     "self_referral_company_domain": "Le domaine e-mail professionnel de l'acheteur correspond à celui du partenaire",
     "self_referral_customer_id": "Le compte de l'acheteur est celui du partenaire",
-    "self_referral_card_fingerprint": "Même carte de paiement que le partenaire",
     "self_referral_ip_subnet": "Même réseau domestique ou de bureau que le partenaire",
     "coupon_scraper_referrer": "Le code promo provient d'un site ou d'une extension de coupons",
     "coupon_velocity_leak_spike": "Pic soudain d'utilisations du code promo (fuite possible)",

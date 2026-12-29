@@ -45,5 +45,7 @@ export * from "./payout-destination.js";
 export * from "./customer-redaction.js";
 export * from "./program-url.js";
 export * from "./woocommerce.js";
+export * from "./connector-customer-ids.js";
+export * from "./click-landing-url.js";
 export * from "./shopify-refunds.js";
 export * from "./connector-events.js";

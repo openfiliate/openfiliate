@@ -1,3 +1,4 @@
+import { minorToDecimalString } from "./partner-postbacks.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
 import type { Context, Hono } from "hono";
 import {
@@ -677,6 +678,14 @@ export const TEST_KEY_LIVE_CONNECTOR_ERROR = {
   error: {
     code: "env_mode_mismatch",
     message: "This billing connection records live sales. A test key can only manage a connection saved with config.envMode set to 'test'. Use a live key.",
+  },
+};
+
+/** Postbacks and webhook/Slack automations carry live sales too, so a test key can't choose where they go. */
+const TEST_KEY_OUTBOUND_ERROR = {
+  error: {
+    code: "env_mode_mismatch",
+    message: "Postbacks and webhook or Slack automations also send live sales. A test key can't set them up. Use a live key, or a webhook endpoint in test mode.",
   },
 };
 
@@ -2790,6 +2799,29 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       )
       .run();
 
+    if (existing.status === "archived" && body.status && body.status !== "archived") {
+      // Programs brought back by requests sent together were each counted before any was saved. Now that this
+      // one counts too, check again and archive it if the plan has no room.
+      const others = await db
+        .prepare("SELECT COUNT(*) as cnt FROM programs WHERE org_id = ? AND status != 'archived' AND id != ?")
+        .bind(ctx.orgId, id)
+        .first<{ cnt: number }>();
+      const placed = await ports.quota.check(ctx, "create_program", others?.cnt ?? 0);
+      if (!placed.allowed) {
+        await db.prepare("UPDATE programs SET status = 'archived', updated_at = ? WHERE id = ? AND org_id = ?").bind(now, id, ctx.orgId).run();
+        return c.json(
+          {
+            error: {
+              code: "plan_upgrade_required",
+              message: placed.reason ?? "Active program limit reached for current plan",
+              upgradeTier: placed.upgradeTier,
+            },
+          },
+          403,
+        );
+      }
+    }
+
     if (body.commissionReview !== undefined) {
       await db
         .prepare("UPDATE programs SET commission_review = ?, updated_at = ? WHERE id = ? AND org_id = ?")
@@ -3548,6 +3580,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     // Sending data to an external URL is integration plumbing, governed like outbound webhooks.
     if (body.actionType === "fire_webhook" || body.actionType === "slack_notify") {
       const trgActor = getAuthenticatedActor?.(c.req.raw);
+      if (trgActor?.actorType === "api_key" && trgActor.envMode === "test") return c.json(TEST_KEY_OUTBOUND_ERROR, 403);
       if (trgActor && !hasActorPermission(trgActor, "developers:write")) {
         return c.json(
           { error: { code: "forbidden_insufficient_role", message: "Webhook and Slack automations require developers:write" } },
@@ -5805,6 +5838,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       pendingMinor,
       payableMinor,
       lockedMinor,
+      /** Paid out before a refund took it back, and not earned back since. */
+      unrecoveredMinor: Math.max(0, -(bal?.payable_minor ?? 0)),
       hasOpenPayoutRequest: Boolean(openReq),
       nextReleaseAt: nextRelease?.next_release_at ?? null,
       outstanding: pendingMinor + payableMinor + lockedMinor > 0 || Boolean(openReq),
@@ -6117,6 +6152,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .first<{ id: string; name: string; currency: string | null }>();
     const outstanding = await readOwnOutstandingBalance(db, aff);
     if (outstanding.outstanding) return outstandingBalanceResponse(c, program?.currency ?? "USD", outstanding);
+    // A partner who owes the brand can leave too, but the brand is told how much stays unrecovered.
+    const owed = outstanding.unrecoveredMinor > 0 ? { unrecoveredMinor: outstanding.unrecoveredMinor, currency: program?.currency ?? "USD" } : {};
 
     const now = Date.now();
     const affEnv: "live" | "test" = aff.env_mode === "test" ? "test" : "live";
@@ -6159,7 +6196,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       }
     }
     await service
-      .writeAuditLog(db, aff.org_id, "affiliate", aff.id, mode === "erase" ? "affiliate.self_erased" : "affiliate.left_program", "affiliate", aff.id, reason ? { reason } : undefined)
+      .writeAuditLog(db, aff.org_id, "affiliate", aff.id, mode === "erase" ? "affiliate.self_erased" : "affiliate.left_program", "affiliate", aff.id, {
+        ...(reason ? { reason } : {}),
+        ...owed,
+      })
       .catch(() => {});
     await service
       .emitOutboundEvent(db, targetCtx, aff.program_id, "affiliate.left", {
@@ -6167,6 +6207,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         referralHandle: mode === "erase" ? null : aff.referral_handle,
         dataErased: mode === "erase",
         reason: reason || null,
+        ...owed,
       })
       .catch(() => {});
     await service
@@ -6177,7 +6218,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         envMode: affEnv,
         programId: aff.program_id,
         timestamp: now,
-        summary: mode === "erase" ? "A partner left the program and erased their personal data" : `@${aff.referral_handle} left the program`,
+        summary:
+          (mode === "erase" ? "A partner left the program and erased their personal data" : `@${aff.referral_handle} left the program`) +
+          (owed.unrecoveredMinor ? ` owing ${minorToDecimalString(owed.unrecoveredMinor, owed.currency)} ${owed.currency}` : ""),
         payload: { affiliateId: aff.id },
       })
       .catch(() => {});
@@ -7182,6 +7225,19 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ),
       ];
     } else if (format === "usdc") {
+      // A USDC amount is a dollar amount, and there is no live exchange rate to turn another currency into one.
+      const otherCurrency = items.find((i) => !["USD", "USDC"].includes(i.currency.toUpperCase()))?.currency.toUpperCase();
+      if (otherCurrency) {
+        return c.json(
+          {
+            error: {
+              code: "usdc_requires_usd",
+              message: `USDC payouts only work for USD balances, and this batch is in ${otherCurrency}. Use another file format.`,
+            },
+          },
+          409,
+        );
+      }
       const batchRow = await db
         .prepare("SELECT program_id FROM payout_batches WHERE id = ? AND org_id = ?")
         .bind(batchId, ctx.orgId)
@@ -7201,12 +7257,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           const netMatch = i.plainDest.match(/^usdc:([a-z0-9_-]+):/i);
           const itemNet = netMatch?.[1] ? netMatch[1].toUpperCase() : defaultNet;
           const wallet = i.plainDest.replace(/^usdc:([a-z0-9_-]+:)?/i, "");
-          const itemCcy = i.currency.toUpperCase();
-          const usdcMinor =
-            itemCcy === "USD" || itemCcy === "USDC"
-              ? i.netMinor
-              : convertCurrencyMinor(i.netMinor, itemCcy, "USDC", resolveFxRateMicros(itemCcy, "USDC"));
-          const usdcMajor = (usdcMinor / 100).toFixed(2);
+          const usdcMajor = (i.netMinor / 100).toFixed(2);
           return `${escapeCsvCell(wallet)},${usdcMajor},${itemNet},${escapeCsvCell(i.id)},${escapeCsvCell(i.email)}`;
         }),
       ];
@@ -7737,6 +7788,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           return c.json({ error: { code: "unsafe_postback_url", message: safePostback.reason } }, 400);
         }
         nextS2sPostbackUrl = trimmedS2s.slice(0, 1024);
+      }
+      const postbackActor = getAuthenticatedActor?.(c.req.raw);
+      if (nextS2sPostbackUrl && nextS2sPostbackUrl !== existing?.s2s_postback_url && postbackActor?.actorType === "api_key" && postbackActor.envMode === "test") {
+        return c.json(TEST_KEY_OUTBOUND_ERROR, 403);
       }
     }
 

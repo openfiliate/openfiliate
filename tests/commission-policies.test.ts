@@ -404,7 +404,7 @@ it("labels every review reason the engine can record, in every console language"
   const sources = ["packages/core/src/fraud.ts", "packages/api-engine/src/service.ts"].map((f) => readFileSync(f, "utf8")).join("\n");
   const codes = new Set([...sources.matchAll(/ruleCode: "([a-z0-9_]+)"/g)].map((m) => m[1]!));
   codes.add((sources.match(/PAID_SOCIAL_AD_RULE = "([a-z_]+)"/) ?? [])[1] ?? "paid_social_ad_click");
-  expect(codes.size).toBeGreaterThanOrEqual(13);
+  expect(codes.size).toBeGreaterThanOrEqual(12);
   const dir = "packages/web-app/src/locales";
   const languages = ["en", "de", "fr", "es", "pt-BR", "ja", "ko", "zh-CN", "zh-TW", "ar"];
   expect(readdirSync(dir).filter((f) => languages.includes(f.replace(/\.json$/, "")))).toHaveLength(10);

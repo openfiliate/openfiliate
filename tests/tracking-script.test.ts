@@ -630,7 +630,7 @@ describe("tracking server side", () => {
     const t = await setupApp("last_touch");
     await t.mkAff("maya");
     const huge = "x".repeat(50_000);
-    const res = await t.post("/v1/sdk/clicks", { handle: "maya", landingUrl: `https://acme.io/?q=${huge}`, sub1: huge, sub5: huge }, t.PK);
+    const res = await t.post("/v1/sdk/clicks", { handle: "maya", landingUrl: `https://acme.io/?utm_campaign=${huge}`, sub1: huge, sub5: huge }, t.PK);
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     const row = await t.db
       .prepare("SELECT landing_url, sub1, sub5 FROM attributed_clicks WHERE id = ?")

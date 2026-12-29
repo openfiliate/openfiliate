@@ -3773,7 +3773,6 @@
     "self_referral_email": "買家電子郵件與合作夥伴的相同",
     "self_referral_company_domain": "買家的公司電子郵件網域與合作夥伴的相同",
     "self_referral_customer_id": "買家帳戶是合作夥伴本人的",
-    "self_referral_card_fingerprint": "與合作夥伴使用同一張付款卡",
     "self_referral_ip_subnet": "與合作夥伴位於同一家庭或辦公網路",
     "coupon_scraper_referrer": "優惠碼來自優惠券網站或瀏覽器擴充功能",
     "coupon_velocity_leak_spike": "優惠碼使用量突增（可能已外流）",

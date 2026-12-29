@@ -156,7 +156,7 @@ describe("automation emails are not a relay", () => {
 
     // Partner turned announcements off (verified address): no automation email.
     const sent: string[] = [];
-    const svc = new OpenFiliateService({} as never, { email: { send: async (m: { to: string }) => (sent.push(m.to), { delivered: true, messageId: "m" }) } } as never);
+    const svc = new OpenFiliateService({} as never, { quota: { check: async () => ({ allowed: true }) }, email: { send: async (m: { to: string }) => (sent.push(m.to), { delivered: true, messageId: "m" }) } } as never);
     const fire = (affiliateId: string) =>
       svc.executeMatchingTriggers(db, { orgId: "org_default", envMode: "live" } as never, programId, "affiliate.approved", { affiliateId, affiliateEmail: "victim@acme.io" });
     sq.prepare(`UPDATE affiliates SET email_prefs_json = '{"announcements":false}', email_verified_at = ? WHERE id = ?`).run(Date.now(), j.affiliateId);
