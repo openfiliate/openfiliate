@@ -2081,7 +2081,7 @@
     "testNotOk": "Test failed (HTTP {{status}})",
     "testDryRun": "Dry run: nothing was recorded.",
     "howToSend": "How to send events (payload, signature, examples)",
-    "payloadHelp": "POST JSON to the address above. \"type\" is sale, renewal, refund or cancel. For a refund, send the original sale's orderId and the refunded amountMinor (add \"fullRefund\": true for a full refund). Pass the clickId from of.js or the couponCode so the sale is credited to the right partner.",
+    "payloadHelp": "POST JSON to the address above. \"type\" is sale, renewal, refund, chargeback, chargeback_won, payment_failed or cancel. For a refund, send the original sale's orderId and the refunded amountMinor (add \"fullRefund\": true for a full refund). Pass the clickId from of.js or the couponCode so the sale is credited to the right partner.",
     "examplePayload": "Example payload",
     "signatureHelp": "Sign every request (Standard Webhooks): send webhook-id, webhook-timestamp (Unix seconds) and webhook-signature: \"v1,<base64 HMAC-SHA256 of id.timestamp.body>\", keyed with the base64-decoded part of your secret after whsec_.",
     "curlExample": "curl example",
@@ -3088,7 +3088,14 @@
     "kindCancel": "Cancellation",
     "notInWebhook": "Not in this webhook (optional)",
     "deleted": "Source deleted.",
-    "deleteFailed": "Couldn't delete the source. Try again."
+    "deleteFailed": "Couldn't delete the source. Try again.",
+    "fRefundAmount": "Amount refunded",
+    "fRefundOrderId": "Refund: id of the original order",
+    "mChargebackWon": "Dispute won (give the commission back)",
+    "mPaymentFailed": "Renewal payment failed",
+    "oNeedsReview": "Check it yourself",
+    "kindDisputeWon": "Dispute won",
+    "pathAlternatives": "If a value is in different places in different events, list them with | between: the first one found is used."
   },
   "billingEvents": {
     "title": "Recent events",
@@ -3125,7 +3132,9 @@
     "rFraud": "This customer was rejected in fraud review.",
     "rTestOnLive": "A test event, but this connection only takes live ones.",
     "replayAll": "Process all again",
-    "replayAllDone": "Credited: {{credited}} of {{total}}"
+    "replayAllDone": "Credited: {{credited}} of {{total}}",
+    "rPriceUnknown": "The store didn't send the price. The customer is linked to the partner; add this sale yourself.",
+    "rRefundUnknown": "The store didn't say how much was refunded. Refund the order yourself in Orders."
   },
   "navDesc": {
     "home": "Finish setup, see what needs your attention and how your program is doing.",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "Tracking code seen {{time}}",
     "trackingNotSeen": "We haven't seen your tracking code yet. Add it to your site, then open your site through one of your partner links.",
     "currencySearch": "Search currencies",
-    "currencyMatches": "{{count}} currencies match"
+    "currencyMatches": "{{count}} currencies match",
+    "intEvents": "Add a new webhook and turn on these events: {{events}}"
   },
   "security": {
     "title": "Security",

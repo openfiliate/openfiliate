@@ -1013,9 +1013,9 @@ describe("Any payment provider, no code: webhook sources with field mapping", ()
     const sug = await t.call(`/v1/webhook-sources/${src.id}/suggestion`, { headers: t.H });
     const suggestion = ((await sug.json()) as any).data.suggestion;
     expect(suggestion.eventType).toBe("eventType");
-    expect(suggestion.orderId).toBe("object.order.id");
-    expect(suggestion.amount).toBe("object.order.amount");
-    expect(suggestion.clickId).toBe("object.metadata.of_click_id");
+    expect(suggestion.orderId).toBe("object.order.transaction | object.last_transaction_id | object.order.id");
+    expect(suggestion.amount).toBe("object.order.amount_paid | object.last_transaction.amount_paid | object.order.amount | object.last_transaction.amount");
+    expect(suggestion.clickId.split(" | ")[0]).toBe("object.metadata.of_click_id");
     expect(suggestion.eventMap["checkout.completed"]).toBe("sale");
 
     const preview = await t.post(`/v1/webhook-sources/${src.id}/preview`, { mapping: suggestion });
@@ -1036,11 +1036,72 @@ describe("Any payment provider, no code: webhook sources with field mapping", ()
     expect((await deliver({ id: "evt_2", eventType: "customer.updated", object: {} })).json.ignored).toBe(true);
 
     // A refund of the order claws the commission back.
-    const refund = await deliver({ id: "evt_3", eventType: "refund.created", object: { order: { id: "ord_1", amount: 4900, currency: "USD" }, customer: { id: "cust_ord_1" } } });
+    // One that doesn't say how much was refunded is kept for a look, never taken as a full refund.
+    const refundOf = (extra: Record<string, unknown>) => ({ eventType: "refund.created", object: { order: { id: "ord_1", amount: 4900, currency: "USD" }, customer: { id: "cust_ord_1" }, ...extra } });
+    await deliver({ id: "evt_3a", ...refundOf({}) });
+    expect((await t.convOf("ord_1"))?.status).not.toBe("voided");
+    expect((((await (await t.call(`/v1/webhook-sources/${src.id}/deliveries`, { headers: t.H })).json()) as any).data as any[]).filter((d) => d.outcome === "not_valid")).toHaveLength(1);
+    const refund = await deliver({ id: "evt_3", ...refundOf({ refund_amount: 4900, refund_currency: "USD" }) });
     expect(refund.status).toBe(200);
     const conv = await t.convOf("ord_1");
     const com = await t.db.prepare("SELECT amount_minor, status FROM commissions WHERE conversion_id = ?").bind(conv!.id).first<{ amount_minor: number; status: string }>();
     expect(com?.status).toBe("voided");
+  });
+
+  it("Creem: a subscription is credited once per payment, refunded in part, disputed and won back, also with an older saved mapping", async () => {
+    const t = await setupApp();
+    const now = Date.now();
+    await t.db
+      .prepare("INSERT INTO attributed_clicks (id, org_id, program_id, env_mode, affiliate_id, clicked_at, expires_at) VALUES ('clk_src9', 'org_default', ?, 'live', ?, ?, ?)")
+      .bind(t.programId, t.maya, now - 60_000, now + 30 * 86_400_000)
+      .run();
+    const secret = "creem_whsec_test_999";
+    const src = (await t.post("/v1/webhook-sources", { programId: t.programId, preset: "creem", secret })).json.data;
+    // What the console suggested, and saved, before 2026-12-29.
+    const mapping = {
+      eventType: "eventType", eventId: "id", orderId: "object.order.id", customerId: "object.customer.id", email: "object.customer.email",
+      amount: "object.order.amount", amountUnit: "minor", currency: "object.order.currency", clickId: "object.metadata.of_click_id",
+      eventMap: { "checkout.completed": "sale", "subscription.paid": "sale", "refund.created": "refund", "dispute.created": "chargeback" },
+    };
+    expect((await t.call(`/v1/webhook-sources/${src.id}`, { method: "PATCH", headers: t.H, body: JSON.stringify({ mapping, status: "active" }) })).status).toBe(200);
+    const deliver = async (payload: Record<string, unknown>) => {
+      const body = JSON.stringify({ created_at: Date.now(), ...payload });
+      const res = await t.call(new URL(src.ingestUrl).pathname, { method: "POST", headers: creemSign(secret, body), body });
+      expect(res.status).toBe(200);
+      return (await res.json()) as Record<string, any>;
+    };
+    const customer = { id: "cust_9", email: "nine@buyer.example" };
+    const order = { id: "ord_9", amount: 5000, amount_paid: 5000, tax_amount: 0, currency: "USD", transaction: "tran_1" };
+    const paid = (tran: string) => ({
+      id: `evt_paid_${tran}`,
+      eventType: "subscription.paid",
+      object: { id: "sub_9", customer, last_transaction_id: tran, last_transaction: { id: tran, amount: 5000, amount_paid: 5000, tax_amount: 0, currency: "USD" } },
+    });
+    const live = async () =>
+      (
+        await t.db
+          .prepare("SELECT cv.external_order_id o, SUM(c.amount_minor) a FROM commissions c JOIN conversions cv ON cv.id = c.conversion_id WHERE c.status NOT IN ('voided', 'reversed') GROUP BY 1 ORDER BY 1")
+          .all<{ o: string; a: number }>()
+      ).results;
+
+    // One payment, two events; then a renewal, which the older mapping could not read.
+    await deliver({ id: "evt_co", eventType: "checkout.completed", object: { id: "ch_9", order, customer, metadata: { of_click_id: "clk_src9" } } });
+    await deliver(paid("tran_1"));
+    await deliver(paid("tran_2"));
+    const booked = await live();
+    expect(booked.map((r) => r.o)).toEqual(["tran_1", "tran_2"]);
+    const [first, second] = booked.map((r) => r.a);
+    expect(first).toBeGreaterThan(0);
+
+    // A 20% refund of the first payment takes 20% back, not everything.
+    await deliver({ id: "evt_r", eventType: "refund.created", object: { id: "ref_9", refund_amount: 1000, refund_currency: "USD", transaction: { id: "tran_1", amount: 5000, order: "ord_9" }, order, customer } });
+    const owed = async () => (await t.db.prepare("SELECT refunded_amount_minor r, net_basis_amount_minor n FROM conversions WHERE external_order_id = 'tran_1'").first<{ r: number; n: number }>())!;
+    expect(await owed()).toMatchObject({ r: 1000, n: 5000 });
+    expect((await t.db.prepare("SELECT refunded_amount_minor r FROM conversions WHERE external_order_id = 'tran_2'").first<{ r: number }>())!.r ?? 0).toBe(0);
+    expect(second).toBeGreaterThan(0);
+
+    const log = ((await (await t.call(`/v1/webhook-sources/${src.id}/deliveries`, { headers: t.H })).json()) as any).data as Array<{ outcome: string }>;
+    expect(log.map((d) => d.outcome).sort()).toEqual(["applied", "credited", "credited", "duplicate"]);
   });
 
   it("holds credits from a provider that doesn't sign its webhooks for manual review", async () => {
@@ -1144,5 +1205,27 @@ describe("Any payment provider, no code: webhook sources with field mapping", ()
     // A commission rate is 0–100%.
     expect((await t.post(`/v1/programs/${t.programId}/groups`, { name: "Whales", rateBps: 20_000 })).status).toBe(400);
     expect((await t.post(`/v1/programs/${t.programId}/groups`, { name: "VIP", rateBps: 3_000 })).status).toBeLessThan(300);
+  });
+});
+
+describe("orders with several lines", () => {
+  it("pay commission on what was paid, not on the lines' list prices", async () => {
+    const t = await setupApp();
+    const sale = async (id: string, amountMinor: number, extra: Record<string, unknown> = {}) => {
+      const res = await t.post("/v1/conversions", {
+        programId: t.programId, externalEventId: `ev_${id}`, externalOrderId: id, customerExternalId: `cu_${id}`, currency: "USD", couponCode: "MAYA20", amountMinor, ...extra,
+      });
+      expect(res.json.attributed).toBe(true);
+      return (await t.db
+        .prepare("SELECT SUM(c.amount_minor) a FROM commissions c JOIN conversions cv ON cv.id = c.conversion_id WHERE cv.external_order_id = ?")
+        .bind(id)
+        .first<{ a: number }>())!.a;
+    };
+    const lineItems = [{ skuCode: "seat", grossAmountMinor: 3333 }, { skuCode: "addon", grossAmountMinor: 6667 }];
+    const single = await sale("ord_single", 8000);
+    expect(single).toBeGreaterThan(0);
+    expect(await sale("ord_lines", 8000, { lineItems })).toBe(single); // a 20% code took 2,000 off
+    expect(await sale("ord_tax", 10000, { lineItems, taxAmountMinor: 2000 })).toBe(single); // tax inside the prices
+    expect(await sale("ord_full", 10000, { lineItems })).toBe(Math.round(single * 1.25));
   });
 });

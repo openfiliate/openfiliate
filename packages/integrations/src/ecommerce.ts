@@ -1,11 +1,18 @@
 import {
   hmacSha256Hex,
+  inferShopifyTaxesIncluded,
   majorInputToMinorUnits,
   majorToMinorUnits,
   normalizeCouponCode,
   normalizeProcessorMinorToIsoMinor,
   readWooCommerceSiteKey,
+  shopifyMoneyIn,
+  shopifyShippingRefundMinor,
+  successfulShopifyRefundTxns,
   timingSafeEqualString,
+  type ShopifyRefundLineItem,
+  type ShopifyRefundTxn,
+  type ShopifyShippingRefund,
 } from "@openfiliate/core";
 import type { NormalizedBillingEvent } from "./types.js";
 
@@ -115,6 +122,7 @@ export function parseShopifyWebhook(
         price?: string | number;
         quantity?: number;
         total_discount?: string | number;
+        discount_allocations?: Array<{ amount?: string | number }>;
         tax_lines?: Array<{ price?: string | number }>;
       }> | undefined) ?? [];
 
@@ -200,7 +208,9 @@ export function parseShopifyWebhook(
         ? lineItems
             .map((li) => {
               const qty = Math.max(1, Number(li.quantity ?? 1));
-              const disc = Number(li.total_discount ?? 0);
+              // A discount code's share of a line is in `discount_allocations`; `total_discount` is often 0 then.
+              const allocations = li.discount_allocations ?? [];
+              const disc = allocations.length > 0 ? allocations.reduce((s, a) => s + Number(a?.amount ?? 0), 0) : Number(li.total_discount ?? 0);
               const lineSubMajor = Math.max(0, Number(li.price ?? 0) * qty - disc);
               const lineTaxMajor = (li.tax_lines ?? []).reduce((ts, tl) => ts + Number(tl.price ?? 0), 0);
               const lineSubMinor = majorToMinorUnits(lineSubMajor, currency);
@@ -240,25 +250,12 @@ export function parseShopifyWebhook(
     };
   }
 
-  type ShopifyRefundLineItem = {
-    subtotal?: number | string;
-    total_tax?: number | string;
-    subtotal_set?: { shop_money?: { amount?: string | number; currency_code?: string } };
-    total_tax_set?: { shop_money?: { amount?: string | number; currency_code?: string } };
-    line_item?: { gift_card?: boolean };
-  };
-  type ShopifyRefundTxn = {
-    amount?: string | number;
-    currency?: string;
-    kind?: string;
-    status?: string;
-  };
-
   const computeShopifyRefundTotals = (
     refundLines: ShopifyRefundLineItem[],
     txns: ShopifyRefundTxn[],
     fallbackCurrency: string,
     taxesIncluded: boolean,
+    shippingRefunds: ShopifyShippingRefund[] = [],
   ): { refundedMinor: number; refundCurrency: string; isNetOfTax: boolean } => {
     // Refund lines carry shop money; refund transactions are in the buyer's presentment currency. The
     // currency reported is the one the amount was read in (see the transaction fallback below).
@@ -294,9 +291,7 @@ export function parseShopifyWebhook(
     }
 
     if (refundedMinor <= 0) {
-      const validRefundTxns = txns.filter(
-        (t) => (!t.kind || t.kind === "refund") && (!t.status || t.status === "success"),
-      );
+      const validRefundTxns = successfulShopifyRefundTxns(txns);
       const txnCurrency = validRefundTxns.find((t) => t.currency)?.currency;
       if (txnCurrency) refundCurrency = String(txnCurrency).toUpperCase();
       refundedMinor = validRefundTxns.reduce((sum, t) => {
@@ -304,6 +299,13 @@ export function parseShopifyWebhook(
         const safeAmt = Number.isFinite(amt) ? Math.max(0, amt) : 0;
         return sum + majorToMinorUnits(safeAmt, String(t.currency ?? refundCurrency).toUpperCase());
       }, 0);
+      const shippingMinor = shippingRefunds.reduce((sum, x) => sum + shopifyShippingRefundMinor(x, refundCurrency), 0);
+      if (shippingMinor > 0) {
+        refundedMinor = Math.max(0, refundedMinor - shippingMinor);
+        // Shipping lines are listed without their tax: a small rest with no adjustment of its own is that tax.
+        const otherAdjustments = shippingRefunds.some((x) => (x.order_adjustments ?? []).some((a) => a.kind !== "shipping_refund"));
+        if (!otherAdjustments && refundedMinor <= shippingMinor * 0.3) refundedMinor = 0;
+      }
     }
 
     return { refundedMinor, refundCurrency, isNetOfTax };
@@ -312,14 +314,19 @@ export function parseShopifyWebhook(
   if (topic === "refunds/create") {
     const txns = (payload.transactions as ShopifyRefundTxn[] | undefined) ?? [];
     const refundLines = (payload.refund_line_items as ShopifyRefundLineItem[] | undefined) ?? [];
-    const taxesIncluded = payload.taxes_included === true;
+    const taxesIncluded =
+      typeof payload.taxes_included === "boolean" ? payload.taxes_included : inferShopifyTaxesIncluded(payload, refundLines, txns);
     const fallbackCurr = typeof payload.currency === "string" ? payload.currency : "";
     const { refundedMinor, refundCurrency, isNetOfTax } = computeShopifyRefundTotals(
       refundLines,
       txns,
       fallbackCurr,
       taxesIncluded,
+      [payload],
     );
+    if (refundedMinor <= 0 && shopifyShippingRefundMinor(payload, refundCurrency) > 0) {
+      return { kind: "noop", provider: "shopify", reason: "shipping_only_refund" };
+    }
     return {
       kind: "refund_or_dispute",
       provider: "shopify",
@@ -350,6 +357,7 @@ export function parseShopifyWebhook(
       ...((payload.transactions as ShopifyRefundTxn[] | undefined) ?? []),
       ...nestedRefunds.flatMap((r) => r.transactions ?? []),
     ];
+    const shippingRefunds: ShopifyShippingRefund[] = [payload, ...(nestedRefunds as ShopifyShippingRefund[])];
     const taxesIncluded = payload.taxes_included === true;
     const fallbackCurr = typeof payload.currency === "string" ? payload.currency : "";
     const { refundedMinor, refundCurrency, isNetOfTax } = computeShopifyRefundTotals(
@@ -357,6 +365,7 @@ export function parseShopifyWebhook(
       allTxns,
       fallbackCurr,
       taxesIncluded,
+      shippingRefunds,
     );
 
     const rawOrderSub = Number(payload.subtotal_price ?? payload.total_price ?? 0);
@@ -478,6 +487,34 @@ export function parseShopifyWebhook(
     return { kind: "noop", provider: "shopify", reason: "order_edit_no_downward_delta" };
   }
 
+  if (topic === "disputes/create" || topic === "disputes/update") {
+    if (payload.order_id == null) return { kind: "noop", provider: "shopify", reason: "dispute_without_order" };
+    // An inquiry only asks a question. If the merchant refunds it, that arrives as a refund.
+    if (payload.type !== "chargeback") return { kind: "noop", provider: "shopify", reason: "dispute_inquiry" };
+    const status = String(payload.status ?? "");
+    if (status === "charge_refunded") return { kind: "noop", provider: "shopify", reason: "dispute_refunded_separately" };
+    const disputeEventId = `shopify_dispute_${String(payload.id ?? orderId)}`;
+    const base = {
+      provider: "shopify" as const,
+      envMode: envMode as "live" | "test",
+      externalOrderId: orderId,
+      timestampMs: parseSafeTimestampMs(payload.finalized_on ?? payload.initiated_at),
+    };
+    if (status === "won") {
+      return { ...base, kind: "dispute_won", externalEventId: `${disputeEventId}:won`, reason: "shopify_dispute_won" };
+    }
+    return {
+      ...base,
+      kind: "refund_or_dispute",
+      externalEventId: disputeEventId,
+      refundAmountMinor: shopifyMoneyIn(undefined, payload.amount, currency),
+      refundCurrency: currency,
+      isDispute: true,
+      fullRefund: false,
+      reason: "shopify_chargeback",
+    };
+  }
+
   return { kind: "noop", provider: "shopify", reason: `unhandled_topic:${topic}` };
 }
 
@@ -542,6 +579,10 @@ export function parsePaddleWebhook(payload: Record<string, unknown>): Normalized
       if (data.origin === "subscription_recurring") {
         return { kind: "noop", provider: "paddle", reason: "zero_due_recurring" };
       }
+      // A customer saving a new card is a completed transaction of zero, not a trial.
+      if (data.origin === "subscription_payment_method_change") {
+        return { kind: "noop", provider: "paddle", reason: "payment_method_change" };
+      }
       return {
         kind: "trial_started",
         provider: "paddle",
@@ -605,6 +646,10 @@ export function parsePaddleWebhook(payload: Record<string, unknown>): Normalized
     }
     if ((action === "refund" || action === "chargeback" || action === "credit") && status === "approved") {
       const totals = (data.totals as Record<string, string> | undefined) ?? {};
+      // Tax alone given back (the buyer added a VAT number later) leaves the sale itself untouched.
+      if (action !== "chargeback" && totals.subtotal != null && toSafeMinorInt(totals.subtotal) === 0 && toSafeMinorInt(totals.tax) !== 0) {
+        return { kind: "noop", provider: "paddle", reason: "tax_only_adjustment" };
+      }
       const refundCurrency = typeof data.currency_code === "string" && data.currency_code ? data.currency_code.toUpperCase() : undefined;
       return {
         kind: "refund_or_dispute",
@@ -687,6 +732,12 @@ export function parseLemonSqueezyWebhook(payload: Record<string, unknown>): Norm
   const eventId = `ls_${eventName}_${String(data.id ?? "evt")}`;
   const timestampMs = parseSafeTimestampMs(attrs.created_at);
   const isTest = Boolean(attrs.test_mode || meta.test_mode);
+  // `created_at` is when the order or subscription began; what happens to it later is dated by its last change.
+  const changedAtMs = parseSafeTimestampMs(attrs.updated_at ?? attrs.ends_at ?? attrs.created_at);
+  const lsCustomer = {
+    customerExternalId: attrs.customer_id ? String(attrs.customer_id) : null,
+    buyerEmail: typeof attrs.user_email === "string" ? attrs.user_email : null,
+  };
 
   if (eventName === "order_created" || eventName === "subscription_payment_success") {
     // Prevent double-counting: LemonSqueezy emits BOTH `order_created` and `subscription_payment_success` (`billing_reason === "initial"`) on the first subscription payment!
@@ -699,6 +750,10 @@ export function parseLemonSqueezyWebhook(payload: Record<string, unknown>): Norm
         provider: "lemonsqueezy",
         reason: "initial_subscription_covered_by_order_created",
       };
+    }
+    const orderStatus = String(attrs.status ?? "").toLowerCase();
+    if (orderStatus === "failed" || orderStatus === "fraudulent") {
+      return { kind: "noop", provider: "lemonsqueezy", reason: `order_${orderStatus}` };
     }
 
     const grossMinor = toSafeMinorInt(attrs.total ?? attrs.subtotal);
@@ -788,7 +843,45 @@ export function parseLemonSqueezyWebhook(payload: Record<string, unknown>): Norm
       isCumulativeRefund: hasCumulativeField,
       fullRefund: attrs.refunded === true || (refundedMinor > 0 && totalMinor > 0 && refundedMinor >= totalMinor),
       reason: `lemonsqueezy_${eventName}`,
-      timestampMs,
+      timestampMs: parseSafeTimestampMs(attrs.refunded_at ?? attrs.updated_at ?? attrs.created_at),
+    };
+  }
+
+  if (eventName === "dispute_created" || eventName === "dispute_resolved") {
+    // Sent with the disputed order or subscription invoice, not with a dispute of its own.
+    const disputed = {
+      provider: "lemonsqueezy" as const,
+      envMode: (isTest ? "test" : "live") as "test" | "live",
+      externalOrderId: String(data.id ?? eventId),
+      timestampMs: changedAtMs,
+    };
+    if (eventName === "dispute_created") {
+      return {
+        ...disputed,
+        kind: "refund_or_dispute",
+        externalEventId: eventId,
+        refundAmountMinor: toSafeMinorInt(attrs.total),
+        refundCurrency: attrs.currency ? String(attrs.currency).toUpperCase() : undefined,
+        isDispute: true,
+        fullRefund: true,
+        reason: "lemonsqueezy_dispute",
+      };
+    }
+    // "Resolved" covers won and lost: the payment is still paid only when it was won.
+    if (attrs.refunded === true || String(attrs.status ?? "").toLowerCase() !== "paid") {
+      return { kind: "noop", provider: "lemonsqueezy", reason: "dispute_resolved_not_won" };
+    }
+    return { ...disputed, kind: "dispute_won", externalEventId: eventId, reason: "lemonsqueezy_dispute_won" };
+  }
+
+  if (eventName === "subscription_payment_failed") {
+    return {
+      kind: "payment_failed",
+      provider: "lemonsqueezy",
+      envMode: isTest ? "test" : "live",
+      externalEventId: `${eventId}_${changedAtMs}`,
+      ...lsCustomer,
+      timestampMs: changedAtMs,
     };
   }
 
@@ -797,11 +890,11 @@ export function parseLemonSqueezyWebhook(payload: Record<string, unknown>): Norm
       kind: "subscription_canceled",
       provider: "lemonsqueezy",
       envMode: isTest ? "test" : "live",
-      externalEventId: eventId,
-      customerExternalId: attrs.customer_id ? String(attrs.customer_id) : null,
-      buyerEmail: typeof attrs.user_email === "string" ? attrs.user_email : null,
+      // Dated, so cancelling again after resuming counts.
+      externalEventId: `${eventId}_${changedAtMs}`,
+      ...lsCustomer,
       isAutoRenewDisabledOnly: eventName === "subscription_cancelled",
-      timestampMs,
+      timestampMs: changedAtMs,
     };
   }
 
@@ -860,7 +953,35 @@ export function parseWooCommerceWebhook(
     const minor = majorInputToMinorUnits(typeof raw === "number" ? raw : String(raw), currency);
     return Number.isSafeInteger(minor) ? minor : 0;
   };
+  // WooCommerce Subscriptions sends the subscription itself, with its own id and statuses.
+  if (topic.startsWith("subscription.")) {
+    const kind =
+      status === "cancelled" || status === "expired" ? "subscription_canceled" : status === "on-hold" ? "payment_failed" : null;
+    if (!kind) return { kind: "noop", provider: "woocommerce", reason: `subscription_${status || "updated"}` };
+    const changedMs = payload.date_modified_gmt ? parseSafeTimestampMs(`${String(payload.date_modified_gmt)}Z`) : Date.now();
+    return {
+      kind,
+      provider: "woocommerce",
+      envMode,
+      externalEventId: `wc_sub_${orderId}_${status}_${payload.date_modified_gmt ? changedMs : deliveryId ?? changedMs}`,
+      customerExternalId,
+      buyerEmail,
+      timestampMs: changedMs,
+    };
+  }
+
   const refunds = (payload.refunds as Array<{ id?: number | string; total?: string | number }> | undefined) ?? [];
+  // WooCommerce cancels orders nobody paid for. Nothing was credited, and a refund kept waiting for the
+  // sale would wipe out its commission if the buyer pays after all.
+  if (
+    status === "cancelled" &&
+    refunds.length === 0 &&
+    ("date_paid" in payload || "date_paid_gmt" in payload) &&
+    !payload.date_paid &&
+    !payload.date_paid_gmt
+  ) {
+    return { kind: "noop", provider: "woocommerce", reason: "unpaid_order_cancelled" };
+  }
   const explicitRefundMinor = Math.abs(toMinor(payload.refund_amount));
   const hasPartialRefunds = refunds.length > 0 || explicitRefundMinor > 0;
   if (
@@ -1117,9 +1238,11 @@ export function parsePolarWebhook(payload: Record<string, unknown>): NormalizedB
         ? toSafeMinorInt(normalizeProcessorMinorToIsoMinor(toSafeMinorInt(data.total_amount), currency, "polar"))
         : netMinor + taxMinor;
     const billingReason = String(data.billing_reason ?? "").toLowerCase();
+    // `subscription_meter_cycle` bills metered usage on a cycle of its own.
+    const isCycle = billingReason === "subscription_cycle" || billingReason === "subscription_meter_cycle";
 
     if (totalMinor <= 0 && netMinor <= 0) {
-      if (billingReason === "subscription_cycle") {
+      if (isCycle) {
         return { kind: "noop", provider: "polar", reason: "zero_due_recurring" };
       }
       return {
@@ -1146,7 +1269,7 @@ export function parsePolarWebhook(payload: Record<string, unknown>): NormalizedB
       externalOrderId: String(data.id ?? eventId),
       channel: "web",
       eventKind:
-        billingReason === "subscription_cycle"
+        isCycle
           ? "renewal"
           : billingReason === "subscription_update"
             ? "upgrade"
@@ -1190,6 +1313,11 @@ export function parsePolarWebhook(payload: Record<string, unknown>): NormalizedB
       ),
     );
     const targetOrderId = String(data.order_id ?? data.id ?? eventId);
+    // An order's `refunded_amount` leaves tax out; the tax given back is in `refunded_tax_amount`.
+    const isNetOfTax = typeof data.refunded_amount === "number" && data.tax_amount != null;
+    const comparableTotalMinor = isNetOfTax
+      ? Math.max(0, totalMinor - toSafeMinorInt(normalizeProcessorMinorToIsoMinor(toSafeMinorInt(data.tax_amount), currency, "polar")))
+      : totalMinor;
     return {
       kind: "refund_or_dispute",
       provider: "polar",
@@ -1199,8 +1327,48 @@ export function parsePolarWebhook(payload: Record<string, unknown>): NormalizedB
       refundAmountMinor: refundedMinor,
       refundCurrency: currency,
       isCumulativeRefund: typeof data.refunded_amount === "number",
-      fullRefund: data.status === "refunded" || (totalMinor > 0 && refundedMinor >= totalMinor),
+      isNetOfTax,
+      fullRefund: data.status === "refunded" || (comparableTotalMinor > 0 && refundedMinor >= comparableTotalMinor),
       reason: `polar_${type}`,
+      timestampMs,
+    };
+  }
+
+  if (type === "dispute.created" || type === "dispute.updated") {
+    const status = String(data.status ?? "").toLowerCase();
+    // `early_warning` and `prevented` are alerts that never became a dispute; a refund made to prevent one
+    // arrives as `order.refunded`.
+    if (!data.order_id || !["needs_response", "under_review", "lost", "won"].includes(status)) {
+      return { kind: "noop", provider: "polar", reason: `dispute_${status || "unknown"}` };
+    }
+    const disputeEventId = `polar_dispute_${String(data.id ?? data.order_id)}`;
+    const base = { provider: "polar" as const, envMode: envMode as "live" | "test", externalOrderId: String(data.order_id), timestampMs };
+    if (status === "won") {
+      return { ...base, kind: "dispute_won", externalEventId: `${disputeEventId}:won`, reason: "polar_dispute_won" };
+    }
+    const currency = typeof data.currency === "string" && data.currency ? data.currency.toUpperCase() : "USD";
+    return {
+      ...base,
+      kind: "refund_or_dispute",
+      externalEventId: disputeEventId,
+      refundAmountMinor: toSafeMinorInt(normalizeProcessorMinorToIsoMinor(Math.abs(toSafeMinorInt(data.amount)), currency, "polar")),
+      refundCurrency: currency,
+      // Like refunds, the amount is stated apart from its tax.
+      isNetOfTax: data.tax_amount != null,
+      isDispute: true,
+      fullRefund: false,
+      reason: "polar_dispute",
+    };
+  }
+
+  if (type === "subscription.past_due") {
+    return {
+      kind: "payment_failed",
+      provider: "polar",
+      envMode,
+      externalEventId: `${eventId}_${timestampMs}`,
+      customerExternalId,
+      buyerEmail,
       timestampMs,
     };
   }
@@ -1210,7 +1378,8 @@ export function parsePolarWebhook(payload: Record<string, unknown>): NormalizedB
       kind: "subscription_canceled",
       provider: "polar",
       envMode,
-      externalEventId: eventId,
+      // Dated, so cancelling again after resuming counts.
+      externalEventId: `${eventId}_${timestampMs}`,
       customerExternalId,
       buyerEmail,
       isAutoRenewDisabledOnly: type === "subscription.canceled",

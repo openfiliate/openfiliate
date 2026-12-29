@@ -130,6 +130,8 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
   const hasNativeCurrency = typeof evt.price_in_purchased_currency === "number" && rawCurr.length > 0;
   const currency = hasNativeCurrency ? rawCurr : "USD";
   const rawMajorPrice = hasNativeCurrency ? Number(evt.price_in_purchased_currency) : Number(evt.price ?? 0);
+  // Null means the store didn't tell RevenueCat the price; free is 0.
+  const priceUnknown = !hasNativeCurrency && typeof evt.price !== "number";
   const safeMajorPrice = Number.isFinite(rawMajorPrice) ? rawMajorPrice : 0;
   const grossMinor = majorToMinorUnits(Math.abs(safeMajorPrice), currency);
   const taxPct =
@@ -189,6 +191,7 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
         referralHandle,
         appleOfferIdentifier: typeof evt.offer_code === "string" ? evt.offer_code : null,
         skuCode,
+        ...(periodType !== "TRIAL" && priceUnknown ? { isSessionBindOnly: true, amountUnknown: true } : {}),
         timestampMs,
       };
     }

@@ -38,6 +38,8 @@ export type NormalizedBillingEvent =
       googlePlayOfferId?: string | null;
       skuCode?: string | null;
       isSessionBindOnly?: boolean;
+      /** A payment whose price the store didn't send: the customer is linked, and the sale is listed as not credited. */
+      amountUnknown?: boolean;
       sessionInvoiceId?: string | null;
       sessionGrossMinor?: number;
       sessionTaxMinor?: number;
@@ -100,6 +102,8 @@ export type NormalizedBillingEvent =
       /** More ids of the same payment (for example the Stripe invoice a refunded charge paid). */
       additionalOrderIds?: string[];
       refundAmountMinor: number;
+      /** A partial refund whose amount the store didn't send: nothing is taken back, and it is listed as such. */
+      amountUnknown?: boolean;
       refundCurrency?: string;
       isCumulativeRefund?: boolean;
       isNetOfTax?: boolean;

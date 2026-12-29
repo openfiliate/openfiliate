@@ -2081,7 +2081,7 @@
     "testNotOk": "テスト失敗（HTTP {{status}}）",
     "testDryRun": "ドライラン：何も記録されていません。",
     "howToSend": "イベントの送信方法（ペイロード、署名、例）",
-    "payloadHelp": "上記のアドレスに JSON を POST してください。\"type\" は sale、renewal、refund、cancel のいずれかです。返金の場合は、元の販売の orderId と返金額の amountMinor を送信します（全額返金の場合は \"fullRefund\": true を追加）。売上が正しいパートナーに計上されるよう、of.js の clickId または couponCode を渡してください。",
+    "payloadHelp": "上記のアドレスに JSON を POST してください。\"type\" は sale、renewal、refund、chargeback、chargeback_won、payment_failed、cancel のいずれかです。返金の場合は、元の販売の orderId と返金額の amountMinor を送信します（全額返金の場合は \"fullRefund\": true を追加）。売上が正しいパートナーに計上されるよう、of.js の clickId または couponCode を渡してください。",
     "examplePayload": "ペイロードの例",
     "signatureHelp": "すべてのリクエストに署名してください（Standard Webhooks）。webhook-id、webhook-timestamp（Unix 秒）、webhook-signature: \"v1,<id.timestamp.body の HMAC-SHA256 を base64 化したもの>\" を送信します。HMAC の鍵には、シークレットの whsec_ 以降の部分を base64 デコードしたものを使います。",
     "curlExample": "curl の例",
@@ -3088,7 +3088,14 @@
     "kindCancel": "解約",
     "notInWebhook": "この Webhook にはない(任意)",
     "deleted": "ソースを削除しました。",
-    "deleteFailed": "ソースを削除できませんでした。もう一度お試しください。"
+    "deleteFailed": "ソースを削除できませんでした。もう一度お試しください。",
+    "fRefundAmount": "返金額",
+    "fRefundOrderId": "返金：元の注文ID",
+    "mChargebackWon": "異議申し立てに勝訴（コミッションを戻す）",
+    "mPaymentFailed": "更新の支払いに失敗",
+    "oNeedsReview": "ご自身で確認してください",
+    "kindDisputeWon": "異議申し立てに勝訴",
+    "pathAlternatives": "イベントによって値の場所が異なる場合は、| で区切って並べてください。最初に見つかったものを使います。"
   },
   "billingEvents": {
     "title": "最近のイベント",
@@ -3125,7 +3132,9 @@
     "rFraud": "この顧客は不正審査で却下されました。",
     "rTestOnLive": "テストイベントですが、この接続は本番イベントのみを受け付けます。",
     "replayAll": "すべて再処理",
-    "replayAllDone": "計上済み: {{credited}} / {{total}}"
+    "replayAllDone": "計上済み: {{credited}} / {{total}}",
+    "rPriceUnknown": "ストアから価格が送られてきませんでした。顧客はパートナーに紐付いています。この売上は手動で追加してください。",
+    "rRefundUnknown": "ストアから返金額が送られてきませんでした。「注文」から手動で返金してください。"
   },
   "navDesc": {
     "home": "設定を完了し、対応が必要な項目とプログラムの状況を確認します。",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "計測コードを確認しました（{{time}}）",
     "trackingNotSeen": "まだ計測コードを確認できていません。サイトに追加してから、パートナーリンクのいずれかからサイトを開いてください。",
     "currencySearch": "通貨を検索",
-    "currencyMatches": "{{count}} 件の通貨が一致"
+    "currencyMatches": "{{count}} 件の通貨が一致",
+    "intEvents": "新しい Webhook を追加し、次のイベントを有効にしてください：{{events}}"
   },
   "security": {
     "title": "セキュリティ",

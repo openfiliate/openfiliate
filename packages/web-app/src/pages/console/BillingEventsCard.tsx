@@ -233,6 +233,8 @@ function reasonLabel(t: T, reason: string | null): string {
   if (reason.startsWith("house_promo_excluded")) return t("billingEvents.rHousePromo", undefined, "Your own promo code was used, and the program doesn't pay on those.");
   if (reason.startsWith("excluded_sku")) return t("billingEvents.rSku", undefined, "This product is excluded from commissions.");
   if (reason === "test_event_on_live_connector") return t("billingEvents.rTestOnLive", undefined, "A test event, but this connection only takes live ones.");
+  if (reason === "price_unknown") return t("billingEvents.rPriceUnknown", undefined, "The store didn't send the price. The customer is linked to the partner; add this sale yourself.");
+  if (reason === "refund_amount_unknown") return t("billingEvents.rRefundUnknown", undefined, "The store didn't say how much was refunded. Refund the order yourself in Orders.");
   if (reason === "customer_attribution_rejected_fraud") return t("billingEvents.rFraud", undefined, "This customer was rejected in fraud review.");
   return reason.replace(/_/g, " ");
 }

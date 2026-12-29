@@ -129,6 +129,16 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
   const currency = hasLocalPrice ? rawCurr : "USD";
   const priceMajor = hasLocalPrice ? Number(props.price_local) : Number(props.price_usd ?? props.price ?? 0);
 
+  // Adapty sends null when it doesn't know the price; free is 0.
+  const priceUnknown = !hasLocalPrice && (props.price_usd ?? props.price) == null;
+  const isPaidEvent = [
+    "subscription_initial_purchase",
+    "subscription_started",
+    "trial_converted",
+    "subscription_renewed",
+    "non_subscription_purchase",
+  ].includes(eventType);
+
   const grossMinor = majorToMinorUnits(Math.abs(priceMajor), currency);
   const taxLocalMajor =
     hasLocalPrice && typeof props.tax_amount_local === "number" ? Math.max(0, Number(props.tax_amount_local)) : null;
@@ -180,7 +190,8 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
 
   if (
     eventType === "trial_started" ||
-    ((eventType === "subscription_initial_purchase" || eventType === "subscription_started") && grossMinor <= 0)
+    ((eventType === "subscription_initial_purchase" || eventType === "subscription_started") && grossMinor <= 0) ||
+    (isPaidEvent && priceUnknown)
   ) {
     return {
       kind: "trial_started",
@@ -196,17 +207,12 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       referralHandle,
       appleOfferIdentifier: typeof props.promotional_offer_id === "string" ? props.promotional_offer_id : null,
       skuCode,
+      ...(isPaidEvent && priceUnknown ? { isSessionBindOnly: true, amountUnknown: true } : {}),
       timestampMs,
     };
   }
 
-  if (
-    eventType === "subscription_initial_purchase" ||
-    eventType === "subscription_started" ||
-    eventType === "trial_converted" ||
-    eventType === "subscription_renewed" ||
-    eventType === "non_subscription_purchase"
-  ) {
+  if (isPaidEvent) {
     return {
       kind: "payment_succeeded",
       provider: "adapty",
@@ -284,7 +290,13 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
     };
   }
 
-  if (eventType === "subscription_expired" || eventType === "subscription_Renewal_cancelled" || eventType === "subscription_renewal_cancelled") {
+  if (
+    eventType === "subscription_expired" ||
+    eventType === "trial_expired" ||
+    eventType === "trial_renewal_cancelled" ||
+    eventType === "subscription_Renewal_cancelled" ||
+    eventType === "subscription_renewal_cancelled"
+  ) {
     return {
       kind: "subscription_canceled",
       provider: "adapty",
@@ -293,7 +305,7 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId: customerUserId || null,
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       buyerEmail,
-      isAutoRenewDisabledOnly: eventType !== "subscription_expired",
+      isAutoRenewDisabledOnly: !eventType.endsWith("_expired"),
       timestampMs,
     };
   }

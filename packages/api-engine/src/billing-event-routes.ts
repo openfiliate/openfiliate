@@ -34,6 +34,9 @@ const hasReferral = (e: Record<string, unknown>) =>
       (Array.isArray(e.candidateCouponCodes) && e.candidateCouponCodes.length > 0),
   );
 
+/** The store left out the amount, so only a person can enter the sale or refund. */
+const amountUnknown = (e: NormalizedBillingEvent) => (e as { amountUnknown?: boolean }).amountUnknown === true;
+
 /** Reasons that come from the workspace or program being switched off rather than from the sale. */
 const isRefusal = (reason: string | undefined) => Boolean(reason && (/^org_billing_/.test(reason) || reason === "quota_blocked" || reason === "program_inactive"));
 
@@ -41,6 +44,7 @@ export function billingEventOutcome(event: NormalizedBillingEvent, result: Inges
   if (!result) return { outcome: "error", keepEvent: true };
   if (result.duplicate) return { outcome: "duplicate", keepEvent: false };
   if (result.reason === "test_event_on_live_connector") return { outcome: "not_credited", keepEvent: false };
+  if (amountUnknown(event)) return { outcome: "refused", keepEvent: false };
   if (event.kind === "payment_succeeded" || event.kind === "trial_started") {
     if (result.attributed) return { outcome: "credited", keepEvent: false };
     if (isRefusal(result.reason)) return { outcome: "refused", keepEvent: true };
@@ -65,7 +69,7 @@ export async function recordBillingEvent(
   const e = event as unknown as { envMode?: string; externalEventId?: string; externalOrderId?: string };
   const now = Date.now();
   const { outcome, keepEvent } = billingEventOutcome(event, result);
-  const reason = result ? result.reason : error instanceof Error ? error.message : error ? String(error) : null;
+  const reason = result && amountUnknown(event) ? (event.kind === "refund_or_dispute" ? "refund_amount_unknown" : "price_unknown") : result ? result.reason : error instanceof Error ? error.message : error ? String(error) : null;
   await db
     .prepare(
       `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, attempts, received_at, updated_at)

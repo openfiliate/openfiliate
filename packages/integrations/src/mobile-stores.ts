@@ -1000,15 +1000,18 @@ export function parseAppleAppStoreV2Webhook(
   }
 
   if (notifType === "REFUND" || notifType === "REVOKE") {
+    // Apple can refund only the unused part: `revocationPercentage` is then its share (100% = 100000).
+    const share = Number(txInfo.revocationPercentage);
+    const isProrated = txInfo.revocationType === "REFUND_PRORATED" && share > 0 && share < 100_000 && grossMinor > 0;
     return {
       kind: "refund_or_dispute",
       provider: "apple_app_store",
       envMode,
       externalEventId: eventId,
       externalOrderId: txId,
-      refundAmountMinor: grossMinor,
+      refundAmountMinor: isProrated ? Math.round((grossMinor * share) / 100_000) : grossMinor,
       refundCurrency: currency,
-      fullRefund: true,
+      fullRefund: !isProrated,
       reason: `apple_${notifType.toLowerCase()}`,
       timestampMs: occurredAtMs,
     };
@@ -1289,7 +1292,9 @@ export function parseGooglePlayRtdnWebhook(
       externalEventId: eventId,
       externalOrderId: String(voidedNotif.orderId ?? enrichedPurchase?.orderId ?? voidedNotif.purchaseToken ?? eventId),
       refundAmountMinor: 0,
+      // Google says some units were refunded, not which amount.
       fullRefund: refundType !== 2,
+      ...(refundType === 2 ? { amountUnknown: true } : {}),
       reason: "google_play_voided_purchase",
       timestampMs,
     };

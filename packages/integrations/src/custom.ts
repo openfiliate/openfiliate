@@ -6,9 +6,9 @@ import type { NormalizedBillingEvent } from "./types.js";
  * Field names follow what affiliate-platform developers already know (Dub `customerExternalId` /
  * `invoiceId`, Tolt/FirstPromoter integer minor-unit amounts), with short canonical names:
  *
- * { "type": "sale" | "renewal" | "refund" | "cancel",
+ * { "type": "sale" | "renewal" | "refund" | "chargeback" | "chargeback_won" | "cancel" | "payment_failed",
  *   "id": "evt_1001",              // optional; the `webhook-id` header is used when absent
- *   "orderId": "order_1001",       // sale/renewal: this order; refund: the ORIGINAL sale's order id
+ *   "orderId": "order_1001",       // sale/renewal: this order; refund, chargeback: the ORIGINAL sale's order id
  *   "customerId": "cus_42",        // your customer id (stable across renewals)
  *   "amountMinor": 4900,           // integer minor units (cents); refund: amount refunded
  *   "taxMinor": 0, "currency": "USD",
@@ -133,13 +133,29 @@ export function parseCustomWebhook(
       },
     };
   }
-  if (type === "cancel" || type === "cancellation") {
+  if (type === "chargeback_won") {
+    if (!orderId) return { ok: false, field: "orderId", message: "orderId of the original sale is required" };
+    return {
+      ok: true,
+      dryRun,
+      event: {
+        kind: "dispute_won",
+        provider: "custom",
+        envMode,
+        externalEventId: `custom:${eventId}`,
+        externalOrderId: orderId,
+        reason: "chargeback_won",
+        timestampMs,
+      },
+    };
+  }
+  if (type === "cancel" || type === "cancellation" || type === "payment_failed") {
     if (!customerId && !email) return { ok: false, field: "customerId", message: "customerId (or email) is required" };
     return {
       ok: true,
       dryRun,
       event: {
-        kind: "subscription_canceled",
+        kind: type === "payment_failed" ? "payment_failed" : "subscription_canceled",
         provider: "custom",
         envMode,
         externalEventId: `custom:${eventId}`,
@@ -149,5 +165,5 @@ export function parseCustomWebhook(
       },
     };
   }
-  return { ok: false, field: "type", message: "type must be one of: sale, renewal, refund, cancel" };
+  return { ok: false, field: "type", message: "type must be one of: sale, renewal, refund, chargeback, chargeback_won, cancel, payment_failed" };
 }

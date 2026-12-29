@@ -350,6 +350,25 @@ export interface MultiItemCommissionLineInput {
 }
 
 /**
+ * An order's lines often add up to more than was paid: they are stated before the order's discount or
+ * with tax inside, or part was paid from customer credit. Commission is due on what was paid, so the
+ * lines are brought down to it in proportion, to the cent. Lines that add up to less are left alone.
+ */
+export function fitLinesToOrderBasis<T extends MultiItemCommissionLineInput>(items: T[], orderBasisMinor: number): T[] {
+  const sum = items.reduce((s, it) => s + Math.max(0, it.netBasisAmountMinor), 0);
+  if (sum <= 0 || sum <= orderBasisMinor) return items;
+  let seen = 0;
+  let given = 0;
+  return items.map((it) => {
+    seen += Math.max(0, it.netBasisAmountMinor);
+    const upTo = Number((BigInt(seen) * BigInt(Math.max(0, orderBasisMinor))) / BigInt(sum));
+    const netBasisAmountMinor = upTo - given;
+    given = upTo;
+    return { ...it, netBasisAmountMinor };
+  });
+}
+
+/**
  * Evaluates SKU-specific commission rules across a multi-item cart while enforcing
  * customer-level lifetime commission caps and flat-fee deduplication cleanly.
  */

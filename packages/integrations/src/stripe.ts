@@ -463,10 +463,12 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
       };
     }
 
+    // Every mid-cycle change credits the unused time of the old plan as a negative line. A change that
+    // still costs money is an upgrade; a downgrade leaves nothing to pay (handled above).
     const hasNegativeProration = lines.some((l) => Number(l.amount ?? 0) < 0);
     const isDowngradeUpdate =
       billingReason === "subscription_update" &&
-      (hasNegativeProration || metadata.change_type === "downgrade" || subMeta.change_type === "downgrade");
+      (metadata.change_type === "downgrade" || subMeta.change_type === "downgrade");
 
     // Payment references: legacy `invoice.charge` / `invoice.payment_intent`, or (basil+) the
     // `invoice.payments.data[].payment` list (present when the event payload includes it). Every
@@ -497,18 +499,26 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
           ? dataObj.account_country.toUpperCase()
           : null;
 
-    const normalizedInvoiceLines =
+    const normalizedInvoiceLines: Array<{ skuCode: string | null; grossAmountMinor: number }> | undefined =
       lines.length > 1 && !hasNegativeProration
         ? lines
             .map((l) => {
-              const lAmt = normalizeStripeMinor(l.amount, currency);
+              // A line's amount is stated before its discounts.
+              const discounts = Array.isArray(l.discount_amounts) ? (l.discount_amounts as Array<{ amount?: unknown }>) : [];
+              const lAmt = normalizeStripeMinor(l.amount, currency) - discounts.reduce((s, d) => s + normalizeStripeMinor(d?.amount, currency), 0);
               return {
-                skuCode: linePriceId(l),
+                skuCode: linePriceId(l) ?? null,
                 grossAmountMinor: lAmt,
               };
             })
             .filter((l) => l.grossAmountMinor > 0)
         : undefined;
+    // An event lists an invoice's first lines only; what the others were paid is still part of the sale.
+    if (normalizedInvoiceLines && (dataObj.lines as { has_more?: unknown } | undefined)?.has_more === true) {
+      const listed = normalizedInvoiceLines.reduce((s, l) => s + l.grossAmountMinor, 0);
+      const rest = amountPaid - effectiveTaxMinor - listed;
+      if (rest > 0) normalizedInvoiceLines.push({ skuCode: null, grossAmountMinor: rest });
+    }
 
     const settlementFx = extractStripeSettlementFx(dataObj, currency);
     return {
@@ -551,7 +561,9 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
     };
   }
 
-  if (type === "charge.succeeded") {
+  // With manual capture, `charge.succeeded` only reserves the money (nothing captured, so nothing is
+  // credited) and `charge.captured` is when it's taken.
+  if (type === "charge.succeeded" || type === "charge.captured") {
     const status = typeof dataObj.status === "string" ? dataObj.status.toLowerCase() : "succeeded";
     if (dataObj.paid === false || status !== "succeeded") {
       return { kind: "noop", provider: "stripe", reason: `charge_not_succeeded:${status}` };
@@ -628,7 +640,9 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
 
   if (type === "charge.refunded") {
     const refundCurrency = typeof dataObj.currency === "string" && dataObj.currency ? dataObj.currency.trim().toUpperCase() : "USD";
-    const amount = normalizeStripeMinor(dataObj.amount, refundCurrency);
+    // What was captured can be less than what was authorized.
+    const captured = normalizeStripeMinor(dataObj.amount_captured, refundCurrency);
+    const amount = captured > 0 ? captured : normalizeStripeMinor(dataObj.amount, refundCurrency);
     const amountRefunded = normalizeStripeMinor(dataObj.amount_refunded, refundCurrency);
     const chargeId = extractStripeId(dataObj);
     const piId = extractStripeId(dataObj.payment_intent);
@@ -650,16 +664,30 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
   }
 
   if (type === "credit_note.created") {
+    // Issued while the invoice was open: it lowers what the customer pays, so the sale is already smaller.
+    if (dataObj.type === "pre_payment") {
+      return { kind: "noop", provider: "stripe", reason: "credit_note_before_payment" };
+    }
+    const outOfBandRaw = toSafeStripeRawMinor(dataObj.out_of_band_amount);
     // If backed by a Stripe Refund (`refund` or modern `refunds[]`), `charge.refunded` handles the proportional clawback; avoid double-deducting!
-    if (extractStripeId(dataObj.refund) || (Array.isArray(dataObj.refunds) && dataObj.refunds.length > 0)) {
+    if (outOfBandRaw <= 0 && (extractStripeId(dataObj.refund) || (Array.isArray(dataObj.refunds) && dataObj.refunds.length > 0))) {
       return { kind: "noop", provider: "stripe", reason: "credit_note_backed_by_refund" };
+    }
+    // Credit on the customer's balance pays for later invoices, which then charge (and credit the partner)
+    // less. Taking commission back here as well would count it twice.
+    if (outOfBandRaw <= 0 && extractStripeId(dataObj.customer_balance_transaction)) {
+      return { kind: "noop", provider: "stripe", reason: "credit_note_to_customer_balance" };
     }
     const refundCurrency = typeof dataObj.currency === "string" && dataObj.currency ? dataObj.currency.trim().toUpperCase() : "USD";
     // Prefer `total_excluding_tax` (post-discount net) over `subtotal_excluding_tax` (pre-discount)
-    const creditAmount = normalizeStripeMinor(
+    const creditNet = normalizeStripeMinor(
       dataObj.total_excluding_tax ?? dataObj.subtotal_excluding_tax ?? dataObj.amount ?? dataObj.total,
       refundCurrency,
     );
+    // Only the part paid back outside Stripe counts here; refunds and balance credit are covered above.
+    const creditTotalRaw = toSafeStripeRawMinor(dataObj.amount ?? dataObj.total);
+    const outsideShare = outOfBandRaw > 0 && creditTotalRaw > 0 ? Math.min(1, outOfBandRaw / creditTotalRaw) : 1;
+    const creditAmount = Math.round(creditNet * outsideShare);
     if (creditAmount <= 0) {
       return { kind: "noop", provider: "stripe", reason: "zero_credit_note" };
     }

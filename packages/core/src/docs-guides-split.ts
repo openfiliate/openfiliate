@@ -30,8 +30,8 @@ export const PROVIDER_GUIDES = [
         "heading": "Connect Polar",
         "paragraphs": [],
         "steps": [
-          "Console → Integrations → **Polar** → **Connect**, and approve access in Polar. OpenFiliate finds your organization and registers its webhook for you.",
-          "Self-hosted: create a webhook in Polar (Settings → Webhooks) pointing to the receiving address shown in the console, and paste its secret. Polar signs with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); requests that fail the check get 401.",
+          "Console → Integrations → **Polar**: say whether it's your live or sandbox account, and copy the receiving address.",
+          "In Polar (Settings → Webhooks), add a webhook with that address, the format **Raw** and the events `order.paid`, `order.refunded`, `dispute.created`, `dispute.updated`, `subscription.past_due`, `subscription.canceled` and `subscription.revoked`. Paste its secret into the console. Polar signs with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); requests that fail the check get 401.",
           "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
         ]
       },
@@ -40,7 +40,7 @@ export const PROVIDER_GUIDES = [
         "heading": "Pass the referral into checkout",
         "paragraphs": [
           "With `of.js` on your site, Polar checkout links (`polar.sh` and links with `data-of-checkout`) get `metadata[of_click_id]` added automatically. If your server creates the checkout through Polar's API, put `of_click_id` (read it with `OpenFiliate.getClickId()` in the browser, or `readAttributionCookies(request)` on the server) in the checkout `metadata`.",
-          "Partner discount codes work without a click: the code the buyer used at checkout credits that partner. Codes created in OpenFiliate are created in Polar too, and kept in sync."
+          "Partner discount codes work without a click: the code the buyer used at checkout credits that partner. Create the discount in Polar with the same code you gave the partner in OpenFiliate."
         ]
       },
       {
@@ -48,7 +48,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Refunds and chargebacks (`order.refunded`, `refund.created`) take the commission back automatically: in full, or pro rata for a partial refund.",
+          "Refunds and chargebacks (`order.refunded`) take the commission back automatically: in full, or pro rata for a partial refund.",
           "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded.",
           "Polar is a merchant of record: the tax it collects is excluded before the commission is calculated."
         ],
@@ -63,12 +63,20 @@ export const PROVIDER_GUIDES = [
               "Sale; later subscription cycles are renewals for the same partner"
             ],
             [
-              "`order.refunded`, `refund.created`",
+              "`order.refunded`",
               "Refund (commission taken back)"
+            ],
+            [
+              "`dispute.created`, `dispute.updated`",
+              "Chargeback (commission taken back, and given back if you win)"
             ],
             [
               "`subscription.canceled`, `subscription.revoked`",
               "Cancellation (no more renewal commissions)"
+            ],
+            [
+              "`subscription.past_due`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -97,7 +105,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "steps": [
           "Console → Integrations → **Paddle** → copy the receiving address.",
-          "In Paddle → Developer tools → Notifications, add a destination with that address and the events `transaction.completed`, `adjustment.created`, `adjustment.updated` and `subscription.canceled`. Copy the destination's secret key and paste it into the console.",
+          "In Paddle → Developer tools → Notifications, add a destination with that address and the events `transaction.completed`, `transaction.payment_failed`, `adjustment.created`, `adjustment.updated` and `subscription.canceled`. Copy the destination's secret key and paste it into the console.",
           "OpenFiliate checks the `Paddle-Signature` header (`ts=…;h1=…`, HMAC-SHA256 of `ts:body`) on every request.",
           "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way. A Paddle sandbox notification destination has its own secret: connect it while the console is in test mode."
         ]
@@ -147,6 +155,10 @@ export const PROVIDER_GUIDES = [
             [
               "`subscription.canceled`",
               "Cancellation"
+            ],
+            [
+              "`transaction.payment_failed`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -176,7 +188,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "steps": [
           "Console → Integrations → **Lemon Squeezy** → copy the receiving address.",
-          "In Lemon Squeezy → Settings → Webhooks, add it with a signing secret of your choice and the events `order_created`, `order_refunded`, `subscription_payment_success`, `subscription_payment_refunded`, `subscription_cancelled` and `subscription_expired`. Paste the same secret into the console.",
+          "In Lemon Squeezy → Settings → Webhooks, add it with a signing secret of your choice and the events `order_created`, `order_refunded`, `subscription_payment_success`, `subscription_payment_refunded`, `subscription_payment_failed`, `dispute_created`, `dispute_resolved`, `subscription_cancelled` and `subscription_expired`. Paste the same secret into the console.",
           "OpenFiliate checks the `X-Signature` header (HMAC-SHA256 of the raw body, hex). Events with `meta.test_mode: true` are only accepted by a test-mode connection.",
           "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
         ]
@@ -215,8 +227,16 @@ export const PROVIDER_GUIDES = [
               "Refund (commission taken back)"
             ],
             [
+              "`dispute_created`, `dispute_resolved`",
+              "Chargeback (commission taken back, and given back if you win)"
+            ],
+            [
               "`subscription_cancelled`, `subscription_expired`",
               "Cancellation"
+            ],
+            [
+              "`subscription_payment_failed`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -469,6 +489,10 @@ export const PROVIDER_GUIDES = [
             [
               "`subscription.canceled`, `subscription.expired`",
               "Cancellation"
+            ],
+            [
+              "`subscription.past_due`, `subscription.unpaid`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -539,12 +563,20 @@ export const PROVIDER_GUIDES = [
               "Refund"
             ],
             [
-              "`dispute.opened`",
+              "`dispute.opened`, `dispute.lost`",
               "Chargeback"
+            ],
+            [
+              "`dispute.won`, `dispute.cancelled`",
+              "Dispute won (commission given back)"
             ],
             [
               "`subscription.cancelled`",
               "Cancellation"
+            ],
+            [
+              "`subscription.on_hold`, `subscription.past_due`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -619,8 +651,16 @@ export const PROVIDER_GUIDES = [
               "Chargeback"
             ],
             [
+              "`payment.dispute.won`, `payment.dispute.closed`",
+              "Dispute won (commission given back)"
+            ],
+            [
               "`subscription.cancelled`",
               "Cancellation"
+            ],
+            [
+              "`subscription.pending`, `subscription.halted`",
+              "Payment failed (the customer shows as past due)"
             ]
           ]
         }
@@ -654,7 +694,7 @@ export const PROVIDER_GUIDES = [
         "steps": [
           "Console → Integrations → **Custom / other provider** → **Connect a provider** → **Other provider**, and choose how the provider signs its webhooks (see its webhook docs): HMAC-SHA256 of the body in a header (hex or base64), Standard Webhooks, a Stripe-style `t=…,v1=…` header, a fixed secret header, or not signed at all.",
           "Copy the receiving address (`{{API_ORIGIN}}/v1/ingest/source/<token>`) into the provider's webhook settings, turn on its payment, renewal and refund events, and paste its signing secret into the console.",
-          "Send a test event (or make a test purchase). The first deliveries are captured, not booked. Check the suggested fields (event name, order id, amount and unit, currency, customer, email, click id, discount code) and what each event means (payment, renewal, refund, chargeback, cancel, ignore), with a live preview.",
+          "Send a test event (or make a test purchase). The first deliveries are captured, not booked. Check the suggested fields (event name, order id, amount and unit, currency, customer, email, click id, discount code) and what each event means (payment, renewal, refund, chargeback, dispute won, cancellation, failed payment, ignore), with a live preview. If a value is in different places in different events, list them with `|` between: the first one found is used.",
           "**Switch on**. Captured samples, and deliveries that didn't match the mapping, can be processed again from **Recent webhooks**.",
           "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
         ]
@@ -744,7 +784,7 @@ export const PROVIDER_GUIDES = [
           "rows": [
             [
               "type",
-              "`sale`, `renewal`, `refund`, `chargeback` or `cancel`"
+              "`sale`, `renewal`, `refund`, `chargeback`, `chargeback_won`, `payment_failed` or `cancel`"
             ],
             [
               "id",

@@ -2081,7 +2081,7 @@
     "testNotOk": "測試失敗（HTTP {{status}}）",
     "testDryRun": "試執行：未記錄任何內容。",
     "howToSend": "如何傳送事件（酬載、簽章、範例）",
-    "payloadHelp": "向上方位址 POST JSON。\"type\" 為 sale、renewal、refund 或 cancel。退款時，請傳送原始銷售的 orderId 與退款金額 amountMinor（全額退款請加上 \"fullRefund\": true）。請傳入 of.js 提供的 clickId 或 couponCode，以便將銷售計入正確的合作夥伴。",
+    "payloadHelp": "向上方位址 POST JSON。\"type\" 為 sale、renewal、refund、chargeback、chargeback_won、payment_failed 或 cancel。退款時，請傳送原始銷售的 orderId 與退款金額 amountMinor（全額退款請加上 \"fullRefund\": true）。請傳入 of.js 提供的 clickId 或 couponCode，以便將銷售計入正確的合作夥伴。",
     "examplePayload": "酬載範例",
     "signatureHelp": "為每個請求簽章（Standard Webhooks）：傳送 webhook-id、webhook-timestamp（Unix 秒）和 webhook-signature: \"v1,<id.timestamp.body 的 HMAC-SHA256，以 base64 編碼>\"。HMAC 的金鑰為您簽章密鑰中 whsec_ 之後的部分，需先以 base64 解碼。",
     "curlExample": "curl 範例",
@@ -3088,7 +3088,14 @@
     "kindCancel": "取消",
     "notInWebhook": "此 Webhook 中沒有(選填)",
     "deleted": "來源已刪除。",
-    "deleteFailed": "無法刪除來源，請再試一次。"
+    "deleteFailed": "無法刪除來源，請再試一次。",
+    "fRefundAmount": "退款金額",
+    "fRefundOrderId": "退款：原訂單 ID",
+    "mChargebackWon": "爭議勝訴（恢復佣金）",
+    "mPaymentFailed": "續訂扣款失敗",
+    "oNeedsReview": "請自行確認",
+    "kindDisputeWon": "爭議勝訴",
+    "pathAlternatives": "如果同一個值在不同事件中的位置不同，請用 | 分隔列出，系統會使用第一個找到的值。"
   },
   "billingEvents": {
     "title": "近期事件",
@@ -3125,7 +3132,9 @@
     "rFraud": "此客戶在詐欺審核中遭拒絕。",
     "rTestOnLive": "這是測試事件，但此連接只接收正式事件。",
     "replayAll": "全部重新處理",
-    "replayAllDone": "已計入：{{credited}} / {{total}}"
+    "replayAllDone": "已計入：{{credited}} / {{total}}",
+    "rPriceUnknown": "商店沒有傳送價格。客戶已連結到合作夥伴，請手動新增這筆銷售。",
+    "rRefundUnknown": "商店沒有說明退款金額。請在「訂單」中手動退款。"
   },
   "navDesc": {
     "home": "完成設定，查看需要處理的事項與計畫的運作情況。",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "已偵測到追蹤程式碼（{{time}}）",
     "trackingNotSeen": "我們還沒偵測到你的追蹤程式碼。請將它加到網站，然後透過任一合作夥伴連結開啟網站。",
     "currencySearch": "搜尋貨幣",
-    "currencyMatches": "符合 {{count}} 種貨幣"
+    "currencyMatches": "符合 {{count}} 種貨幣",
+    "intEvents": "新增一個 Webhook，並啟用以下事件：{{events}}"
   },
   "security": {
     "title": "安全性",

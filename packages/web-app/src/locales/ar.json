@@ -2081,7 +2081,7 @@
     "testNotOk": "فشل الاختبار (HTTP {{status}})",
     "testDryRun": "تشغيل تجريبي: لم يُسجَّل أي شيء.",
     "howToSend": "كيفية إرسال الأحداث (الحمولة، التوقيع، أمثلة)",
-    "payloadHelp": "أرسل JSON بطلب POST إلى العنوان أعلاه. قيمة \"type\" هي sale أو renewal أو refund أو cancel. عند الاسترداد، أرسل orderId الخاص بعملية البيع الأصلية و amountMinor المسترد (أضف \"fullRefund\": true للاسترداد الكامل). مرّر clickId من of.js أو couponCode لتُنسب عملية البيع إلى الشريك الصحيح.",
+    "payloadHelp": "أرسل JSON بطلب POST إلى العنوان أعلاه. قيمة \"type\" هي sale أو renewal أو refund أو chargeback أو chargeback_won أو payment_failed أو cancel. عند الاسترداد، أرسل orderId الخاص بعملية البيع الأصلية و amountMinor المسترد (أضف \"fullRefund\": true للاسترداد الكامل). مرّر clickId من of.js أو couponCode لتُنسب عملية البيع إلى الشريك الصحيح.",
     "examplePayload": "مثال على الحمولة",
     "signatureHelp": "وقّع كل طلب (Standard Webhooks): أرسل webhook-id و webhook-timestamp (بثواني Unix) و webhook-signature: \"v1,<HMAC-SHA256 بترميز base64 لـ id.timestamp.body>\". مفتاح HMAC هو الجزء الذي يلي whsec_ من السر بعد فك ترميز base64.",
     "curlExample": "مثال curl",
@@ -3088,7 +3088,14 @@
     "kindCancel": "إلغاء",
     "notInWebhook": "غير موجود في هذا الـ Webhook (اختياري)",
     "deleted": "تم حذف المصدر.",
-    "deleteFailed": "تعذّر حذف المصدر. حاول مرة أخرى."
+    "deleteFailed": "تعذّر حذف المصدر. حاول مرة أخرى.",
+    "fRefundAmount": "المبلغ المسترد",
+    "fRefundOrderId": "الاسترداد: معرّف الطلب الأصلي",
+    "mChargebackWon": "تم كسب النزاع (إعادة العمولة)",
+    "mPaymentFailed": "فشل دفع التجديد",
+    "oNeedsReview": "تحقّق منه بنفسك",
+    "kindDisputeWon": "تم كسب النزاع",
+    "pathAlternatives": "إذا اختلف موضع القيمة من حدث إلى آخر، فاكتب المواضع مفصولة بعلامة |، وستُستخدم أول قيمة يُعثر عليها."
   },
   "billingEvents": {
     "title": "الأحداث الأخيرة",
@@ -3125,7 +3132,9 @@
     "rFraud": "رُفض هذا العميل في مراجعة الاحتيال.",
     "rTestOnLive": "هذا حدث تجريبي، لكن هذا الاتصال لا يقبل إلا الأحداث الفعلية.",
     "replayAll": "إعادة معالجة الكل",
-    "replayAllDone": "المنسوب إلى شركاء: {{credited}} من {{total}}"
+    "replayAllDone": "المنسوب إلى شركاء: {{credited}} من {{total}}",
+    "rPriceUnknown": "لم يرسل المتجر السعر. العميل مرتبط بالشريك؛ أضف عملية البيع هذه يدويًا.",
+    "rRefundUnknown": "لم يذكر المتجر المبلغ المسترد. استرد الطلب يدويًا من الطلبات."
   },
   "navDesc": {
     "home": "أكمل الإعداد واطّلع على ما يحتاج إلى انتباهك وأداء برنامجك.",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "تم رصد رمز التتبّع في {{time}}",
     "trackingNotSeen": "لم نرصد رمز التتبّع بعد. أضفه إلى موقعك، ثم افتح موقعك عبر أحد روابط الشركاء.",
     "currencySearch": "البحث عن عملة",
-    "currencyMatches": "عدد العملات المطابقة: {{count}}"
+    "currencyMatches": "عدد العملات المطابقة: {{count}}",
+    "intEvents": "أضف Webhook جديدًا وفعّل هذه الأحداث: {{events}}"
   },
   "security": {
     "title": "الأمان",

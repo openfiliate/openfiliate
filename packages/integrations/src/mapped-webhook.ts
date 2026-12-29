@@ -13,7 +13,21 @@ import { parseCustomWebhook, type CustomWebhookParseResult } from "./custom.js";
  * No code is needed on the merchant side; the mapping is suggested from a captured sample delivery.
  */
 
-export type MappedEventType = "sale" | "renewal" | "refund" | "chargeback" | "cancel" | "ignore";
+export type MappedEventType =
+  | "sale"
+  | "renewal"
+  | "refund"
+  | "chargeback"
+  /** The seller won the dispute (or it was withdrawn): the commission taken back for it is restored. */
+  | "chargeback_won"
+  | "cancel"
+  /** A renewal charge failed: the customer shows as past due until they pay or cancel. */
+  | "payment_failed"
+  | "ignore";
+
+const MAPPED_EVENT_TYPES: readonly MappedEventType[] = [
+  "sale", "renewal", "refund", "chargeback", "chargeback_won", "cancel", "payment_failed", "ignore",
+];
 
 export type SignatureScheme =
   /** standardwebhooks.com: webhook-id / webhook-timestamp / webhook-signature "v1,<b64>" (Dodo, Polar, Svix senders). */
@@ -36,6 +50,11 @@ export type SignatureScheme =
   /** The provider does not sign. Only the secret address protects it; every credit is held for review. */
   | { kind: "none" };
 
+/**
+ * Where each value is in the provider's payload. Every path may list alternatives, tried in order:
+ * `object.order.id | object.last_transaction_id` (providers shape a first payment, a renewal and a refund
+ * differently, and one mapping covers them all).
+ */
 export interface FieldMapping {
   /** Path to the event name, e.g. "eventType" or "event". */
   eventType: string;
@@ -45,6 +64,15 @@ export interface FieldMapping {
   orderId: string;
   /** For refunds: the ORIGINAL sale's order id when it differs from `orderId`. */
   refundOrderId?: string;
+  /** Refunds and chargebacks: the amount given back, when it isn't at `amount` (which is often the original payment). */
+  refundAmount?: string;
+  refundCurrency?: string;
+  /** Refunds without an amount: `true` at this path means only part was refunded (reported, never guessed as full). */
+  partialRefundFlag?: string;
+  /** Id of the dispute, so several events about one chargeback take the commission back once. */
+  disputeId?: string;
+  /** Chargebacks always take back the whole order (the provider's dispute amount can't be relied on). */
+  fullChargebacks?: boolean;
   customerId?: string;
   email?: string;
   amount: string;
@@ -59,12 +87,14 @@ export interface FieldMapping {
   referralHandle?: string;
   productId?: string;
   occurredAt?: string;
-  /** Path whose truthy value marks a test/sandbox event (e.g. "livemode" with `testWhenFalse`). */
+  /** Path that marks a test event: `true`, or a mode name such as "test" or "sandbox" (`testWhenFalse` for "livemode"). */
   testFlag?: string;
   testWhenFalse?: boolean;
 }
 
 const MAX_PATH = 200;
+const MAX_PATHS = 600;
+const TEST_MODES: ReadonlySet<string> = new Set(["true", "1", "test", "testing", "sandbox", "local", "test_mode"]);
 const ZERO_DECIMAL = new Set([
   "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
 ]);
@@ -86,6 +116,20 @@ export function readPath(obj: unknown, path: string | undefined): unknown {
     cur = (cur as Record<string, unknown>)[key];
   }
   return cur;
+}
+
+/** The values found at alternative paths (`a.b | c.d`), in order. */
+function readAll(obj: unknown, paths: string | undefined): unknown[] {
+  if (!paths) return [];
+  return paths
+    .split("|")
+    .map((path) => (path.trim() ? readPath(obj, path) : undefined))
+    .filter((v) => v !== undefined && v !== null && v !== "");
+}
+
+/** Reads the first of several alternative paths (`a.b | c.d`) that holds a value. */
+export function readFirst(obj: unknown, paths: string | undefined): unknown {
+  return readAll(obj, paths)[0];
 }
 
 const asString = (v: unknown): string | undefined =>
@@ -115,39 +159,68 @@ export function applyFieldMapping(
   opts: { webhookId?: string; nowMs?: number } = {},
 ): MappedParseResult {
   if (!payload || typeof payload !== "object") return { ok: false, field: "body", message: "Payload must be a JSON object" };
-  const eventName = asString(readPath(payload, mapping.eventType)) ?? "";
+  const at = (paths: string | undefined) => readFirst(payload, paths);
+  const eventName = asString(at(mapping.eventType)) ?? "";
   const meaning = mapping.eventMap[eventName] ?? mapping.eventMap[eventName.toLowerCase()];
   if (!meaning || meaning === "ignore") return { ok: true, ignored: true, eventName };
 
-  const currency = (asString(readPath(payload, mapping.currency)) ?? mapping.defaultCurrency ?? "").toUpperCase();
-  const amountMinor = toMinorUnits(readPath(payload, mapping.amount), mapping.amountUnit, currency || "USD");
-  const taxMinor = mapping.tax ? toMinorUnits(readPath(payload, mapping.tax), mapping.amountUnit, currency || "USD") : 0;
-  const orderId =
-    (meaning === "refund" || meaning === "chargeback") && mapping.refundOrderId
-      ? asString(readPath(payload, mapping.refundOrderId)) ?? asString(readPath(payload, mapping.orderId))
-      : asString(readPath(payload, mapping.orderId));
-  const testRaw = mapping.testFlag ? readPath(payload, mapping.testFlag) : undefined;
-  const isTest = mapping.testFlag ? (mapping.testWhenFalse ? testRaw === false : testRaw === true || testRaw === "true") : false;
-  const eventId = asString(readPath(payload, mapping.eventId)) ?? (opts.webhookId ? opts.webhookId : undefined);
+  const isReversal = meaning === "refund" || meaning === "chargeback";
+  const aboutOriginalSale = isReversal || meaning === "chargeback_won";
+  const wholeOrder = meaning === "chargeback" && mapping.fullChargebacks === true;
+  const currency = (
+    (isReversal ? asString(at(mapping.refundCurrency)) : undefined) ??
+    asString(at(mapping.currency)) ??
+    mapping.defaultCurrency ??
+    ""
+  ).toUpperCase();
+  const amountPath = isReversal && mapping.refundAmount ? mapping.refundAmount : mapping.amount;
+  const amountMinor = wholeOrder ? null : toMinorUnits(at(amountPath), mapping.amountUnit, currency || "USD");
+  // Nothing was charged (a free trial): some providers still state the plan's usual tax.
+  const taxMinor = !isReversal && mapping.tax && amountMinor !== 0 ? toMinorUnits(at(mapping.tax), mapping.amountUnit, currency || "USD") : 0;
+  // A refund can name its sale in several ways; an older sale may be recorded under a later one.
+  const originalIds = aboutOriginalSale
+    ? [...new Set(readAll(payload, mapping.refundOrderId).map(asString).filter((id): id is string => Boolean(id)))]
+    : [];
+  const orderId = originalIds[0] ?? asString(at(mapping.orderId));
+  const testRaw = at(mapping.testFlag);
+  const isTest = mapping.testFlag
+    ? mapping.testWhenFalse
+      ? testRaw === false || testRaw === "false"
+      : testRaw === true || testRaw === 1 || (typeof testRaw === "string" && TEST_MODES.has(testRaw.trim().toLowerCase()))
+    : false;
+  const disputeId = meaning === "chargeback" ? asString(at(mapping.disputeId)) : undefined;
+  const eventId = disputeId ? `dispute_${disputeId}` : asString(at(mapping.eventId)) ?? (opts.webhookId ? opts.webhookId : undefined);
 
   const canonical: Record<string, unknown> = {
     type: meaning,
     id: eventId ?? (orderId ? `${meaning}_${orderId}` : undefined),
     orderId,
-    customerId: asString(readPath(payload, mapping.customerId)),
-    email: asString(readPath(payload, mapping.email)),
+    customerId: asString(at(mapping.customerId)),
+    email: asString(at(mapping.email)),
     amountMinor: amountMinor ?? undefined,
     taxMinor: taxMinor ?? 0,
     currency: currency || undefined,
-    clickId: asString(readPath(payload, mapping.clickId)),
-    couponCode: asString(readPath(payload, mapping.couponCode)),
-    referralHandle: asString(readPath(payload, mapping.referralHandle)),
-    productId: asString(readPath(payload, mapping.productId)),
-    occurredAt: readPath(payload, mapping.occurredAt) as string | number | undefined,
+    clickId: asString(at(mapping.clickId)),
+    couponCode: asString(at(mapping.couponCode)),
+    referralHandle: asString(at(mapping.referralHandle)),
+    productId: asString(at(mapping.productId)),
+    occurredAt: at(mapping.occurredAt) as string | number | undefined,
     test: isTest,
   };
-  if ((meaning === "refund" || meaning === "chargeback") && amountMinor === null) canonical.fullRefund = true;
-  return parseCustomWebhook(canonical, { webhookId: opts.webhookId ?? "", nowMs: opts.nowMs });
+  if (isReversal && amountMinor === null) {
+    // A refund whose amount we were told where to find, but isn't there, may be a partial one: say so
+    // instead of taking the whole commission back.
+    const partial = at(mapping.partialRefundFlag);
+    if (!wholeOrder && (partial === true || partial === "true" || (mapping.refundAmount && partial !== false && partial !== "false"))) {
+      return { ok: false, field: "refundAmount", message: "The refunded amount isn't at this path, so the refund wasn't applied" };
+    }
+    canonical.fullRefund = true;
+  }
+  const parsed = parseCustomWebhook(canonical, { webhookId: opts.webhookId ?? "", nowMs: opts.nowMs });
+  if (parsed.ok && originalIds.length > 1 && (parsed.event.kind === "refund_or_dispute" || parsed.event.kind === "dispute_won")) {
+    parsed.event.additionalOrderIds = originalIds.slice(1);
+  }
+  return parsed;
 }
 
 /* --------------------------------- signatures --------------------------------- */
@@ -287,11 +360,12 @@ export function validateFieldMapping(m: unknown): string | null {
   if (!o.eventMap || typeof o.eventMap !== "object") return "mapping.eventMap is required";
   const vals = Object.values(o.eventMap as Record<string, unknown>);
   if (!vals.some((v) => v === "sale" || v === "renewal")) return "mapping.eventMap needs at least one event that means a sale";
-  if (vals.some((v) => !["sale", "renewal", "refund", "chargeback", "cancel", "ignore"].includes(String(v)))) {
-    return "mapping.eventMap values must be sale, renewal, refund, chargeback, cancel or ignore";
+  if (vals.some((v) => !(MAPPED_EVENT_TYPES as readonly string[]).includes(String(v)))) {
+    return `mapping.eventMap values must be one of: ${MAPPED_EVENT_TYPES.join(", ")}`;
   }
   for (const [k, v] of Object.entries(o)) {
-    if (typeof v === "string" && v.length > MAX_PATH) return `mapping.${k} is too long`;
+    if (typeof v !== "string") continue;
+    if (v.length > MAX_PATHS || v.split("|").some((p) => p.trim().length > MAX_PATH)) return `mapping.${k} is too long`;
   }
   return null;
 }
@@ -348,6 +422,8 @@ export function suggestFieldMapping(sample: unknown): Partial<FieldMapping> & { 
     found.find((f) => /^(coupon|discount|promo)$/i.test(leaf(f.path)) && isStr(f.value));
   const metaHandle = found.find((f) => /(^|\.)(metadata|custom_data|notes|meta)\./i.test(f.path) && /^(of_)?(ref|via|affiliate|referral|partner)$/i.test(leaf(f.path)));
   const sampleEventName = eventType ? asString(readPath(sample, eventType)) : undefined;
+  const refundAmount = pick(found, ["refund_amount", "amount_refunded", "refunded_amount"], isNum) ??
+    found.find((f) => leaf(f.path) === "amount" && /(^|\.)refunds?(\[\d+\])?\./i.test(f.path) && isNum(f.value))?.path;
   const parentOf = (path: string) => (path.split(".").slice(-2, -1)[0] ?? "").replace(/\[\d+\]$/, "").toLowerCase();
   const idUnder = (re: RegExp) =>
     found
@@ -373,6 +449,7 @@ export function suggestFieldMapping(sample: unknown): Partial<FieldMapping> & { 
     email: pick(found, ["email", "customer_email", "buyer_email", "payer_email"], (v) => isStr(v) && String(v).includes("@")),
     amount,
     amountUnit,
+    refundAmount,
     currency: pick(found, ["currency", "currency_code", "currencycode"], (v) => isStr(v) && /^[A-Za-z]{3}$/.test(String(v))),
     tax: pick(found, ["tax", "tax_amount", "total_tax"], isNum),
     clickId: metaRef?.path,
@@ -383,4 +460,15 @@ export function suggestFieldMapping(sample: unknown): Partial<FieldMapping> & { 
     testFlag,
     ...(testFlag && leaf(testFlag) === "livemode" ? { testWhenFalse: true } : {}),
   };
+}
+
+/** A first guess at what a provider's event name means, for events no preset lists. The merchant reviews it. */
+export function guessEventMeaning(name: string): MappedEventType {
+  const n = name.toLowerCase();
+  if (/dispute|chargeback/.test(n)) {
+    return /won|cancel|withdrawn|revers/.test(n) ? "chargeback_won" : /open|creat|lost|accept/.test(n) ? "chargeback" : "ignore";
+  }
+  if (/fail|pending|expired|void|declin/.test(n)) return "ignore";
+  if (/refund/.test(n)) return "refund";
+  return /(paid|succeed|complete|captur|charge|order)/.test(n) && !/cancel/.test(n) ? "sale" : "ignore";
 }

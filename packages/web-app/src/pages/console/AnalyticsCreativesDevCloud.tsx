@@ -41,6 +41,7 @@ import {
   TrackingHealthCard,
 } from "@openfiliate/ui";
 import { DataTable } from "../../components/DataTable";
+import { CONNECTOR_WEBHOOK_EVENTS } from "./connector-events";
 import { ApiActivityPanel } from "./ApiActivityPanel";
 import { WebhookSourcesCard } from "./WebhookSourcesCard";
 import { BillingEventsCard } from "./BillingEventsCard";
@@ -1941,6 +1942,15 @@ export function DevelopersCloudTab({
                       "Find it in {{name}}'s webhook settings. It's stored encrypted and never shown again.",
                     )}
               </p>
+              {CONNECTOR_WEBHOOK_EVENTS[connProvider] && (
+                <p className="ofs-hint" style={{ overflowWrap: "anywhere" }}>
+                  {t(
+                    "setupUx.intEvents",
+                    { events: CONNECTOR_WEBHOOK_EVENTS[connProvider].join(", ") },
+                    "Add a new webhook and turn on these events: {{events}}",
+                  )}
+                </p>
+              )}
               {connProvider === "stripe" && (
                 <details className="ofs-advanced">
                   <summary>{t("simplify.advanced", undefined, "Advanced")}</summary>
@@ -3144,7 +3154,7 @@ function CustomProviderConnectorCard({
             {t(
               "customConnector.payloadHelp",
               undefined,
-              "POST JSON to the address above. \"type\" is sale, renewal, refund or cancel. For a refund, send the original sale's orderId and the refunded amountMinor (add \"fullRefund\": true for a full refund). Pass the clickId from of.js or the couponCode so the sale is credited to the right partner.",
+              "POST JSON to the address above. \"type\" is sale, renewal, refund, chargeback, chargeback_won, payment_failed or cancel. For a refund, send the original sale's orderId and the refunded amountMinor (add \"fullRefund\": true for a full refund). Pass the clickId from of.js or the couponCode so the sale is credited to the right partner.",
             )}
           </p>
           <div className="of-row" style={{ justifyContent: "space-between", gap: 8 }}>

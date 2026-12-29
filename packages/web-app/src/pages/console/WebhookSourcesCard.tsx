@@ -19,7 +19,7 @@ type Scheme =
   | { kind: "stripe_style"; header: string }
   | { kind: "shared_secret_header"; header: string }
   | { kind: "none" };
-type Meaning = "sale" | "renewal" | "refund" | "chargeback" | "cancel" | "ignore";
+type Meaning = "sale" | "renewal" | "refund" | "chargeback" | "chargeback_won" | "cancel" | "payment_failed" | "ignore";
 type Mapping = {
   eventType: string;
   eventMap: Record<string, Meaning>;
@@ -29,6 +29,8 @@ type Mapping = {
   email?: string;
   amount: string;
   amountUnit: "minor" | "major";
+  refundAmount?: string;
+  refundOrderId?: string;
   currency?: string;
   defaultCurrency?: string;
   clickId?: string;
@@ -74,8 +76,10 @@ const FIELD_ROWS: Array<{ key: keyof Mapping; required?: boolean }> = [
   { key: "clickId" },
   { key: "couponCode" },
   { key: "referralHandle" },
+  { key: "refundAmount" },
+  { key: "refundOrderId" },
 ];
-const MEANINGS: Meaning[] = ["sale", "renewal", "refund", "chargeback", "cancel", "ignore"];
+const MEANINGS: Meaning[] = ["sale", "renewal", "refund", "chargeback", "chargeback_won", "cancel", "payment_failed", "ignore"];
 
 export function WebhookSourcesCard({
   program,
@@ -459,7 +463,8 @@ const clickId = OpenFiliate.getClickId(); // in the browser, send it to your ser
                       ? t("webhookSource.pathPlaceholder", undefined, "e.g. object.order.id")
                       : t("webhookSource.notInWebhook", undefined, "Not in this webhook (optional)")
                   }
-                  onChange={(e) => setDraft({ ...draft, [row.key]: e.target.value || undefined } as Mapping)}
+                  // Emptied on purpose: saved as empty, so the provider's usual path isn't filled in again.
+                  onChange={(e) => setDraft({ ...draft, [row.key]: e.target.value } as Mapping)}
                 />
                 {row.key === "amount" && (
                   <select
@@ -488,6 +493,9 @@ const clickId = OpenFiliate.getClickId(); // in the browser, send it to your ser
               </label>
             ))}
           </div>
+          <span className="of-muted" style={{ fontSize: 12 }}>
+            {t("webhookSource.pathAlternatives", undefined, "If a value is in different places in different events, list them with | between: the first one found is used.")}
+          </span>
           <span style={{ fontSize: 12, fontWeight: 600 }}>{t("webhookSource.eventsTitle", undefined, "What each event means")}</span>
           {eventNames.map((name) => (
             <label key={name} className="of-row" style={{ gap: 8, fontSize: 12, flexWrap: "wrap" }}>
@@ -601,7 +609,7 @@ function PreviewLine({ preview }: { preview: Preview }) {
     <div role="status" style={{ fontSize: 12, padding: 8, borderRadius: 8, background: "var(--brand-tint)" }}>
       {t(
         "webhookSource.previewOk",
-        { kind: preview.kind === "payment_succeeded" ? t("webhookSource.kindSale", undefined, "Sale") : preview.kind === "refund_or_dispute" ? t("webhookSource.kindRefund", undefined, "Refund") : t("webhookSource.kindCancel", undefined, "Cancellation"), amount, order: preview.orderId ?? "—", via },
+        { kind: preview.kind === "payment_succeeded" ? t("webhookSource.kindSale", undefined, "Sale") : preview.kind === "refund_or_dispute" ? t("webhookSource.kindRefund", undefined, "Refund") : preview.kind === "dispute_won" ? t("webhookSource.kindDisputeWon", undefined, "Dispute won") : preview.kind === "payment_failed" ? t("billingEvents.kFailed", undefined, "Payment failed") : t("webhookSource.kindCancel", undefined, "Cancellation"), amount, order: preview.orderId ?? "—", via },
         "Sample reads as: {{kind}} · {{amount}} · order {{order}} · {{via}}",
       )}
     </div>
@@ -620,6 +628,8 @@ function fieldLabel(t: T, key: keyof Mapping): string {
     clickId: t("webhookSource.fClickId", undefined, "Referral click id (of_click_id)"),
     couponCode: t("webhookSource.fCoupon", undefined, "Discount code"),
     referralHandle: t("webhookSource.fHandle", undefined, "Partner handle"),
+    refundAmount: t("webhookSource.fRefundAmount", undefined, "Amount refunded"),
+    refundOrderId: t("webhookSource.fRefundOrderId", undefined, "Refund: id of the original order"),
   };
   return labels[key] ?? key;
 }
@@ -629,7 +639,9 @@ function meaningLabel(t: T, m: Meaning): string {
     renewal: t("webhookSource.mRenewal", undefined, "Renewal only"),
     refund: t("webhookSource.mRefund", undefined, "Refund (take the commission back)"),
     chargeback: t("webhookSource.mChargeback", undefined, "Chargeback / dispute"),
+    chargeback_won: t("webhookSource.mChargebackWon", undefined, "Dispute won (give the commission back)"),
     cancel: t("webhookSource.mCancel", undefined, "Subscription cancelled"),
+    payment_failed: t("webhookSource.mPaymentFailed", undefined, "Renewal payment failed"),
     ignore: t("webhookSource.mIgnore", undefined, "Ignore"),
   }[m];
 }
@@ -641,6 +653,9 @@ function outcomeLabel(t: T, o: string): string {
       not_credited: t("webhookSource.oNotCredited", undefined, "No referral"),
       duplicate: t("webhookSource.oDuplicate", undefined, "Already recorded"),
       ignored: t("webhookSource.oIgnored", undefined, "Ignored"),
+      applied: t("billingEvents.oApplied", undefined, "Processed"),
+      no_match: t("billingEvents.oNoMatch", undefined, "No partner sale to change"),
+      needs_review: t("webhookSource.oNeedsReview", undefined, "Check it yourself"),
       not_valid: t("webhookSource.oNotValid", undefined, "Couldn't read"),
       invalid_signature: t("webhookSource.oBadSig", undefined, "Signature failed"),
       invalid_json: t("webhookSource.oBadJson", undefined, "Not JSON"),

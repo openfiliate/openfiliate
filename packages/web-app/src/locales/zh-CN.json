@@ -2081,7 +2081,7 @@
     "testNotOk": "测试失败（HTTP {{status}}）",
     "testDryRun": "试运行：未记录任何内容。",
     "howToSend": "如何发送事件（负载、签名、示例）",
-    "payloadHelp": "向上方地址 POST JSON。\"type\" 为 sale、renewal、refund 或 cancel。退款时，请发送原销售的 orderId 和退款金额 amountMinor（全额退款请添加 \"fullRefund\": true）。请传入 of.js 提供的 clickId 或 couponCode，以便将销售计入正确的合作伙伴。",
+    "payloadHelp": "向上方地址 POST JSON。\"type\" 为 sale、renewal、refund、chargeback、chargeback_won、payment_failed 或 cancel。退款时，请发送原销售的 orderId 和退款金额 amountMinor（全额退款请添加 \"fullRefund\": true）。请传入 of.js 提供的 clickId 或 couponCode，以便将销售计入正确的合作伙伴。",
     "examplePayload": "负载示例",
     "signatureHelp": "为每个请求签名（Standard Webhooks）：发送 webhook-id、webhook-timestamp（Unix 秒）和 webhook-signature: \"v1,<id.timestamp.body 的 HMAC-SHA256，base64 编码>\"。HMAC 的密钥为您签名密钥中 whsec_ 之后的部分，需先进行 base64 解码。",
     "curlExample": "curl 示例",
@@ -3088,7 +3088,14 @@
     "kindCancel": "取消",
     "notInWebhook": "此 Webhook 中没有(可选)",
     "deleted": "来源已删除。",
-    "deleteFailed": "无法删除来源，请重试。"
+    "deleteFailed": "无法删除来源，请重试。",
+    "fRefundAmount": "退款金额",
+    "fRefundOrderId": "退款：原订单 ID",
+    "mChargebackWon": "争议胜诉（恢复佣金）",
+    "mPaymentFailed": "续费扣款失败",
+    "oNeedsReview": "请自行核实",
+    "kindDisputeWon": "争议胜诉",
+    "pathAlternatives": "如果同一个值在不同事件中的位置不同，请用 | 分隔列出，系统会使用第一个找到的值。"
   },
   "billingEvents": {
     "title": "最近事件",
@@ -3125,7 +3132,9 @@
     "rFraud": "该客户在欺诈审核中被拒绝。",
     "rTestOnLive": "这是测试事件，但该连接只接收正式事件。",
     "replayAll": "全部重新处理",
-    "replayAllDone": "已计入：{{credited}} / {{total}}"
+    "replayAllDone": "已计入：{{credited}} / {{total}}",
+    "rPriceUnknown": "商店没有发送价格。客户已关联到合作伙伴，请手动添加这笔销售。",
+    "rRefundUnknown": "商店没有说明退款金额。请在“订单”中手动退款。"
   },
   "navDesc": {
     "home": "完成设置，查看需要处理的事项和计划的运行情况。",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "已检测到追踪代码（{{time}}）",
     "trackingNotSeen": "我们还没有检测到你的追踪代码。请将其添加到网站，然后通过任一合作伙伴链接打开网站。",
     "currencySearch": "搜索货币",
-    "currencyMatches": "匹配 {{count}} 种货币"
+    "currencyMatches": "匹配 {{count}} 种货币",
+    "intEvents": "新建一个 Webhook，并启用以下事件：{{events}}"
   },
   "security": {
     "title": "安全",

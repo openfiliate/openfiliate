@@ -3,8 +3,10 @@ import type { Hono } from "hono";
 import { createId, decryptStoredField, encryptField } from "@openfiliate/core";
 import {
   applyFieldMapping,
+  completeMapping,
   findWebhookSourcePreset,
-  readPath,
+  guessEventMeaning,
+  readFirst,
   suggestFieldMapping,
   validateFieldMapping,
   validateSignatureScheme,
@@ -63,6 +65,12 @@ function randomToken(): string {
   return `src_${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** The saved mapping, completed with what the provider's preset covers today (older sources lack its newer fields). */
+function sourceMapping(row: SourceRow): FieldMapping | null {
+  const saved = parseJson<FieldMapping | null>(row.mapping_json, null);
+  return saved ? completeMapping(saved, row.preset) : null;
+}
+
 function describeSource(row: SourceRow, origin: string) {
   return {
     id: row.id,
@@ -75,7 +83,7 @@ function describeSource(row: SourceRow, origin: string) {
     hasSecret: Boolean(row.secret_enc),
     signature: parseJson<SignatureScheme>(row.signature_json, { kind: "none" }),
     deliveryIdHeader: row.delivery_id_header,
-    mapping: parseJson<FieldMapping | null>(row.mapping_json, null),
+    mapping: sourceMapping(row),
     lastEventAt: row.last_event_at,
     createdAt: row.created_at,
   };
@@ -168,9 +176,9 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     payload: unknown,
     meta: { webhookId: string; strength: "signed" | "shared_secret" | "unsigned" },
   ): Promise<{ outcome: string; detail?: string; eventName?: string; keepPayload: boolean; body: Record<string, unknown> }> {
-    const mapping = parseJson<FieldMapping | null>(src.mapping_json, null);
+    const mapping = sourceMapping(src);
     const presetEventPath = findWebhookSourcePreset(src.preset)?.mapping.eventType ?? "type";
-    const sniffedEvent = String(readPath(payload, mapping?.eventType ?? presetEventPath) ?? "") || null;
+    const sniffedEvent = String(readFirst(payload, mapping?.eventType ?? presetEventPath) ?? "") || null;
     if (!mapping || src.status === "awaiting_sample") {
       return { outcome: "captured", eventName: sniffedEvent ?? undefined, keepPayload: true, body: { received: true, captured: true } };
     }
@@ -221,13 +229,14 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
       kind?: string;
     };
     await db.prepare("UPDATE webhook_sources SET last_event_at = ? WHERE id = ?").bind(Date.now(), src.id).run().catch(() => {});
-    const outcome = result.duplicate ? "duplicate" : result.attributed ? "credited" : "not_credited";
+    const judged = billingEventOutcome(event as never, result);
     return {
-      outcome,
+      // A refused sale is listed as not credited, with the reason; refunds, disputes and status changes as applied.
+      outcome: judged.outcome === "refused" ? "not_credited" : judged.outcome,
       detail: result.reason,
       eventName: sniffedEvent ?? undefined,
       // Refused (plan or program paused) or named a partner nobody matched: it can be processed again.
-      keepPayload: billingEventOutcome(event as never, result).keepEvent,
+      keepPayload: judged.keepEvent,
       body: { received: true, attributed: Boolean(result.attributed), duplicate: Boolean(result.duplicate) },
     };
   }
@@ -520,7 +529,7 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     ).results.map((r) => r.event_name);
     const eventType = preset?.mapping.eventType ?? guess.eventType ?? "type";
     const eventMap: Record<string, string> = { ...(preset?.mapping.eventMap ?? {}) };
-    for (const name of eventsSeen) if (!(name in eventMap)) eventMap[name] = /refund/i.test(name) ? "refund" : /(paid|succeed|complete|captur|charge|order)/i.test(name) ? "sale" : "ignore";
+    for (const name of eventsSeen) if (!(name in eventMap)) eventMap[name] = guessEventMeaning(name);
     const suggestion = { ...guess, ...preset?.mapping, eventType, eventMap, amountUnit: preset?.mapping.amountUnit ?? guess.amountUnit ?? "minor" };
     return c.json({ data: { suggestion, sample, eventsSeen } });
   });
@@ -530,7 +539,7 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     const src = await loadOwnedSource(db, ctx, c.req.param("id"));
     if (!src) return c.json({ error: { code: "not_found", message: "Webhook source not found" } }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { mapping?: FieldMapping; deliveryId?: string };
-    const mapping = body.mapping ?? parseJson<FieldMapping | null>(src.mapping_json, null);
+    const mapping = body.mapping ?? sourceMapping(src);
     if (!mapping) return c.json({ error: { code: "mapping_required", message: "Send a mapping to preview" } }, 400);
     const err = validateFieldMapping(mapping);
     if (err) return c.json({ error: { code: "invalid_mapping", message: err } }, 400);

@@ -2081,7 +2081,7 @@
     "testNotOk": "Échec du test (HTTP {{status}})",
     "testDryRun": "Simulation : rien n'a été enregistré.",
     "howToSend": "Comment envoyer des événements (payload, signature, exemples)",
-    "payloadHelp": "Envoyez du JSON en POST à l'adresse ci-dessus. \"type\" vaut sale, renewal, refund ou cancel. Pour un remboursement, envoyez l'orderId de la vente d'origine et le montant remboursé amountMinor (ajoutez \"fullRefund\": true pour un remboursement total). Transmettez le clickId fourni par of.js ou le couponCode pour que la vente soit attribuée au bon partenaire.",
+    "payloadHelp": "Envoyez du JSON en POST à l'adresse ci-dessus. \"type\" vaut sale, renewal, refund, chargeback, chargeback_won, payment_failed ou cancel. Pour un remboursement, envoyez l'orderId de la vente d'origine et le montant remboursé amountMinor (ajoutez \"fullRefund\": true pour un remboursement total). Transmettez le clickId fourni par of.js ou le couponCode pour que la vente soit attribuée au bon partenaire.",
     "examplePayload": "Exemple de payload",
     "signatureHelp": "Signez chaque requête (Standard Webhooks) : envoyez webhook-id, webhook-timestamp (secondes Unix) et webhook-signature: \"v1,<HMAC-SHA256 en base64 de id.timestamp.body>\". La clé HMAC est la partie de votre secret située après whsec_, décodée depuis base64.",
     "curlExample": "Exemple curl",
@@ -3088,7 +3088,14 @@
     "kindCancel": "Résiliation",
     "notInWebhook": "Absent de ce webhook (facultatif)",
     "deleted": "Source supprimée.",
-    "deleteFailed": "Impossible de supprimer la source. Réessayez."
+    "deleteFailed": "Impossible de supprimer la source. Réessayez.",
+    "fRefundAmount": "Montant remboursé",
+    "fRefundOrderId": "Remboursement : identifiant de la commande d'origine",
+    "mChargebackWon": "Litige gagné (rendre la commission)",
+    "mPaymentFailed": "Échec du paiement de renouvellement",
+    "oNeedsReview": "À vérifier vous-même",
+    "kindDisputeWon": "Litige gagné",
+    "pathAlternatives": "Si une valeur se trouve à des endroits différents selon l'événement, indiquez-les séparés par | : le premier trouvé est utilisé."
   },
   "billingEvents": {
     "title": "Événements récents",
@@ -3125,7 +3132,9 @@
     "rFraud": "Ce client a été rejeté lors du contrôle antifraude.",
     "rTestOnLive": "C'est un événement de test, mais cette connexion n'accepte que les événements réels.",
     "replayAll": "Tout traiter à nouveau",
-    "replayAllDone": "Attribués : {{credited}} sur {{total}}"
+    "replayAllDone": "Attribués : {{credited}} sur {{total}}",
+    "rPriceUnknown": "La boutique n'a pas envoyé le prix. Le client est associé au partenaire ; ajoutez cette vente vous-même.",
+    "rRefundUnknown": "La boutique n'a pas indiqué le montant remboursé. Remboursez la commande vous-même dans Commandes."
   },
   "navDesc": {
     "home": "Terminez la configuration, voyez ce qui demande votre attention et comment se porte votre programme.",
@@ -3359,7 +3368,8 @@
     "trackingSeen": "Code de suivi détecté le {{time}}",
     "trackingNotSeen": "Nous n'avons pas encore détecté votre code de suivi. Ajoutez-le à votre site, puis ouvrez votre site via l'un de vos liens partenaires.",
     "currencySearch": "Rechercher une devise",
-    "currencyMatches": "{{count}} devises correspondent"
+    "currencyMatches": "{{count}} devises correspondent",
+    "intEvents": "Ajoutez un nouveau webhook et activez ces événements : {{events}}"
   },
   "security": {
     "title": "Sécurité",

@@ -19,6 +19,7 @@ import {
   buildPendingAdjustmentLines,
   calculateCommissions,
   calculateMultiItemCommissions,
+  fitLinesToOrderBasis,
   refundReducesCommission,
   resolveCommissionPolicy,
   type CommissionPolicyColumns,
@@ -4342,20 +4343,18 @@ export class OpenFiliateService {
     });
     const normalizedLineItems: MultiItemCommissionLineInput[] | null =
       input.lineItems && input.lineItems.length > 0
-        ? input.lineItems.map((li) => {
-            const liGross = convertInputMinor(li.grossAmountMinor);
-            const liTax = convertInputMinor(li.taxAmountMinor ?? 0);
-            const liFee = convertInputMinor(li.storeFeeAmountMinor ?? 0);
-            return {
+        ? fitLinesToOrderBasis(
+            input.lineItems.map((li) => ({
               skuCode: li.skuCode ?? null,
               netBasisAmountMinor: computeCommissionBasis({
-                grossMinor: liGross,
-                taxMinor: liTax,
-                storeFeeMinor: liFee,
+                grossMinor: convertInputMinor(li.grossAmountMinor),
+                taxMinor: convertInputMinor(li.taxAmountMinor ?? 0),
+                storeFeeMinor: convertInputMinor(li.storeFeeAmountMinor ?? 0),
                 basis: program.commission_basis,
               }),
-            };
-          })
+            })),
+            fullOrderNetBasisMinor,
+          )
         : null;
     const hasExcludedLineItems = Boolean(
       normalizedLineItems &&
