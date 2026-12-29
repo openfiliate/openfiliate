@@ -96,7 +96,7 @@ import {
   summarizePayoutDestination,
   portalSessionRevoked,
 } from "@openfiliate/core";
-import type { AffiliateRow, CouponRow, ProgramRow } from "@openfiliate/db";
+import { isOwnCreativeFileKey, type AffiliateRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
 import {
   createStripeConnectOnboardingSession,
@@ -661,6 +661,22 @@ export function groupHoldDaysError(value: unknown): string | null {
  * Merchant routes whose path names one object: the object must belong to the caller's workspace
  * (`?` 1 = id from the path, `?` 2 = org). Program sub-resources accept the id or the slug.
  */
+/** Only a connector saved with `envMode: "test"` records test sales alone; all others can record live ones. */
+export function isTestOnlyConnector(configJson: string | null | undefined): boolean {
+  try {
+    return (JSON.parse(configJson || "{}") as { envMode?: unknown }).envMode === "test";
+  } catch {
+    return false;
+  }
+}
+
+export const TEST_KEY_LIVE_CONNECTOR_ERROR = {
+  error: {
+    code: "env_mode_mismatch",
+    message: "This billing connection records live sales. A test key can only manage a connection saved with config.envMode set to 'test'. Use a live key.",
+  },
+};
+
 const OWNED_PATH_OBJECTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/v1\/programs\/([^/]+)\/.+/, "SELECT 1 AS found FROM programs WHERE (id = ?1 OR slug = ?1) AND org_id = ?2 LIMIT 1"],
   [/^\/v1\/triggers\/([^/]+)$/, "SELECT 1 AS found FROM automation_triggers WHERE id = ?1 AND org_id = ?2"],
@@ -811,6 +827,18 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         [/^\/v1\/deliverables\/([^/]+)/, "creator_deliverables"],
         [/^\/v1\/campaign-applications\/([^/]+)/, "creator_campaign_applications"],
       ];
+      // A billing connector holds the secret that proves real sales, so a test key may only touch one
+      // that is explicitly for test data (saving is checked again in the handler, with the new settings).
+      if (authRes.actor.envMode === "test" && c.req.method !== "GET" && c.req.method !== "HEAD") {
+        const connectorId = path.match(/^\/v1\/connectors\/([^/]+)/)?.[1];
+        if (connectorId) {
+          const conn = await db
+            .prepare("SELECT config_json FROM billing_connectors WHERE id = ? AND org_id = ? LIMIT 1")
+            .bind(connectorId, effectiveOrgForEnv)
+            .first<{ config_json: string | null }>();
+          if (conn && !isTestOnlyConnector(conn.config_json)) return c.json(TEST_KEY_LIVE_CONNECTOR_ERROR, 403);
+        }
+      }
       let envRow: { env_mode: string } | null | undefined;
       for (const [rx, tbl, pkCol] of envScopedEntities) {
         const m = path.match(rx);
@@ -880,9 +908,11 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const reqUrl = new URL(c.req.url);
       const progMatch = path.match(/^\/v1\/programs\/([^/]+)/);
       let targetProgId = progMatch?.[1] ?? reqUrl.searchParams.get("programId");
-      if (!targetProgId && c.req.method !== "GET" && c.req.method !== "HEAD") {
-        const clonedBody = (await c.req.raw.clone().json().catch(() => null)) as { programId?: string } | null;
-        if (clonedBody?.programId) targetProgId = clonedBody.programId;
+      if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+        // The body is checked even when the path or query names a program: handlers act on the body's.
+        const clonedBody = (await c.req.raw.clone().json().catch(() => null)) as { programId?: unknown } | null;
+        const bodyProgId = clonedBody && typeof clonedBody === "object" ? clonedBody.programId : undefined;
+        if (bodyProgId && (!targetProgId || bodyProgId !== authRes.actor.programId)) targetProgId = String(bodyProgId);
       }
       // Always resolve the program that owns the entity named in the path. A caller-supplied
       // `programId` (query or body) is only an additional constraint: it must never stand in for
@@ -9135,10 +9165,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
 
   const renderCreativeBinary = async (
     bindings: EngineBindings,
-    row: { r2_object_key: string | null; content_template: string | null },
+    row: { org_id: string; r2_object_key: string | null; content_template: string | null },
     c: Context,
   ) => {
-    if (row.r2_object_key && bindings.ASSETS_R2) {
+    if (isOwnCreativeFileKey(row.r2_object_key, row.org_id) && bindings.ASSETS_R2) {
       const obj = await bindings.ASSETS_R2.get(row.r2_object_key);
       if (obj) {
         return new Response(obj.body, {
@@ -9161,9 +9191,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
   app.get("/v1/creatives/:id/file", async (c) => {
     const { ctx, db, bindings } = await initRequest(c.req.raw);
     const row = await db
-      .prepare("SELECT r2_object_key, content_template, title FROM creative_assets WHERE id = ? AND org_id = ?")
+      .prepare("SELECT org_id, r2_object_key, content_template, title FROM creative_assets WHERE id = ? AND org_id = ?")
       .bind(c.req.param("id"), ctx.orgId)
-      .first<{ r2_object_key: string | null; content_template: string | null; title: string }>();
+      .first<{ org_id: string; r2_object_key: string | null; content_template: string | null; title: string }>();
     if (!row) return c.json({ error: { code: "not_found" } }, 404);
     return renderCreativeBinary(bindings, row, c);
   });
@@ -9230,7 +9260,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT r2_object_key FROM creative_assets WHERE id = ? AND org_id = ?")
       .bind(c.req.param("id"), ctx.orgId)
       .first<{ r2_object_key: string | null }>();
-    if (row?.r2_object_key && bindings.ASSETS_R2) {
+    if (row && isOwnCreativeFileKey(row.r2_object_key, ctx.orgId) && bindings.ASSETS_R2) {
       await bindings.ASSETS_R2.delete(row.r2_object_key).catch(() => {});
     }
     await db.prepare("DELETE FROM creative_assets WHERE id = ? AND org_id = ?").bind(c.req.param("id"), ctx.orgId).run();

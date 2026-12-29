@@ -54,6 +54,7 @@ import {
   getAgentSkillByName,
   getEnabledLocales,
   getLocaleDirection,
+  jsonForInlineScript,
   hasMlmCycle,
   hasRolePermission,
   hashPassword,
@@ -194,7 +195,7 @@ import {
   type AuthenticatedActor,
   type ExternalAuthResult,
 } from "./auth.js";
-import { assessApplicantRisk, registerExtendedRoutes, type ApplicantRiskFlag } from "./extended-routes.js";
+import { assessApplicantRisk, isTestOnlyConnector, registerExtendedRoutes, TEST_KEY_LIVE_CONNECTOR_ERROR, type ApplicantRiskFlag } from "./extended-routes.js";
 import { registerWebhookSourceRoutes } from "./webhook-source-routes.js";
 import { recordBillingEvent, registerBillingEventRoutes } from "./billing-event-routes.js";
 import { eventStreamPermissionsOf, registerEventStreamRoutes } from "./event-stream-routes.js";
@@ -2103,12 +2104,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           tForLocale(bridgeLocale, "bridge.defaultOffer", undefined, bridgeOverrides),
       );
       const safeCta = escAttr(tForLocale(bridgeLocale, "bridge.copyAndContinue", undefined, bridgeOverrides));
-      const copiedJs = JSON.stringify(tForLocale(bridgeLocale, "bridge.copied", undefined, bridgeOverrides));
-      const copiedOpeningJs = JSON.stringify(
+      const copiedJs = jsonForInlineScript(tForLocale(bridgeLocale, "bridge.copied", undefined, bridgeOverrides));
+      const copiedOpeningJs = jsonForInlineScript(
         tForLocale(bridgeLocale, "bridge.copiedOpeningStore", undefined, bridgeOverrides),
       );
       const safeCode = coupon ? escAttr(coupon.code) : "";
       const safeStoreUrl = escAttr(storeUrl);
+      const nonce = crypto.randomUUID().replace(/-/g, "");
 
       const html = `<!doctype html>
 <html lang="${bridgeLocale}" dir="${bridgeDir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
@@ -2123,9 +2125,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 <p style="color:#686862;font-size:14.5px;margin:0">${safeOffer}</p>
 ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</div>` : ""}
 <a class="btn" id="cta" href="${safeStoreUrl}" data-code="${safeCode}">${safeCta}</a>
-<script>(function(){var copiedLabel=${copiedJs};var openingLabel=${copiedOpeningJs};var copy=function(c){if(!c)return;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(c).catch(function(){});}else{var t=document.createElement("textarea");t.value=c.toString();document.body.appendChild(t);t.select();try{document.execCommand("copy");}catch(e){}t.remove();}};var codeEl=document.getElementById("code");if(codeEl)codeEl.addEventListener("click",function(){copy(codeEl.getAttribute("data-code"));codeEl.textContent=copiedLabel;setTimeout(function(){codeEl.textContent=codeEl.getAttribute("data-code");},1500);});var cta=document.getElementById("cta");if(cta)cta.addEventListener("click",function(){var c=cta.getAttribute("data-code");if(c){copy(c);cta.textContent=openingLabel;}});})();</script>
+<script nonce="${nonce}">(function(){var copiedLabel=${copiedJs};var openingLabel=${copiedOpeningJs};var copy=function(c){if(!c)return;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(c).catch(function(){});}else{var t=document.createElement("textarea");t.value=c.toString();document.body.appendChild(t);t.select();try{document.execCommand("copy");}catch(e){}t.remove();}};var codeEl=document.getElementById("code");if(codeEl)codeEl.addEventListener("click",function(){copy(codeEl.getAttribute("data-code"));codeEl.textContent=copiedLabel;setTimeout(function(){codeEl.textContent=codeEl.getAttribute("data-code");},1500);});var cta=document.getElementById("cta");if(cta)cta.addEventListener("click",function(){var c=cta.getAttribute("data-code");if(c){copy(c);cta.textContent=openingLabel;}});})();</script>
 </div></body></html>`;
       c.header("X-Robots-Tag", "noindex, nofollow");
+      // This page shows texts the brand wrote, on a host that may also hold sign-in sessions: only our
+      // own script runs, and the page can't call any API.
+      c.header(
+        "Content-Security-Policy",
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      );
       return c.html(html, 200);
     }
 
@@ -7530,6 +7538,12 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .bind(body.programId, ctx.orgId)
       .first<{ id: string }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
+    if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
+      return c.json(
+        { error: { code: "forbidden_program_scope", message: `API key is restricted to program '${ctx.restrictedProgramId}'` } },
+        403,
+      );
+    }
     // "Custom / other provider": OpenFiliate issues the Standard Webhooks secret (whsec_ + base64 of
     // 32 random bytes). It is returned once, on first save or rotation, and never again.
     let issuedCustomSecret: string | null = null;
@@ -7632,6 +7646,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const mergedConfig: Record<string, unknown> = { ...prevCfg, ...(body.config ?? {}) };
     if (mergedConfig.envMode !== undefined && mergedConfig.envMode !== "live" && mergedConfig.envMode !== "test") {
       return c.json(validationErrorBody([{ field: "config.envMode", message: "config.envMode must be 'live' or 'test'" }]), 400);
+    }
+    if (ctx.actorType === "api_key" && ctx.envMode === "test" && (mergedConfig.envMode !== "test" || (existing && !isTestOnlyConnector(existing.config_json)))) {
+      return c.json(TEST_KEY_LIVE_CONNECTOR_ERROR, 403);
     }
     // Paddle and Polar sandbox webhooks are indistinguishable from production ones, so the
     // connector must say which environment it is for. Default: live.

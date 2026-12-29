@@ -266,6 +266,11 @@ export class ImportRejectedError extends Error {
   }
 }
 
+/** Uploaded creatives are stored under their workspace's own prefix; any other key is someone else's file. */
+export function isOwnCreativeFileKey(key: unknown, orgId: string): key is string {
+  return typeof key === "string" && Boolean(orgId) && key.startsWith(`creatives/${orgId}/`);
+}
+
 export async function importOrgDataBundle(
   db: D1Database,
   targetOrgId: string,
@@ -516,6 +521,15 @@ export async function importOrgDataBundle(
 
       if (table === "affiliates" && options?.stripCreatorPassportIds === true) {
         rewritten.creator_passport_id = null;
+      }
+
+      // File keys name objects in storage every workspace shares. A bundle may only point at the target
+      // workspace's own files, or it could read (and delete) someone else's.
+      if (table === "creative_assets" && "r2_object_key" in rewritten && !isOwnCreativeFileKey(rewritten.r2_object_key, targetOrgId)) {
+        rewritten.r2_object_key = null;
+      }
+      if (table === "payout_batches" && "export_csv_r2_key" in rewritten && rewritten.export_csv_r2_key !== `exports/payouts/${String(rewritten.id)}.csv`) {
+        rewritten.export_csv_r2_key = null;
       }
 
       let tokenWasRedactedOrEmpty = false;

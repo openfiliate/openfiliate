@@ -587,6 +587,14 @@ export function tForLocale(
   return translateKey({ locale, key, vars, overrides });
 }
 
+/**
+ * JSON that is safe inside an inline `<script>`: a value containing `</script>` (program texts are
+ * written by the brand) can't end the script element and start its own.
+ */
+export function jsonForInlineScript(value: unknown): string {
+  return (JSON.stringify(value) ?? "null").replace(/[<>&\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 export function parseCustomI18nOverridesJson(raw?: string | null): CustomI18nOverrides {
   if (!raw || !raw.trim()) return {};
   try {

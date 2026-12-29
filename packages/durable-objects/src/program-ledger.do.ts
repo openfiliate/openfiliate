@@ -639,6 +639,27 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
       verifyBalancedLines(lines);
     }
 
+    // A snapshot comes from a file the caller controls. A partner of another workspace named in it would
+    // take over that partner's balance row, so the import stops before anything changes.
+    const snapshotAffIds = new Set<string>();
+    for (const code of [...snapshot.accounts.map((a) => a.account_code), ...snapshot.postings.map((p) => p.account_code)]) {
+      const affId = extractAffiliateIdFromAccount(code);
+      if (affId) snapshotAffIds.add(affId);
+    }
+    for (const lp of snapshot.lifetimePaid) if (lp.affiliate_id) snapshotAffIds.add(lp.affiliate_id);
+    if (this.env.DB) {
+      const ids = [...snapshotAffIds];
+      for (let i = 0; i < ids.length; i += 80) {
+        const chunk = ids.slice(i, i + 80);
+        const foreign = await this.env.DB.prepare(
+          `SELECT id FROM affiliates WHERE id IN (${chunk.map(() => "?").join(", ")}) AND org_id != ? LIMIT 1`,
+        )
+          .bind(...chunk, orgId)
+          .first<{ id: string }>();
+        if (foreign) throw new Error(`Invalid ledger snapshot: partner '${foreign.id}' belongs to another workspace`);
+      }
+    }
+
     const resolvedCurrency = (snapshot.accounts[0]?.currency ?? snapshot.transactions[0]?.currency ?? "USD")
       .trim()
       .toUpperCase();
@@ -785,7 +806,8 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
                locked_minor = excluded.locked_minor,
                lifetime_paid_minor = excluded.lifetime_paid_minor,
                last_ledger_seq = excluded.last_ledger_seq,
-               updated_at = excluded.updated_at`,
+               updated_at = excluded.updated_at
+             WHERE affiliate_balances_projection.org_id = excluded.org_id`,
           ).bind(
             orgId,
             programId,
