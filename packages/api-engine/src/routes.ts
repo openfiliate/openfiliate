@@ -16,9 +16,9 @@ import {
   sanitizePartnerDisplayName,
   merchantPartnerDisplayNameError,
   clampPartnerDisplayName,
+  commissionTermsOf,
   describeCommissionTerms,
   nextScheduledPayoutAt,
-  type PartnerCommissionTerms,
   CURRENCY_EXPONENTS,
   moneyAmountInputError,
   taxYearBoundsMs,
@@ -84,6 +84,7 @@ import {
   resolveRequestLocale,
   resolveVerifiedSigningSecret,
   selectCommissionRule,
+  toCommissionRule,
   sha256Hex,
   signPayloadToken,
   signWebhookHeader,
@@ -10748,21 +10749,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .all<CommissionRuleRow>()
     ).results;
     const selectedRule = selectCommissionRule(
-      ruleRows.map((r) => ({
-        id: r.id,
-        scopeType: r.scope_type,
-        scopeTargetId: r.scope_target_id,
-        priority: r.priority,
-        calcType: r.calc_type,
-        initialRateBps: r.initial_rate_bps,
-        renewalRateBps: r.renewal_rate_bps,
-        flatAmountMinor: r.flat_amount_minor,
-        recurrenceMode: r.recurrence_mode,
-        maxRecurringPayments: r.max_recurring_payments,
-        maxRecurringDays: r.max_recurring_days,
-        maxCommissionPerCustomerMinor: r.max_commission_per_customer_minor,
-        active: r.active === 1,
-      })),
+      ruleRows.map(toCommissionRule),
       { affiliateId: aff.id, groupId: aff.group_id },
     );
     const decryptedPayoutDetails = aff.payout_details_encrypted
@@ -11112,17 +11099,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .bind(aff.id, aff.referral_handle)
       .first<{ short_slug: string }>()
       .catch(() => null);
-    const commissionTerms: PartnerCommissionTerms | null = selectedRule
-      ? {
-          calcType: (selectedRule.calcType as PartnerCommissionTerms["calcType"]) ?? "percentage",
-          initialRateBps: selectedRule.initialRateBps ?? 0,
-          renewalRateBps: selectedRule.renewalRateBps ?? selectedRule.initialRateBps ?? 0,
-          flatAmountMinor: selectedRule.flatAmountMinor ?? 0,
-          recurrenceMode: (selectedRule.recurrenceMode as PartnerCommissionTerms["recurrenceMode"]) ?? "recurring_lifetime",
-          maxRecurringPayments: selectedRule.maxRecurringPayments ?? null,
-          maxRecurringDays: selectedRule.maxRecurringDays ?? null,
-        }
-      : null;
+    const commissionTerms = selectedRule ? commissionTermsOf(selectedRule) : null;
     const commissionSummary = describeCommissionTerms(commissionTerms, (minor) => formatMinorCurrency(minor, portalCurrency));
     const effectiveMinPayoutMinor = portalPayoutSettings.minPayoutMinor;
     const payoutFrequency = portalPayoutSettings.scheduleFrequency;

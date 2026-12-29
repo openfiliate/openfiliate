@@ -2584,7 +2584,18 @@
     "reviewAuto": "自動",
     "reviewFirstSale": "我審查每位新客戶的首筆銷售",
     "reviewAll": "我審查每一筆銷售",
-    "reviewHelp": "無論哪種設定都會進行詐欺檢查。待審查的銷售會出現在 訂單 → 待審查 中。核准前不會付款；客戶首筆銷售待審查期間，其後續付款也會一起等待。"
+    "reviewHelp": "無論哪種設定都會進行詐欺檢查。待審查的銷售會出現在 訂單 → 待審查 中。核准前不會付款；客戶首筆銷售待審查期間，其後續付款也會一起等待。",
+    "limitLaterInvalid": "新費率必須在佣金結束之前開始。",
+    "limitLaterSummary": "{{count}} 個月後為 {{rate}}%",
+    "limitMinSummary": "顧客累計消費滿 {{amount}} 後開始",
+    "limitMaxSummary": "每位合作夥伴最多 {{amount}}",
+    "limitMinSpend": "顧客最低消費（{{currency}}）",
+    "limitPartnerMax": "每位合作夥伴上限（{{currency}}）",
+    "limitHelp": "0 表示不限制。顧客總額按扣除退款後的付款計算。合作夥伴總額只計算銷售佣金，不含獎金。",
+    "limitLaterToggle": "之後變更費率",
+    "limitLaterRate": "新費率（%）",
+    "limitLaterAfter": "首次付款後的月數",
+    "durationPayments": "前 {{payments}} 次付款"
   },
   "simplify": {
     "reportsDesc": "所選計畫和日期的點擊、銷售與佣金。",

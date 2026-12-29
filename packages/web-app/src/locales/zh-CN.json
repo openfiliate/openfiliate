@@ -2584,7 +2584,18 @@
     "reviewAuto": "自动",
     "reviewFirstSale": "我审核每位新客户的首笔销售",
     "reviewAll": "我审核每一笔销售",
-    "reviewHelp": "无论哪种设置都会进行欺诈检查。待审核的销售会出现在 订单 → 待审核 中。审核通过前不会付款；客户首笔销售待审核期间，其后续付款也会一起等待。"
+    "reviewHelp": "无论哪种设置都会进行欺诈检查。待审核的销售会出现在 订单 → 待审核 中。审核通过前不会付款；客户首笔销售待审核期间，其后续付款也会一起等待。",
+    "limitLaterInvalid": "新费率必须在佣金结束之前开始。",
+    "limitLaterSummary": "{{count}} 个月后为 {{rate}}%",
+    "limitMinSummary": "客户累计消费满 {{amount}} 后开始",
+    "limitMaxSummary": "每位合作伙伴最多 {{amount}}",
+    "limitMinSpend": "客户最低消费（{{currency}}）",
+    "limitPartnerMax": "每位合作伙伴上限（{{currency}}）",
+    "limitHelp": "0 表示不限制。客户总额按扣除退款后的付款计算。合作伙伴总额只计算销售佣金，不含奖金。",
+    "limitLaterToggle": "之后更改费率",
+    "limitLaterRate": "新费率（%）",
+    "limitLaterAfter": "首次付款后的月数",
+    "durationPayments": "前 {{payments}} 次付款"
   },
   "simplify": {
     "reportsDesc": "所选计划和日期范围内的点击、销售和佣金。",

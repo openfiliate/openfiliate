@@ -66,6 +66,16 @@ export const PAYOUTS_GUIDE: DocGuideEntry = {
       ],
     },
     {
+      id: "rate-changes-and-limits",
+      heading: "Rates that change, minimums and limits",
+      paragraphs: [
+        "Open **More options** under **Programs** → program settings → **Reward**, or in a special rate, to add any of these. They apply to sales from then on.",
+        "**Change the rate later on**: pay, for example, 20% for the first 12 months and 10% after that. Months count from the customer's first payment. A promo code with its own rate drops to the later rate too, if that is lower. In the API: `laterRateBps` and `laterRateAfterDays`.",
+        "**Customer must spend first**: commission starts with the payment that brings the customer's total, after refunds, to your minimum. That payment earns in full and counts as the first one, so a first-payment commission is paid then. Earlier payments earn nothing. A limit in months or payments still counts from the customer's first payment. In the API: `minCustomerRevenueMinor`.",
+        "**Maximum per partner**: the most one partner can earn in total from their sales. The sale that reaches it is paid in part, and later sales earn nothing. Commission taken back by a refund frees that amount again. Bonuses, and what a partner earns from people they recruited, don't count. In the API: `maxCommissionPerPartnerMinor`.",
+      ],
+    },
+    {
       id: "schedule-and-minimum",
       heading: "Schedule and minimum",
       paragraphs: [

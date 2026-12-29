@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { normalizeLocale, parseCustomI18nOverridesJson, type EmailBrandConfig, type PartnerCommissionTerms } from "@openfiliate/core";
+import { commissionTermsOf, normalizeLocale, parseCustomI18nOverridesJson, type EmailBrandConfig, type PartnerCommissionTerms, toCommissionRule } from "@openfiliate/core";
+import type { CommissionRuleRow } from "@openfiliate/db";
 import type { OpenFiliateService } from "./service.js";
 
 /** Name, portal address and language of a program's partner emails. `locale` (the partner's own choice) wins over the program's. */
@@ -42,30 +43,12 @@ export async function loadInviteTerms(
   }
   const rule = await db
     .prepare(
-      `SELECT calc_type, initial_rate_bps, renewal_rate_bps, flat_amount_minor, recurrence_mode, max_recurring_payments, max_recurring_days
-       FROM commission_rules
+      `SELECT * FROM commission_rules
        WHERE program_id = ? AND +org_id = ? AND active = 1 AND country_codes_json IS NULL
          AND (scope_type = 'program_default' OR (scope_type = 'group' AND scope_target_id = ?))
        ORDER BY CASE scope_type WHEN 'group' THEN 0 ELSE 1 END, priority DESC LIMIT 1`,
     )
     .bind(input.programId, input.orgId, input.groupId ?? null)
-    .first<{
-      calc_type: string;
-      initial_rate_bps: number;
-      renewal_rate_bps: number | null;
-      flat_amount_minor: number | null;
-      recurrence_mode: string;
-      max_recurring_payments: number | null;
-      max_recurring_days: number | null;
-    }>();
-  if (!rule) return null;
-  return {
-    calcType: rule.calc_type as PartnerCommissionTerms["calcType"],
-    initialRateBps: rule.initial_rate_bps,
-    renewalRateBps: rule.renewal_rate_bps ?? rule.initial_rate_bps,
-    flatAmountMinor: rule.flat_amount_minor ?? 0,
-    recurrenceMode: rule.recurrence_mode as PartnerCommissionTerms["recurrenceMode"],
-    maxRecurringPayments: rule.max_recurring_payments,
-    maxRecurringDays: rule.max_recurring_days,
-  };
+    .first<CommissionRuleRow>();
+  return rule ? commissionTermsOf(toCommissionRule(rule)) : null;
 }

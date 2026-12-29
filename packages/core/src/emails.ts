@@ -849,7 +849,7 @@ export function partnerSenderName(name: string | null | undefined): string {
  * (the invitation then says nothing about pay rather than something incomplete).
  */
 export function describeInviteOffer(brand: EmailBrandConfig, terms: PartnerCommissionTerms | null, currency: string): string | null {
-  if (!terms) return null;
+  if (!terms || terms.laterRateBps != null || terms.minCustomerRevenueMinor || terms.maxCommissionPerPartnerMinor != null) return null;
   const locale = normalizeLocale(brand.locale);
   const percent = (bps: number) =>
     new Intl.NumberFormat(getLocaleDefinition(locale).intlLocale, { style: "percent", maximumFractionDigits: 2 }).format(bps / 10_000);

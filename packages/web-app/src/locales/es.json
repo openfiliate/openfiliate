@@ -2537,7 +2537,7 @@
     "tierRuleOrders": "Sube de nivel con {{orders}} pedidos",
     "ratesTitle": "Tarifas especiales",
     "ratesEmpty": "Ninguna. Paga una tarifa distinta para un plan, un nivel o un socio.",
-    "ratesCount": "{{count}} tarifas especiales",
+    "ratesCount": "{{count}} {{count|tarifa especial|tarifas especiales}}",
     "skuPlaceholder": "ID del plan o producto en tu tienda",
     "rateLabel": "Porcentaje (%)",
     "moreOptions": "Más opciones",
@@ -2584,7 +2584,18 @@
     "reviewAuto": "Automáticamente",
     "reviewFirstSale": "Reviso la primera venta de clientes nuevos",
     "reviewAll": "Reviso cada venta",
-    "reviewHelp": "Los controles de fraude se aplican siempre. Las ventas por aprobar esperan en Pedidos → Por revisar. No se paga nada hasta que apruebes; mientras la primera venta de un cliente espera, sus pagos posteriores también esperan."
+    "reviewHelp": "Los controles de fraude se aplican siempre. Las ventas por aprobar esperan en Pedidos → Por revisar. No se paga nada hasta que apruebes; mientras la primera venta de un cliente espera, sus pagos posteriores también esperan.",
+    "limitLaterInvalid": "La nueva tarifa tiene que empezar antes de que termine la comisión.",
+    "limitLaterSummary": "{{rate}} % después de {{count}} {{count|mes|meses}}",
+    "limitMinSummary": "cuando el cliente haya gastado {{amount}}",
+    "limitMaxSummary": "hasta {{amount}} por socio",
+    "limitMinSpend": "Gasto mínimo del cliente ({{currency}})",
+    "limitPartnerMax": "Máximo por socio ({{currency}})",
+    "limitHelp": "0 significa sin límite. El total del cliente cuenta lo que ha pagado, descontados los reembolsos. El total del socio cuenta las comisiones de sus ventas, no los bonos.",
+    "limitLaterToggle": "Cambiar la tarifa más adelante",
+    "limitLaterRate": "Nuevo porcentaje (%)",
+    "limitLaterAfter": "Meses después del primer pago",
+    "durationPayments": "durante {{payments}} pagos"
   },
   "simplify": {
     "reportsDesc": "Clics, ventas y comisiones del programa y las fechas seleccionados.",

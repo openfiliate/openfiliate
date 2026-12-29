@@ -2537,7 +2537,7 @@
     "tierRuleOrders": "Promoted at {{orders}} orders",
     "ratesTitle": "Special rates",
     "ratesEmpty": "None. Pay a different rate for one plan, tier or partner.",
-    "ratesCount": "{{count}} special rates",
+    "ratesCount": "{{count}} {{count|special rate|special rates}}",
     "skuPlaceholder": "Plan or product ID from your store",
     "rateLabel": "Rate (%)",
     "moreOptions": "More options",
@@ -2584,7 +2584,18 @@
     "reviewAuto": "Automatically",
     "reviewFirstSale": "I review each new customer's first sale",
     "reviewAll": "I review every sale",
-    "reviewHelp": "Fraud checks apply either way. Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it."
+    "reviewHelp": "Fraud checks apply either way. Sales to approve wait under Orders → To review. Nothing is paid until you approve; while a customer's first sale waits, their later payments wait with it.",
+    "limitLaterInvalid": "The new rate has to start before the commission ends.",
+    "limitLaterSummary": "{{rate}}% after {{count}} {{count|month|months}}",
+    "limitMinSummary": "once the customer has spent {{amount}}",
+    "limitMaxSummary": "up to {{amount}} per partner",
+    "limitMinSpend": "Customer must spend first ({{currency}})",
+    "limitPartnerMax": "Maximum per partner ({{currency}})",
+    "limitHelp": "0 means no limit. The customer's total counts what they've paid after refunds. The partner's total counts commission from their sales, not bonuses.",
+    "limitLaterToggle": "Change the rate later on",
+    "limitLaterRate": "New rate (%)",
+    "limitLaterAfter": "Months after the first payment",
+    "durationPayments": "for {{payments}} payments"
   },
   "simplify": {
     "reportsDesc": "Clicks, sales and commissions for the selected program and dates.",

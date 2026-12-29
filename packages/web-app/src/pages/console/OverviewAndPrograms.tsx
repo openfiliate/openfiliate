@@ -31,7 +31,18 @@ import {
 } from "lucide-react";
 import {
   CURRENCY_EXPONENTS,
+  capDaysToMonths,
+  CommissionLimitFields,
+  CommissionLimitsDisclosure,
+  commissionLimitLabels,
+  commissionLimitsBody,
+  commissionLimitsError,
+  commissionLimitsOf,
   LandingPageEditor,
+  monthsToCapDays,
+  NO_COMMISSION_LIMITS,
+  type CommissionLimitContext,
+  type CommissionLimits,
   TrademarkMonitorCard,
   CurrencyAmountInput,
   DateRangePickerPill,
@@ -1872,6 +1883,11 @@ type CommissionRule = {
   recurrence_mode: string;
   max_recurring_payments?: number | null;
   max_recurring_days?: number | null;
+  country_codes_json?: string | null;
+  later_rate_bps?: number | null;
+  later_rate_after_days?: number | null;
+  min_customer_revenue_minor?: number | null;
+  max_commission_per_partner_minor?: number | null;
   active?: number;
 };
 
@@ -1883,13 +1899,23 @@ type RewardForm = {
   capMonths: string;
   /** What the limit counts: calendar time since the first payment, or a number of payments. */
   capUnit: "months" | "payments";
+  limits: CommissionLimits;
 };
 
-// Same conversion as core `commissionMonthsToDays` / `commissionDaysToMonths`: the engine limits a
-// period by days since the first payment; the cut-off sits half a month after the Nth monthly payment.
-const AVG_MONTH_DAYS = 30.4375;
-const monthsToCapDays = (months: number) => Math.max(1, Math.round((Math.max(1, months) - 0.5) * AVG_MONTH_DAYS));
-const capDaysToMonths = (days: number) => Math.max(1, Math.round(days / AVG_MONTH_DAYS + 0.5));
+const rewardLimitContext = (r: RewardForm): CommissionLimitContext => ({
+  calcType: r.calcType,
+  recurrence: r.recurrence,
+  capMonths: r.recurrence === "recurring_capped" && r.capUnit === "months" ? Number(r.capMonths) || null : null,
+});
+
+const parseCountries = (json: string | null | undefined): string[] => {
+  try {
+    const v = JSON.parse(json || "[]") as unknown;
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
+};
 
 function ruleToReward(r: CommissionRule | undefined): RewardForm {
   return {
@@ -1903,6 +1929,7 @@ function ruleToReward(r: CommissionRule | undefined): RewardForm {
       r?.max_recurring_days ? capDaysToMonths(r.max_recurring_days) : (r?.max_recurring_payments ?? 12),
     ),
     capUnit: r?.max_recurring_days || !r?.max_recurring_payments ? "months" : "payments",
+    limits: commissionLimitsOf(r),
   };
 }
 
@@ -1975,8 +2002,8 @@ export function ProgramsTab({
     enabled: Boolean(selectedProgram?.id) && rbac.canReadPrograms,
     queryFn: () => apiFetch<{ data: CommissionRule[] }>(`/v1/programs/${selectedProgram!.id}/commission-rules`),
   });
-  const defaultRule = (rulesQuery.data?.data ?? []).find((r) => r.scope_type === "program_default");
-  const specialRules = (rulesQuery.data?.data ?? []).filter((r) => r.scope_type !== "program_default");
+  const defaultRule = (rulesQuery.data?.data ?? []).find((r) => r.scope_type === "program_default" && !r.country_codes_json);
+  const specialRules = (rulesQuery.data?.data ?? []).filter((r) => r.scope_type !== "program_default" || r.country_codes_json);
   const rewardBaseline = useMemo(() => ruleToReward(defaultRule), [defaultRule]);
   const [reward, setReward] = useState<RewardForm>(rewardBaseline);
   useEffect(() => {
@@ -2031,7 +2058,9 @@ export function ProgramsTab({
       reward.flatMinor !== rewardBaseline.flatMinor ||
       reward.recurrence !== rewardBaseline.recurrence ||
       (reward.recurrence === "recurring_capped" &&
-        (reward.capMonths !== rewardBaseline.capMonths || reward.capUnit !== rewardBaseline.capUnit)));
+        (reward.capMonths !== rewardBaseline.capMonths || reward.capUnit !== rewardBaseline.capUnit)) ||
+      JSON.stringify(commissionLimitsBody(reward.limits, rewardLimitContext(reward))) !==
+        JSON.stringify(commissionLimitsBody(rewardBaseline.limits, rewardLimitContext(rewardBaseline))));
   const dirtySections = (["basics", "rules", "terms", "advanced"] as SectionKey[]).filter(sectionDirty);
   const anyDirty = dirtySections.length > 0 || rewardDirty;
 
@@ -2059,6 +2088,12 @@ export function ProgramsTab({
       if (id) document.getElementById(id)?.focus();
       return;
     }
+    const limitsError = includeReward ? commissionLimitsError(reward.limits, rewardLimitContext(reward), t) : null;
+    if (limitsError) {
+      notify(limitsError, "error");
+      document.getElementById("of-prog-reward-later-after")?.focus();
+      return;
+    }
     await runLocked("save-program", async () => {
       try {
         if (sections.length > 0) {
@@ -2082,6 +2117,7 @@ export function ProgramsTab({
                 reward.recurrence === "recurring_capped" && reward.capUnit === "payments" ? Number(reward.capMonths) : null,
               maxRecurringDays:
                 reward.recurrence === "recurring_capped" && reward.capUnit === "months" ? monthsToCapDays(Number(reward.capMonths)) : null,
+              ...commissionLimitsBody(reward.limits, rewardLimitContext(reward)),
             }),
           });
         }
@@ -2213,6 +2249,7 @@ export function ProgramsTab({
   const [ruleRenewalBps, setRuleRenewalBps] = useState(3000);
   const [ruleFlatMinor, setRuleFlatMinor] = useState(1000);
   const [ruleMaxCustomerMinor, setRuleMaxCustomerMinor] = useState<number>(0);
+  const [ruleLimits, setRuleLimits] = useState<CommissionLimits>(NO_COMMISSION_LIMITS);
   const [ruleRecurrence, setRuleRecurrence] = useState<"recurring_lifetime" | "recurring_capped" | "one_time">("recurring_lifetime");
   const [ruleCapMonths, setRuleCapMonths] = useState(12);
   const [ruleCapUnit, setRuleCapUnit] = useState<"months" | "payments">("months");
@@ -2298,6 +2335,12 @@ export function ProgramsTab({
     }
   }, [selectedProgram?.id, guardrailsQuery.data]);
 
+  const ruleLimitContext: CommissionLimitContext = {
+    calcType: ruleCalcType,
+    recurrence: ruleRecurrence,
+    capMonths: ruleRecurrence === "recurring_capped" && ruleCapUnit === "months" ? ruleCapMonths : null,
+  };
+
   const rewardSummary = (r: RewardForm, currency: string) => {
     const base =
       r.calcType === "flat"
@@ -2313,9 +2356,11 @@ export function ProgramsTab({
       r.recurrence === "one_time"
         ? t("programsPage.durationOnce", undefined, "first payment only")
         : r.recurrence === "recurring_capped"
-          ? t("programsPage.durationMonths", { months: r.capMonths }, "for {{months}} months")
+          ? r.capUnit === "payments"
+            ? t("programsPage.durationPayments", { payments: r.capMonths }, "for {{payments}} payments")
+            : t("programsPage.durationMonths", { months: r.capMonths }, "for {{months}} months")
           : t("programsPage.durationLifetime", undefined, "for as long as the customer pays");
-    return `${base}, ${dur}`;
+    return [base, dur, ...commissionLimitLabels(r.limits, rewardLimitContext(r), (minor) => formatMoney(minor, currency), t)].join(", ");
   };
 
   const guardCount = {
@@ -2668,6 +2713,21 @@ export function ProgramsTab({
                     {fieldError("capMonths")}
                   </div>
                 </div>
+              )}
+              {defaultRule && (
+                <CommissionLimitsDisclosure
+                  key={defaultRule.id}
+                  initiallyOpen={
+                    rewardBaseline.limits.laterOn || rewardBaseline.limits.minSpendMinor > 0 || rewardBaseline.limits.partnerMaxMinor > 0
+                  }
+                  idPrefix="of-prog-reward"
+                  value={reward.limits}
+                  onChange={(limits) => setReward((r) => ({ ...r, limits }))}
+                  context={rewardLimitContext(reward)}
+                  currency={selectedProgram.currency}
+                  disabled={!canWritePrograms}
+                  t={t}
+                />
               )}
             </div>
 
@@ -3304,7 +3364,7 @@ export function ProgramsTab({
             summary={
               specialRules.length === 0
                 ? t("programsPage.ratesEmpty", undefined, "None. Pay a different rate for one plan, tier or partner.")
-                : t("programsPage.ratesCount", { count: specialRules.length }, "{{count}} special rates")
+                : t("programsPage.ratesCount", { count: specialRules.length }, "{{count}} {{count|special rate|special rates}}")
             }
             open={openCard === "rates"}
             onToggle={() => toggleCard("rates")}
@@ -3321,6 +3381,12 @@ export function ProgramsTab({
                 className="of-hp-subform"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const limitsError = commissionLimitsError(ruleLimits, ruleLimitContext, t);
+                  if (limitsError) {
+                    notify(limitsError, "error");
+                    document.getElementById("of-add-rate-later-after")?.focus();
+                    return;
+                  }
                   void runLocked("add-comm-rule", async () => {
                     try {
                       await apiFetch(`/v1/programs/${selectedProgram.id}/commission-rules`, {
@@ -3338,9 +3404,11 @@ export function ProgramsTab({
                           maxRecurringDays:
                             ruleRecurrence === "recurring_capped" && ruleCapUnit === "months" ? monthsToCapDays(ruleCapMonths) : null,
                           recurrenceCapMonths: ruleRecurrence === "recurring_capped" ? ruleCapMonths : null,
+                          ...commissionLimitsBody(ruleLimits, ruleLimitContext),
                         }),
                       });
                       setRuleTarget("");
+                      setRuleLimits(NO_COMMISSION_LIMITS);
                       setAddForm(null);
                       qc.invalidateQueries({ queryKey: ["comm-rules"] });
                       notify(t("console.ruleSaved", undefined, "Rate rule saved."));
@@ -3519,6 +3587,14 @@ export function ProgramsTab({
                       />
                     </div>
                   </div>
+                  <CommissionLimitFields
+                    idPrefix="of-add-rate"
+                    value={ruleLimits}
+                    onChange={setRuleLimits}
+                    context={ruleLimitContext}
+                    currency={selectedProgram.currency}
+                    t={t}
+                  />
                 </details>
                 <div className="of-row" style={{ gap: 8 }}>
                   <button type="submit" className="of-btn of-btn-primary of-btn-sm" disabled={isLocked("add-comm-rule")}>
@@ -3558,7 +3634,13 @@ export function ProgramsTab({
                       ? ((groupsQuery.data?.data ?? []).find((g) => g.id === r.scope_target_id)?.name ?? r.scope_target_id ?? "")
                       : r.scope_type === "affiliate_override"
                         ? ((partnersForRulesQuery.data?.data ?? []).find((a) => a.id === r.scope_target_id)?.display_name ?? r.scope_target_id ?? "")
-                        : (r.scope_target_id ?? "");
+                        : (r.scope_target_id ?? parseCountries(r.country_codes_json).join(", "));
+                  const limitLabels = commissionLimitLabels(
+                    commissionLimitsOf(r),
+                    { calcType: r.calc_type ?? "percentage", recurrence: r.recurrence_mode, capMonths: null },
+                    (minor) => formatMoney(minor, selectedProgram.currency),
+                    t,
+                  );
                   const isActive = r.active !== 0;
                   return (
                     <li key={r.id} style={{ opacity: isActive ? 1 : 0.7 }}>
@@ -3568,7 +3650,7 @@ export function ProgramsTab({
                           {targetName ? `: ${targetName}` : ""}
                         </strong>{" "}
                         <span className="of-muted">
-                          {rateLabel} · {recLabel}
+                          {[rateLabel, recLabel, ...limitLabels].join(" · ")}
                           {isActive ? "" : ` · ${t("ux.statusPaused")}`}
                         </span>
                       </span>

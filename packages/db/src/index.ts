@@ -3,6 +3,7 @@ import { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema } from "./schema.js";
 export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schemaVersion } from "./schema.js";
 export * from "./types.js";
 export { ledgerIntent, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resumeLedgerIntents, type LedgerIntent, type LedgerPoster } from "./ledger-intents.js";
+export { PARTNER_COMMISSION_TOTAL_SQL, partnerCommissionTotal } from "./partner-commission-total.js";
 export { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema };
 
 export type D1Queryable = Pick<D1Database, "prepare" | "batch">;

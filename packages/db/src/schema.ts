@@ -62,6 +62,10 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     max_recurring_days INTEGER,
     max_commission_per_customer_minor INTEGER,
     country_codes_json TEXT,
+    later_rate_bps INTEGER,
+    later_rate_after_days INTEGER,
+    min_customer_revenue_minor INTEGER,
+    max_commission_per_partner_minor INTEGER,
     active INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL
   )`,
@@ -1644,7 +1648,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2026-12-30.1";
+export const DATA_PLANE_SCHEMA_REVISION = "2026-12-30.2";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**
@@ -1807,6 +1811,10 @@ export async function applyDataPlaneSchema(target: D1Database): Promise<void> {
     "ALTER TABLE conversions ADD COLUMN alternate_order_id TEXT",
     "ALTER TABLE admin_users ADD COLUMN password_updated_at INTEGER",
     "ALTER TABLE commission_rules ADD COLUMN country_codes_json TEXT",
+    "ALTER TABLE commission_rules ADD COLUMN later_rate_bps INTEGER",
+    "ALTER TABLE commission_rules ADD COLUMN later_rate_after_days INTEGER",
+    "ALTER TABLE commission_rules ADD COLUMN min_customer_revenue_minor INTEGER",
+    "ALTER TABLE commission_rules ADD COLUMN max_commission_per_partner_minor INTEGER",
     "ALTER TABLE payout_items ADD COLUMN tax_withheld_minor INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE partner_announcements ADD COLUMN env_mode TEXT NOT NULL DEFAULT 'live'",
     "ALTER TABLE programs ADD COLUMN protected_slug_terms_json TEXT",

@@ -19,6 +19,7 @@ import {
   buildPendingAdjustmentLines,
   calculateCommissions,
   calculateMultiItemCommissions,
+  toCommissionRule,
   fitLinesToOrderBasis,
   refundReducesCommission,
   resolveCommissionPolicy,
@@ -122,7 +123,7 @@ import type {
   CustomerRow,
   ProgramRow,
 } from "@openfiliate/db";
-import { ledgerIntent, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
+import { PARTNER_COMMISSION_TOTAL_SQL, ledgerIntent, partnerCommissionTotal, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
 import type {
   CouponCoordinatorDO,
   LiveStreamDO,
@@ -5005,22 +5006,8 @@ export class OpenFiliateService {
         .all<CommissionRuleRow>()
     ).results;
 
-    const rules: CommissionRuleRecord[] = ruleRows.map((r) => ({
-      id: r.id,
-      scopeType: r.scope_type,
-      scopeTargetId: r.scope_target_id,
-      priority: r.priority,
-      calcType: r.calc_type,
-      initialRateBps: r.initial_rate_bps,
-      renewalRateBps: r.renewal_rate_bps,
-      flatAmountMinor: r.flat_amount_minor,
-      recurrenceMode: r.recurrence_mode,
-      maxRecurringPayments: r.max_recurring_payments,
-      maxRecurringDays: r.max_recurring_days,
-      maxCommissionPerCustomerMinor: r.max_commission_per_customer_minor,
-      countryCodes: safeParseJsonStringArray((r as CommissionRuleRow & { country_codes_json?: string | null }).country_codes_json),
-      active: r.active === 1,
-    }));
+    const rules: CommissionRuleRecord[] = ruleRows.map(toCommissionRule);
+    const hasPartnerCap = rules.some((r) => r.maxCommissionPerPartnerMinor != null);
 
     const createdCommissions: CommissionRow[] = [];
     let totalCommissionPosted = 0;
@@ -5028,7 +5015,7 @@ export class OpenFiliateService {
 
     // Everything the calculation needs, read once per winner. What it earns also depends on which order of
     // the customer this is, so the lines are computed below from one snapshot of the customer's counters.
-    type CustomerCounters = Pick<CustomerRow, "paid_invoice_count" | "total_commission_minor" | "first_paid_at">;
+    type CustomerCounters = Pick<CustomerRow, "paid_invoice_count" | "total_net_revenue_minor" | "total_commission_minor" | "first_paid_at">;
     const winnerCalcs: Array<(counters: CustomerCounters) => ReturnType<typeof calculateCommissions>["lines"]> = [];
     const creditable = convStatus !== "rejected" && (netBasisMinor > 0 || input.eventKind === "lead");
     if (creditable) {
@@ -5084,6 +5071,10 @@ export class OpenFiliateService {
           },
         };
 
+        const priorPartnerCommissionMinor = hasPartnerCap
+          ? await partnerCommissionTotal(db, { orgId: ctx.orgId, affiliateId: aff.id, exceptConversionId: proposedConversionId })
+          : 0;
+
         winnerCalcs.push((counters) => {
           const calcInput = {
             ...baseCalcInput,
@@ -5091,6 +5082,9 @@ export class OpenFiliateService {
             priorLeadCredited: (input.eventKind === "lead" || counters.paid_invoice_count === 0) && leadAlreadyCredited,
             // The same total for every winner of a 50/50 split, so co-winners share one cap basis.
             priorCustomerCommissionMinor: counters.total_commission_minor,
+            priorCustomerRevenueMinor: counters.total_net_revenue_minor,
+            orderRevenueMinor: netBasisMinor,
+            priorPartnerCommissionMinor,
             firstPaidAtMs: counters.first_paid_at,
           };
           return (
@@ -5122,7 +5116,7 @@ export class OpenFiliateService {
                total_net_revenue_minor = total_net_revenue_minor + ?,
                total_commission_minor = total_commission_minor + ?,
                updated_at = ?
-             WHERE id = ? AND (? = 1 OR (paid_invoice_count = ? AND total_commission_minor = ?))`,
+             WHERE id = ? AND (? = 1 OR (paid_invoice_count = ? AND total_commission_minor = ? AND total_net_revenue_minor = ?))`,
           )
           .bind(
             invoiceIncrement,
@@ -5133,11 +5127,12 @@ export class OpenFiliateService {
             attempt >= 25 ? 1 : 0,
             counters.paid_invoice_count,
             counters.total_commission_minor,
+            counters.total_net_revenue_minor,
           )
           .run();
         if ((reserved.meta?.changes ?? 0) > 0 || attempt >= 25) break;
         const fresh = await db
-          .prepare("SELECT paid_invoice_count, total_commission_minor, first_paid_at FROM customers WHERE id = ?")
+          .prepare("SELECT paid_invoice_count, total_net_revenue_minor, total_commission_minor, first_paid_at FROM customers WHERE id = ?")
           .bind(existingCustomer.id)
           .first<CustomerCounters>();
         if (!fresh) break;
@@ -5147,7 +5142,6 @@ export class OpenFiliateService {
     }
     if (creditable) {
       for (const line of lines) {
-        const lineAmountMinor = line.amountMinor;
         const lineMemo = `${line.reason} for order ${input.externalOrderId}`;
         const comId = await deriveDeterministicId(
           "com",
@@ -5160,13 +5154,23 @@ export class OpenFiliateService {
         // isolate dies in between, the row still exists and maturation re-posts the (idempotent)
         // accrual before releasing it. The reverse order left money accrued in the ledger with no
         // commission row to ever mature or claw it back.
+        // A limit on what one partner can earn is checked again in the same statement: sales of different
+        // customers arriving together each saw the partner's total without the others.
+        const capped = line.partnerCapMinor != null;
         await db
           .prepare(
-            `INSERT OR IGNORE INTO commissions (
-               id, org_id, program_id, env_mode, conversion_id, affiliate_id,
-               commission_tier, currency, amount_minor, original_amount_minor,
-               status, ledger_tx_id, matures_at, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            capped
+              ? `INSERT OR IGNORE INTO commissions (
+                   id, org_id, program_id, env_mode, conversion_id, affiliate_id,
+                   commission_tier, currency, amount_minor, original_amount_minor,
+                   status, ledger_tx_id, matures_at, created_at, updated_at
+                 ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, due.minor, due.minor, ?, ?, ?, ?, ?
+                   FROM (SELECT MIN(?, ? - (${PARTNER_COMMISSION_TOTAL_SQL})) AS minor) due WHERE due.minor > 0`
+              : `INSERT OR IGNORE INTO commissions (
+                   id, org_id, program_id, env_mode, conversion_id, affiliate_id,
+                   commission_tier, currency, amount_minor, original_amount_minor,
+                   status, ledger_tx_id, matures_at, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             comId,
@@ -5177,15 +5181,25 @@ export class OpenFiliateService {
             line.affiliateId,
             line.tier,
             line.currency,
-            lineAmountMinor,
-            lineAmountMinor,
+            ...(capped ? [] : [line.amountMinor, line.amountMinor]),
             comStatus,
             jtxId,
             maturesAt,
             now,
             now,
+            ...(capped ? [line.amountMinor, line.partnerCapMinor!, line.affiliateId, ctx.orgId, proposedConversionId] : []),
           )
           .run();
+        const written = await db.prepare("SELECT * FROM commissions WHERE id = ?").bind(comId).first<CommissionRow>();
+        const lineAmountMinor = capped ? (written?.amount_minor ?? 0) : line.amountMinor;
+        if (capped && lineAmountMinor < line.amountMinor && comStatus === "pending") {
+          // The customer was counted with the larger amount above.
+          await db
+            .prepare("UPDATE customers SET total_commission_minor = MAX(0, total_commission_minor - ?), updated_at = ? WHERE id = ?")
+            .bind(line.amountMinor - lineAmountMinor, now, existingCustomer.id)
+            .run();
+        }
+        if (capped && !written) continue;
 
         // Only accrue into ProgramLedgerDO when NOT held in fraud review!
         if (comStatus === "pending") {
@@ -5208,11 +5222,7 @@ export class OpenFiliateService {
           totalCommissionPosted += lineAmountMinor;
         }
 
-        const inserted = await db
-          .prepare("SELECT * FROM commissions WHERE id = ?")
-          .bind(comId)
-          .first<CommissionRow>();
-        if (inserted) createdCommissions.push(inserted);
+        if (written) createdCommissions.push(written);
       }
 
       // Flush D1 ledger projections immediately for crisp dashboard consistency. The projection is

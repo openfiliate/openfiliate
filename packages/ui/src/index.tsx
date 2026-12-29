@@ -173,6 +173,19 @@ export {
   usePortalAttributionRules,
   type PortalAttributionRulesData,
 } from "./components/PortalAttribution.js";
+export {
+  capDaysToMonths,
+  CommissionLimitFields,
+  CommissionLimitsDisclosure,
+  commissionLimitLabels,
+  commissionLimitsBody,
+  commissionLimitsError,
+  commissionLimitsOf,
+  monthsToCapDays,
+  NO_COMMISSION_LIMITS,
+  type CommissionLimitContext,
+  type CommissionLimits,
+} from "./components/CommissionLimits.js";
 export { ContestsPanel, PortalContestsCard } from "./components/Contests.js";
 export { PartnerRetainersPanel, PortalRetainersCard } from "./components/Retainers.js";
 export { ApplicationScreeningCard } from "./components/ApplicationScreening.js";

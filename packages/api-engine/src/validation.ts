@@ -163,6 +163,10 @@ export interface CommissionRuleInput {
   maxRecurringPayments?: unknown;
   maxRecurringDays?: unknown;
   maxCommissionPerCustomerMinor?: unknown;
+  laterRateBps?: unknown;
+  laterRateAfterDays?: unknown;
+  minCustomerRevenueMinor?: unknown;
+  maxCommissionPerPartnerMinor?: unknown;
   priority?: unknown;
 }
 
@@ -178,8 +182,33 @@ export function validateCommissionRule(body: CommissionRuleInput): FieldError[] 
   checkIntRange(errors, "maxRecurringPayments", body.maxRecurringPayments, 1, 1200);
   checkIntRange(errors, "maxRecurringDays", body.maxRecurringDays, 1, 3650, "days");
   checkIntRange(errors, "maxCommissionPerCustomerMinor", body.maxCommissionPerCustomerMinor, 0, 1_000_000_000, "minor units");
+  checkIntRange(errors, "laterRateBps", body.laterRateBps, 0, 10_000, "basis points");
+  checkIntRange(errors, "laterRateAfterDays", body.laterRateAfterDays, 1, 3650, "days");
+  checkIntRange(errors, "minCustomerRevenueMinor", body.minCustomerRevenueMinor, 0, 1_000_000_000, "minor units");
+  checkIntRange(errors, "maxCommissionPerPartnerMinor", body.maxCommissionPerPartnerMinor, 1, 100_000_000_000, "minor units");
   checkIntRange(errors, "priority", body.priority, -1000, 1000);
   return errors;
+}
+
+/** Checks a later rate against the rule it would be saved on (a PATCH may send only part of it). */
+export function validateLaterRate(rule: {
+  calcType: string;
+  recurrenceMode: string;
+  maxRecurringDays: number | null;
+  laterRateBps: number | null;
+  laterRateAfterDays: number | null;
+}): FieldError[] {
+  if (rule.laterRateBps == null && rule.laterRateAfterDays == null) return [];
+  if (rule.laterRateBps == null || rule.laterRateAfterDays == null) {
+    const field = rule.laterRateBps == null ? "laterRateBps" : "laterRateAfterDays";
+    return [{ field, message: "laterRateBps and laterRateAfterDays go together: set both, or set both to null" }];
+  }
+  if (rule.calcType === "flat") return [{ field: "laterRateBps", message: "A later rate needs a percentage commission" }];
+  if (rule.recurrenceMode === "one_time") return [{ field: "laterRateBps", message: "A later rate needs a commission on more than the first payment" }];
+  if (rule.recurrenceMode === "recurring_capped" && rule.maxRecurringDays != null && rule.laterRateAfterDays >= rule.maxRecurringDays) {
+    return [{ field: "laterRateAfterDays", message: "The later rate would start after the commission has ended" }];
+  }
+  return [];
 }
 
 /** Standard 400 body for validation failures: stable code, readable message, per-field detail. */

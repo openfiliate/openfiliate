@@ -55,6 +55,10 @@ export interface CommissionRuleRow {
   max_recurring_days: number | null;
   max_commission_per_customer_minor: number | null;
   country_codes_json?: string | null;
+  later_rate_bps?: number | null;
+  later_rate_after_days?: number | null;
+  min_customer_revenue_minor?: number | null;
+  max_commission_per_partner_minor?: number | null;
   active: number;
   created_at: number;
 }

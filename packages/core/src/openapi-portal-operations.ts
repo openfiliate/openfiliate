@@ -467,7 +467,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
               mlmEnabled: bool(),
               defaultRatePct: nullable("number", "Null for flat-amount commissions."),
               recurrenceMode: nullable("string"),
-              commissionTerms: nullable("object", "calcType, initialRateBps, renewalRateBps, flatAmountMinor, recurrenceMode, maxRecurringPayments, maxRecurringDays; null when the brand set none."),
+              commissionTerms: nullable("object", "calcType, initialRateBps, renewalRateBps, flatAmountMinor, recurrenceMode, maxRecurringPayments, maxRecurringDays, laterRateBps, laterRateAfterDays, minCustomerRevenueMinor, maxCommissionPerPartnerMinor; null when the brand set none."),
               commissionSummary: str("Plain-language summary of the terms."),
               buyerDiscountLabel: nullable("string"),
               customSignupFields: arr(obj({ key: str(), label: str(), required: bool() }), { description: "Extra questions; required ones must be answered in `applicationAnswers` on join." }),

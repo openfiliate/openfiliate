@@ -52,6 +52,7 @@ export interface OperationDef {
 export const str = (description?: string, extra: Schema = {}): Schema => ({ type: "string", ...(description ? { description } : {}), ...extra });
 export const int = (description?: string, extra: Schema = {}): Schema => ({ type: "integer", ...(description ? { description } : {}), ...extra });
 export const bool = (description?: string): Schema => ({ type: "boolean", ...(description ? { description } : {}) });
+const nullable = (s: Schema): Schema => ({ ...s, type: [s.type as string, "null"] });
 export const obj = (properties: Record<string, Schema>, required: string[] = [], extra: Schema = {}): Schema => ({
   type: "object",
   properties,
@@ -428,6 +429,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         recurrenceMode: str(undefined, { enum: ["one_time", "recurring_capped", "recurring_lifetime"] }),
         maxRecurringPayments: int(),
         maxRecurringDays: int(),
+        laterRateBps: nullable(int("Rate that replaces the others later on, basis points. Set together with `laterRateAfterDays`; not for flat or first-payment commissions.")),
+        laterRateAfterDays: nullable(int("Days after the customer's first payment when `laterRateBps` starts.")),
+        minCustomerRevenueMinor: nullable(int("The customer must have paid this much in total, after refunds, before commission starts. The payment that reaches it earns.")),
+        maxCommissionPerPartnerMinor: nullable(int("The most one partner can earn in total from sales, whichever rule paid them. The sale that reaches it is paid in part.")),
         countryCodes: arr(str()),
         priority: int(),
       },
@@ -443,7 +448,18 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     summary: "Change a commission rule (applies to commissions created afterwards)",
     auth: "secret",
     scope: "programs:write",
-    body: obj({ initialRateBps: int(), renewalRateBps: int(), flatAmountMinor: int(), recurrenceMode: str(), active: bool(), priority: int() }),
+    body: obj({
+        initialRateBps: int(),
+        renewalRateBps: int(),
+        flatAmountMinor: int(),
+        recurrenceMode: str(),
+        laterRateBps: nullable(int("Rate that replaces the others later on, basis points. Set together with `laterRateAfterDays`; not for flat or first-payment commissions.")),
+        laterRateAfterDays: nullable(int("Days after the customer's first payment when `laterRateBps` starts.")),
+        minCustomerRevenueMinor: nullable(int("The customer must have paid this much in total, after refunds, before commission starts. The payment that reaches it earns.")),
+        maxCommissionPerPartnerMinor: nullable(int("The most one partner can earn in total from sales, whichever rule paid them. The sale that reaches it is paid in part.")),
+        active: bool(),
+        priority: int(),
+      }),
     responses: { "200": "Updated rule", "400": "`validation_failed`", "404": notFound },
   },
   {

@@ -2537,7 +2537,7 @@
     "tierRuleOrders": "Hochgestuft ab {{orders}} Bestellungen",
     "ratesTitle": "Sondersätze",
     "ratesEmpty": "Keine. Zahle einen anderen Satz für einen Tarif, eine Stufe oder einen Partner.",
-    "ratesCount": "{{count}} Sondersätze",
+    "ratesCount": "{{count}} {{count|Sondersatz|Sondersätze}}",
     "skuPlaceholder": "Tarif- oder Produkt-ID aus deinem Shop",
     "rateLabel": "Satz (%)",
     "moreOptions": "Weitere Optionen",
@@ -2584,7 +2584,18 @@
     "reviewAuto": "Automatisch",
     "reviewFirstSale": "Ersten Verkauf neuer Kunden prüfen",
     "reviewAll": "Jeden Verkauf prüfen",
-    "reviewHelp": "Betrugsprüfungen gelten in jedem Fall. Freizugebende Verkäufe warten unter Bestellungen → Zu prüfen. Ausgezahlt wird erst nach deiner Freigabe; solange der erste Verkauf eines Kunden wartet, warten seine späteren Zahlungen mit."
+    "reviewHelp": "Betrugsprüfungen gelten in jedem Fall. Freizugebende Verkäufe warten unter Bestellungen → Zu prüfen. Ausgezahlt wird erst nach deiner Freigabe; solange der erste Verkauf eines Kunden wartet, warten seine späteren Zahlungen mit.",
+    "limitLaterInvalid": "Der neue Satz muss beginnen, bevor die Provision endet.",
+    "limitLaterSummary": "{{rate}} % nach {{count}} {{count|Monat|Monaten}}",
+    "limitMinSummary": "sobald der Kunde {{amount}} ausgegeben hat",
+    "limitMaxSummary": "bis zu {{amount}} pro Partner",
+    "limitMinSpend": "Mindestumsatz des Kunden ({{currency}})",
+    "limitPartnerMax": "Maximum pro Partner ({{currency}})",
+    "limitHelp": "0 bedeutet keine Grenze. Beim Kunden zählt, was er nach Abzug von Erstattungen bezahlt hat. Beim Partner zählen Provisionen aus seinen Verkäufen, keine Boni.",
+    "limitLaterToggle": "Satz später ändern",
+    "limitLaterRate": "Neuer Satz (%)",
+    "limitLaterAfter": "Monate nach der ersten Zahlung",
+    "durationPayments": "für {{payments}} Zahlungen"
   },
   "simplify": {
     "reportsDesc": "Klicks, Verkäufe und Provisionen für das gewählte Programm und den gewählten Zeitraum.",

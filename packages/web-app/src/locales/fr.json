@@ -2537,7 +2537,7 @@
     "tierRuleOrders": "Promu à {{orders}} commandes",
     "ratesTitle": "Taux spéciaux",
     "ratesEmpty": "Aucun. Appliquez un taux différent pour un forfait, un niveau ou un partenaire.",
-    "ratesCount": "{{count}} taux spéciaux",
+    "ratesCount": "{{count}} {{count|taux spécial|taux spéciaux}}",
     "skuPlaceholder": "ID du forfait ou du produit dans votre boutique",
     "rateLabel": "Taux (%)",
     "moreOptions": "Plus d'options",
@@ -2584,7 +2584,18 @@
     "reviewAuto": "Automatiquement",
     "reviewFirstSale": "Vérifier la 1re vente des nouveaux clients",
     "reviewAll": "Vérifier chaque vente",
-    "reviewHelp": "Les contrôles anti-fraude s'appliquent dans tous les cas. Les ventes à valider attendent dans Commandes → à vérifier. Rien n'est versé avant votre validation ; tant que la première vente d'un client attend, ses paiements suivants attendent aussi."
+    "reviewHelp": "Les contrôles anti-fraude s'appliquent dans tous les cas. Les ventes à valider attendent dans Commandes → à vérifier. Rien n'est versé avant votre validation ; tant que la première vente d'un client attend, ses paiements suivants attendent aussi.",
+    "limitLaterInvalid": "Le nouveau taux doit commencer avant la fin de la commission.",
+    "limitLaterSummary": "{{rate}} % après {{count}} mois",
+    "limitMinSummary": "dès que le client a dépensé {{amount}}",
+    "limitMaxSummary": "jusqu'à {{amount}} par partenaire",
+    "limitMinSpend": "Dépense minimale du client ({{currency}})",
+    "limitPartnerMax": "Maximum par partenaire ({{currency}})",
+    "limitHelp": "0 signifie aucune limite. Le total du client compte ce qu'il a payé, remboursements déduits. Le total du partenaire compte les commissions de ses ventes, pas les bonus.",
+    "limitLaterToggle": "Changer le taux plus tard",
+    "limitLaterRate": "Nouveau taux (%)",
+    "limitLaterAfter": "Mois après le premier paiement",
+    "durationPayments": "pour {{payments}} paiements"
   },
   "simplify": {
     "reportsDesc": "Clics, ventes et commissions pour le programme et les dates sélectionnés.",

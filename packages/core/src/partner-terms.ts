@@ -1,3 +1,5 @@
+import type { CommissionRuleRecord } from "./commissions.js";
+
 /**
  * Plain-language commission terms and payout timing for partners, derived only from the
  * program's real configuration. Nothing here invents a rate: if no rule exists, terms are null.
@@ -10,6 +12,30 @@ export interface PartnerCommissionTerms {
   recurrenceMode: "one_time" | "recurring_capped" | "recurring_lifetime";
   maxRecurringPayments: number | null;
   maxRecurringDays: number | null;
+  /** The rate changes to `laterRateBps` this many days after the customer's first payment. */
+  laterRateBps?: number | null;
+  laterRateAfterDays?: number | null;
+  /** The customer must have paid this much in total before the partner earns. */
+  minCustomerRevenueMinor?: number | null;
+  /** The most the partner can earn in total from sales. */
+  maxCommissionPerPartnerMinor?: number | null;
+}
+
+/** The terms partners see, from the rule that pays them. */
+export function commissionTermsOf(rule: CommissionRuleRecord): PartnerCommissionTerms {
+  return {
+    calcType: rule.calcType,
+    initialRateBps: rule.initialRateBps ?? 0,
+    renewalRateBps: rule.renewalRateBps ?? rule.initialRateBps ?? 0,
+    flatAmountMinor: rule.flatAmountMinor ?? 0,
+    recurrenceMode: rule.recurrenceMode,
+    maxRecurringPayments: rule.maxRecurringPayments ?? null,
+    maxRecurringDays: rule.maxRecurringDays ?? null,
+    laterRateBps: rule.laterRateBps ?? null,
+    laterRateAfterDays: rule.laterRateAfterDays ?? null,
+    minCustomerRevenueMinor: rule.minCustomerRevenueMinor ?? null,
+    maxCommissionPerPartnerMinor: rule.maxCommissionPerPartnerMinor ?? null,
+  };
 }
 
 const AVG_MONTH_DAYS = 30.4375;
@@ -34,12 +60,27 @@ const pct = (bps: number) => {
   return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
 };
 
+const period = (days: number) => {
+  const months = days >= 15 ? commissionDaysToMonths(days) : 0;
+  return months >= 1 ? `${months} month${months === 1 ? "" : "s"}` : `${days} days`;
+};
+
 /** e.g. "20% of each payment for 12 months" / "$50 per new customer" / "20% of the first payment". */
 export function describeCommissionTerms(
   terms: PartnerCommissionTerms | null,
   formatMoney: (minor: number) => string,
 ): string | null {
   if (!terms) return null;
+  const later =
+    terms.laterRateBps != null && terms.laterRateAfterDays != null && terms.recurrenceMode !== "one_time" && terms.calcType !== "flat"
+      ? `, ${pct(terms.laterRateBps)} after ${period(terms.laterRateAfterDays)}`
+      : "";
+  const minimum = terms.minCustomerRevenueMinor ? `, once the customer has paid ${formatMoney(terms.minCustomerRevenueMinor)}` : "";
+  const limit = terms.maxCommissionPerPartnerMinor != null ? `, up to ${formatMoney(terms.maxCommissionPerPartnerMinor)} in total` : "";
+  return `${describeRate(terms, formatMoney)}${later}${minimum}${limit}`;
+}
+
+function describeRate(terms: PartnerCommissionTerms, formatMoney: (minor: number) => string): string {
   const base =
     terms.calcType === "flat"
       ? `${formatMoney(terms.flatAmountMinor)} per sale`
@@ -56,8 +97,7 @@ export function describeCommissionTerms(
   if (terms.recurrenceMode === "recurring_capped") {
     if (terms.maxRecurringPayments) return `${base} for up to ${terms.maxRecurringPayments} payments${renewalNote}`;
     if (terms.maxRecurringDays) {
-      const months = terms.maxRecurringDays >= 15 ? commissionDaysToMonths(terms.maxRecurringDays) : 0;
-      return `${base} for ${months >= 1 ? `${months} month${months === 1 ? "" : "s"}` : `${terms.maxRecurringDays} days`}${renewalNote}`;
+      return `${base} for ${period(terms.maxRecurringDays)}${renewalNote}`;
     }
   }
   return `${base} for as long as the customer stays${renewalNote}`;

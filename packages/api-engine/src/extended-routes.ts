@@ -24,14 +24,15 @@ import {
   partnerDisplayNameError,
   merchantPartnerDisplayNameError,
   sanitizePartnerDisplayName,
+  commissionTermsOf,
   describeCommissionTerms,
+  toCommissionRule,
   describeInviteOffer,
   renderPartnerAnnouncementEmail,
   renderPartnerEmailVerificationEmail,
   renderPartnerInvitationEmail,
   renderPasswordResetEmail,
   renderWithdrawalDeclinedEmail,
-  type PartnerCommissionTerms,
   taxYearBoundsMs,
   taxYearOf,
   buildPayoutLockLines,
@@ -104,7 +105,7 @@ import {
   portalSessionRevoked,
   nullIfMissingSchema,
 } from "@openfiliate/core";
-import { isOwnCreativeFileKey, type AffiliateRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
+import { isOwnCreativeFileKey, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
 import {
   createStripeConnectOnboardingSession,
@@ -139,6 +140,7 @@ import {
   PARTNER_PAYOUT_METHODS,
   parseHttpUrl,
   validateCommissionRule,
+  validateLaterRate,
   validatePayoutDestinationFormat,
   validateProgramSettings,
   validationErrorBody,
@@ -3050,6 +3052,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       maxRecurringDays?: number | null;
       maxRecurringPayments?: number | null;
       maxCommissionPerCustomerMinor?: number | null;
+      laterRateBps?: number | null;
+      laterRateAfterDays?: number | null;
+      minCustomerRevenueMinor?: number | null;
+      maxCommissionPerPartnerMinor?: number | null;
     };
     const ruleErrors = validateCommissionRule({ ...body, scopeType: body.scopeType ?? "program_default" });
     if (ruleErrors.length > 0) return c.json(validationErrorBody(ruleErrors), 400);
@@ -3100,14 +3106,23 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           ? 365
           : Math.ceil(body.recurrenceCapMonths * 30.5)
         : null);
+    const laterRateErrors = validateLaterRate({
+      calcType: body.calcType ?? "percentage",
+      recurrenceMode: body.recurrenceMode ?? "recurring_lifetime",
+      maxRecurringDays: derivedMaxDays,
+      laterRateBps: body.laterRateBps ?? null,
+      laterRateAfterDays: body.laterRateAfterDays ?? null,
+    });
+    if (laterRateErrors.length > 0) return c.json(validationErrorBody(laterRateErrors), 400);
     const insertRuleStmt = db
       .prepare(
         `INSERT INTO commission_rules (
            id, org_id, program_id, scope_type, scope_target_id, country_codes_json, priority,
            calc_type, initial_rate_bps, renewal_rate_bps, flat_amount_minor,
            recurrence_mode, max_recurring_days, max_recurring_payments,
-           max_commission_per_customer_minor, active, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           max_commission_per_customer_minor, later_rate_bps, later_rate_after_days,
+           min_customer_revenue_minor, max_commission_per_partner_minor, active, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       )
       .bind(
         id,
@@ -3125,6 +3140,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         derivedMaxDays,
         body.maxRecurringPayments ?? body.recurrenceCapPayments ?? null,
         body.maxCommissionPerCustomerMinor ?? body.lifetimeCapMinor ?? null,
+        body.laterRateBps ?? null,
+        body.laterRateAfterDays ?? null,
+        body.minCustomerRevenueMinor || null,
+        body.maxCommissionPerPartnerMinor ?? null,
         now,
       );
     await db.batch(replaceDefaultStmt ? [replaceDefaultStmt, insertRuleStmt] : [insertRuleStmt]);
@@ -3150,6 +3169,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         max_recurring_days: number | null;
         max_recurring_payments: number | null;
         max_commission_per_customer_minor: number | null;
+        later_rate_bps: number | null;
+        later_rate_after_days: number | null;
+        min_customer_revenue_minor: number | null;
+        max_commission_per_partner_minor: number | null;
         priority: number;
         active: number;
       }>();
@@ -3164,11 +3187,24 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       maxRecurringDays?: number | null;
       maxRecurringPayments?: number | null;
       maxCommissionPerCustomerMinor?: number | null;
+      laterRateBps?: number | null;
+      laterRateAfterDays?: number | null;
+      minCustomerRevenueMinor?: number | null;
+      maxCommissionPerPartnerMinor?: number | null;
       priority?: number;
       active?: boolean;
     };
     const rulePatchErrors = validateCommissionRule(body);
     if (rulePatchErrors.length > 0) return c.json(validationErrorBody(rulePatchErrors), 400);
+    const next = {
+      calcType: body.calcType ?? existing.calc_type,
+      recurrenceMode: body.recurrenceMode ?? existing.recurrence_mode,
+      maxRecurringDays: body.maxRecurringDays !== undefined ? body.maxRecurringDays : existing.max_recurring_days,
+      laterRateBps: body.laterRateBps !== undefined ? body.laterRateBps : existing.later_rate_bps,
+      laterRateAfterDays: body.laterRateAfterDays !== undefined ? body.laterRateAfterDays : existing.later_rate_after_days,
+    };
+    const laterRateErrors = validateLaterRate(next);
+    if (laterRateErrors.length > 0) return c.json(validationErrorBody(laterRateErrors), 400);
     const nextCountryCodesJson =
       body.countryCodes !== undefined
         ? Array.isArray(body.countryCodes) && body.countryCodes.length > 0
@@ -3180,7 +3216,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         `UPDATE commission_rules SET
            country_codes_json = ?, calc_type = ?, initial_rate_bps = ?, renewal_rate_bps = ?, flat_amount_minor = ?,
            recurrence_mode = ?, max_recurring_days = ?, max_recurring_payments = ?,
-           max_commission_per_customer_minor = ?, priority = ?, active = ?
+           max_commission_per_customer_minor = ?, later_rate_bps = ?, later_rate_after_days = ?,
+           min_customer_revenue_minor = ?, max_commission_per_partner_minor = ?, priority = ?, active = ?
          WHERE id = ? AND program_id = ? AND org_id = ?`,
       )
       .bind(
@@ -3193,6 +3230,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         body.maxRecurringDays !== undefined ? body.maxRecurringDays : existing.max_recurring_days,
         body.maxRecurringPayments !== undefined ? body.maxRecurringPayments : existing.max_recurring_payments,
         body.maxCommissionPerCustomerMinor !== undefined ? body.maxCommissionPerCustomerMinor : existing.max_commission_per_customer_minor,
+        next.laterRateBps,
+        next.laterRateAfterDays,
+        body.minCustomerRevenueMinor !== undefined ? body.minCustomerRevenueMinor || null : existing.min_customer_revenue_minor,
+        body.maxCommissionPerPartnerMinor !== undefined ? body.maxCommissionPerPartnerMinor : existing.max_commission_per_partner_minor,
         body.priority ?? existing.priority,
         body.active === undefined ? existing.active : body.active ? 1 : 0,
         ruleId,
@@ -5281,7 +5322,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // =========================================================================
   async function formatPublicProgram(db: D1Database, program: ProgramRow) {
     const rule = await db
-      .prepare("SELECT initial_rate_bps, recurrence_mode, calc_type FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' LIMIT 1")
+      .prepare("SELECT initial_rate_bps, recurrence_mode, calc_type FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' AND active = 1 AND country_codes_json IS NULL ORDER BY priority DESC LIMIT 1")
       .bind(program.id)
       .first<{ initial_rate_bps: number; recurrence_mode: string; calc_type: string | null }>();
     const branding = JSON.parse(program.branding_json || "{}") as { primaryColor?: string; heroHeadline?: string };
@@ -8963,32 +9004,15 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (!prog) return c.json({ data: null });
     const rule = await db
       .prepare(
-        "SELECT calc_type, initial_rate_bps, renewal_rate_bps, flat_amount_minor, recurrence_mode, max_recurring_payments, max_recurring_days FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' AND active = 1 ORDER BY priority DESC LIMIT 1",
+        // A rate for some countries only is never shown as everyone's.
+        "SELECT * FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' AND active = 1 AND country_codes_json IS NULL ORDER BY priority DESC LIMIT 1",
       )
       .bind(prog.id)
-      .first<{
-        calc_type: string;
-        initial_rate_bps: number;
-        renewal_rate_bps: number | null;
-        flat_amount_minor: number | null;
-        recurrence_mode: string;
-        max_recurring_payments: number | null;
-        max_recurring_days: number | null;
-      }>()
+      .first<CommissionRuleRow>()
       .catch(() => null);
     // Partners see only the program's real terms; nothing is invented when a value isn't set.
     const publicCurrency = (prog as { currency?: string }).currency ?? "USD";
-    const publicTerms: PartnerCommissionTerms | null = rule
-      ? {
-          calcType: (rule.calc_type as PartnerCommissionTerms["calcType"]) ?? "percentage",
-          initialRateBps: rule.initial_rate_bps ?? 0,
-          renewalRateBps: rule.renewal_rate_bps ?? rule.initial_rate_bps ?? 0,
-          flatAmountMinor: rule.flat_amount_minor ?? 0,
-          recurrenceMode: (rule.recurrence_mode as PartnerCommissionTerms["recurrenceMode"]) ?? "recurring_lifetime",
-          maxRecurringPayments: rule.max_recurring_payments ?? null,
-          maxRecurringDays: rule.max_recurring_days ?? null,
-        }
-      : null;
+    const publicTerms = rule ? commissionTermsOf(toCommissionRule(rule)) : null;
     const guard = await db
       .prepare(
         "SELECT buyer_discount_label, custom_signup_fields_json, default_locale, i18n_overrides_json, require_business_email, landing_page_json FROM program_guardrails WHERE program_id = ?",
