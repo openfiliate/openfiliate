@@ -12,6 +12,7 @@ import {
 } from "@openfiliate/auth";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
 import { insertDefaultReferralLink } from "./short-slugs.js";
+import { tenantContextForOrg } from "./tenant-context.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 import {
   parseLandingPage,
@@ -5191,7 +5192,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   });
 
   const handlePortalJoin = async (c: Context) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) {
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -5260,7 +5261,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(resolvedRef.id, resolvedRef.orgId).first<ProgramRow>()
       : await newestProgramOfRequestOrg(db, ctx.orgId, hasScopedOrg);
     if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
-    const targetCtx: TenantContext = { ...ctx, orgId: program.org_id };
+    const targetCtx = await tenantContextForOrg(ports, c.req.raw, ctx, program.org_id);
 
     // Validate required custom signup fields if configured in program_guardrails
     const guardRow = await db
@@ -5982,7 +5983,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   });
 
   const handlePortalLeaveOrErase = (mode: "leave" | "erase") => async (c: Context) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const portalAuth = await authenticatePortalAffiliate(c, db, secretRes.secret, { allowPausedRead: true });
@@ -6022,7 +6023,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
 
     const now = Date.now();
     const affEnv: "live" | "test" = aff.env_mode === "test" ? "test" : "live";
-    const targetCtx: TenantContext = { ...ctx, orgId: aff.org_id, envMode: affEnv };
+    const targetCtx = await tenantContextForOrg(ports, c.req.raw, ctx, aff.org_id, affEnv);
     const reason = String(body.reason ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 300);
     if (mode === "erase") {
       await service.gdprEraseAffiliate(db, targetCtx, aff.id);
@@ -6274,7 +6275,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   }
 
   app.post("/portal/api/claim-coupon", async (c) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const signingSecret = secretRes.secret;
@@ -6322,7 +6323,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const codeErr = await partnerChosenCouponCodeError(db, service, claims.orgId, claims.programId, code, affEnv);
     if (codeErr) return c.json({ error: { code: codeErr.code, message: codeErr.message, field: "code" } }, codeErr.status);
 
-    const claimCtx = { ...ctx, orgId: claims.orgId, envMode: affEnv };
+    const claimCtx = await tenantContextForOrg(ports, c.req.raw, ctx, claims.orgId, affEnv);
     const coupon = await service.createAndSyncCoupon(db, claimCtx, {
       programId: claims.programId,
       affiliateId: claims.sub,
@@ -7980,7 +7981,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
   });
 
   app.post("/portal/api/invitations/:token/accept", async (c) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const token = c.req.param("token");
@@ -8071,7 +8072,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .run();
     }
 
-    const approved = await service.approveAffiliate(db, { ...ctx, orgId: inv.org_id }, affId, new URL(c.req.url).origin);
+    const inviteCtx = await tenantContextForOrg(ports, c.req.raw, ctx, inv.org_id);
+    const approved = await service.approveAffiliate(db, inviteCtx, affId, new URL(c.req.url).origin);
     let finalCoupon = approved.autoCoupon;
     const preferredInviteCode = body.preferredCouponCode ? normalizeCouponCode(body.preferredCouponCode) : "";
     if (
@@ -8080,7 +8082,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       !(await partnerChosenCouponCodeError(db, service, inv.org_id, inv.program_id, preferredInviteCode, ctx.envMode === "test" ? "test" : "live"))
     ) {
       try {
-        finalCoupon = await service.createAndSyncCoupon(db, { ...ctx, orgId: inv.org_id }, {
+        finalCoupon = await service.createAndSyncCoupon(db, inviteCtx, {
           programId: inv.program_id,
           affiliateId: affId,
           code: preferredInviteCode,
@@ -10022,7 +10024,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
   });
 
   app.post("/portal/api/deals", async (c) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const portalAuth = await authenticatePortalAffiliate(c, db, secretRes.secret);
@@ -10161,7 +10163,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       summary: `B2B Deal registered: ${companyName} (@${aff.referral_handle})`,
       payload: { dealId, affiliateId: aff.id, companyName, estimatedValueMinor: estMinor },
     });
-    await service.emitOutboundEvent(db, { ...ctx, orgId: claims.orgId, envMode: affEnv }, claims.programId, "deal.registered", {
+    await service.emitOutboundEvent(db, await tenantContextForOrg(ports, c.req.raw, ctx, claims.orgId, affEnv), claims.programId, "deal.registered", {
       dealId,
       affiliateId: aff.id,
       companyName,
@@ -12309,8 +12311,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const ledgerDO = service.getLedgerDO(claims.orgId, prog.id, affEnv);
     const bal = await ledgerDO.getAffiliateBalance(aff.id, prog.currency);
     // Shared resolver: same minimum, schedule and tax rule the console, cron and executor use.
+    const claimCtx = await tenantContextForOrg(ports, c.req.raw, ctx, claims.orgId, affEnv);
     const instantSettings = await service.resolvePayoutSettings(db, claims.orgId, prog.id, {
-      ctx: { ...ctx, orgId: claims.orgId, envMode: affEnv },
+      ctx: claimCtx,
       programMinPayoutMinor: prog.min_payout_minor,
     });
     const effectiveMinPayout = instantSettings.minPayoutMinor;
@@ -12412,7 +12415,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const instantGate =
       effectiveInstantMode === "cloud_auto_payout" || effectiveInstantMode === "self_managed_api"
         ? await ports.quota.check(
-            { ...ctx, orgId: claims.orgId, envMode: affEnv },
+            claimCtx,
             effectiveInstantMode === "cloud_auto_payout" ? "cloud_auto_payout" : "byok_auto_payout",
           )
         : { allowed: true };
@@ -12569,7 +12572,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       if (out?.status === "settled") {
         await service.settleSinglePayoutItem(
           db,
-          { ...ctx, orgId: claims.orgId, envMode: affEnv },
+          claimCtx,
           itemId,
           out.externalTransferId,
           new URL(c.req.url).origin,
@@ -12583,7 +12586,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           .run();
         await ledgerDO.flushOutboxToD1();
       } else if (out?.status === "held_missing_tax" || out?.status === "failed_unlocked") {
-        await service.failAndUnlockPayoutItem(db, { ...ctx, orgId: claims.orgId, envMode: affEnv }, itemId, out.failureReason);
+        await service.failAndUnlockPayoutItem(db, claimCtx, itemId, out.failureReason);
         if (out.status === "held_missing_tax") {
           await db.prepare("UPDATE payout_requests SET status = 'held_missing_tax' WHERE id = ?").bind(reqId).run();
         }
@@ -12593,7 +12596,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       }
     }
 
-    await service.emitOutboundEvent(db, { ...ctx, orgId: claims.orgId, envMode: affEnv }, prog.id, "payout.withdrawal_requested", {
+    await service.emitOutboundEvent(db, claimCtx, prog.id, "payout.withdrawal_requested", {
       requestId: reqId,
       invoiceNumber: invoiceNum,
       affiliateId: aff.id,

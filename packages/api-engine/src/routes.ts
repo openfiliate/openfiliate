@@ -1,4 +1,5 @@
 import { readIdempotencyKey } from "./idempotency-key.js";
+import { tenantContextForOrg } from "./tenant-context.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -1340,7 +1341,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         const skRole = (["owner", "admin", "partner_manager", "finance", "developer", "viewer"] as const).find((r) => r === skRow.created_by_role) ?? "owner";
         return {
           ok: true,
-          ctx: { ...ctx, orgId: skRow.org_id, envMode: skRow.env_mode, restrictedProgramId: skRow.program_id },
+          ctx: { ...(await tenantContextForOrg(options.getPorts(req), req, ctx, skRow.org_id, skRow.env_mode)), restrictedProgramId: skRow.program_id },
           programId: skRow.program_id ?? bodyProgramId,
           keyType: "secret",
           actor: {
@@ -1381,7 +1382,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
       return {
         ok: true,
-        ctx: { ...ctx, orgId: resolved.orgId, envMode: resolved.envMode },
+        ctx: await tenantContextForOrg(options.getPorts(req), req, ctx, resolved.orgId, resolved.envMode),
         programId: resolved.programId ?? bodyProgramId,
         keyType: "publishable",
       };
@@ -1408,7 +1409,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
     return {
       ok: true,
-      ctx: { ...ctx, orgId: localRow.org_id, envMode: localRow.env_mode },
+      ctx: await tenantContextForOrg(options.getPorts(req), req, ctx, localRow.org_id, localRow.env_mode),
       programId: localRow.program_id ?? bodyProgramId,
       keyType: "publishable",
     };
@@ -7936,7 +7937,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
   });
 
   app.post("/v1/ingest/:provider/:token", async (c) => {
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const provider = c.req.param("provider") as BillingProvider;
     const token = c.req.param("token");
 
@@ -8350,7 +8351,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     const result = await service.ingestBillingEvent(
       db,
-      { ...ctx, orgId: connector.org_id },
+      await tenantContextForOrg(ports, c.req.raw, ctx, connector.org_id),
       connector.program_id,
       normalized,
     );
@@ -10137,7 +10138,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (!csrf.ok) {
       return c.json({ error: { code: "csrf_origin_rejected", message: csrf.message } }, 403);
     }
-    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) {
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -10244,7 +10245,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         );
       }
       const targetOrgId = prog.org_id || ctx.orgId;
-      const targetCtx: TenantContext = { ...ctx, orgId: targetOrgId };
+      const targetCtx = await tenantContextForOrg(ports, c.req.raw, ctx, targetOrgId);
       const now = Date.now();
       const newAffId = createId("aff", now);
       // A typed name follows the display-name rule; the Google profile name is cleaned instead of

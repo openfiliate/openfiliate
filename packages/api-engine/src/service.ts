@@ -3480,6 +3480,8 @@ export class OpenFiliateService {
     // SaaS Quota & Non-Destructive Dunning Check
     const quotaCheck = await this.ports.quota.check(ctx, "ingest_conversion");
     if (!quotaCheck.allowed) {
+      // The provider gets a 200 for this, so without a log line a refused sale leaves no trace.
+      console.warn(JSON.stringify({ event: "sale_not_recorded", reason: quotaCheck.reason ?? "quota_blocked", orgId: ctx.orgId, programId: program.id, envMode: ctx.envMode }));
       return { attributed: false, reason: quotaCheck.reason ?? "quota_blocked" };
     }
 

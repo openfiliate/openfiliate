@@ -14,6 +14,7 @@ import {
 } from "@openfiliate/integrations";
 import { readBoundedRequestText, requireSigningSecret } from "./auth.js";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
+import { tenantContextForOrg } from "./tenant-context.js";
 
 /**
  * "Any payment provider" webhook sources (no code on the merchant side):
@@ -208,8 +209,9 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
         detail: `${src.name}: the provider doesn't sign its webhooks, so a person approves each credit.`,
       };
     }
-    const { ctx, db, service } = await initRequest(c.req.raw);
-    const result = (await service.ingestBillingEvent(db, { ...ctx, orgId: src.org_id }, src.program_id, event as never)) as {
+    const { ctx, db, ports, service } = await initRequest(c.req.raw);
+    const srcCtx = await tenantContextForOrg(ports, c.req.raw, ctx, src.org_id);
+    const result = (await service.ingestBillingEvent(db, srcCtx, src.program_id, event as never)) as {
       attributed?: boolean;
       duplicate?: boolean;
       reason?: string;
