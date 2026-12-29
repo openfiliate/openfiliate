@@ -622,7 +622,7 @@ async function authenticateMerchantRequestCore(opts: MerchantAuthOptions): Promi
 
   // 4. Check if this OSS instance has any admin users configured yet (via Better Auth or /auth/setup).
   const adminCount = await db
-    .prepare("SELECT (SELECT COUNT(*) FROM admin_users WHERE org_id = ?) + (SELECT COUNT(*) FROM ba_user) as cnt")
+    .prepare("SELECT (EXISTS (SELECT 1 FROM admin_users WHERE org_id = ?) OR EXISTS (SELECT 1 FROM ba_user)) as cnt")
     .bind(orgId)
     .first<{ cnt: number }>();
 

@@ -167,14 +167,14 @@ export const SCHEDULED_PAYOUT_ACTOR_ID = "cron_scheduler";
  */
 export const WRITE_OFF_REMAINING_SQL = `SELECT
   COALESCE((SELECT SUM(credit_minor) FROM ledger_entries_projection
-            WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND tx_type = 'bad_debt_writeoff' AND account_code = ?), 0) AS written_off,
+            WHERE org_id = ? AND program_id = ? AND env_mode = ? AND tx_type = 'bad_debt_writeoff' AND account_code = ?), 0) AS written_off,
   COALESCE((SELECT SUM(e.credit_minor) FROM ledger_entries_projection e
-            WHERE e.org_id = ? AND e.program_id = ? AND COALESCE(e.env_mode, 'live') = ? AND e.account_code = 'BAD_DEBT_CLAWBACK_EXPENSE'
+            WHERE e.org_id = ? AND e.program_id = ? AND e.env_mode = ? AND e.account_code = 'BAD_DEBT_CLAWBACK_EXPENSE'
               AND e.tx_type != 'bad_debt_writeoff'
               AND ((e.reference_type = 'commission' AND e.reference_id IN (SELECT id FROM commissions WHERE affiliate_id = ?))
                 OR (e.reference_type = 'payout_item' AND e.reference_id IN (SELECT id FROM payout_items WHERE affiliate_id = ?)))), 0) AS recouped,
   COALESCE((SELECT SUM(debit_minor - credit_minor) FROM ledger_entries_projection
-            WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND account_code = 'BAD_DEBT_CLAWBACK_EXPENSE'), 0) AS bad_debt_net`;
+            WHERE org_id = ? AND program_id = ? AND env_mode = ? AND account_code = 'BAD_DEBT_CLAWBACK_EXPENSE'), 0) AS bad_debt_net`;
 
 export function writeOffRemainingBinds(orgId: string, programId: string, envMode: string, affiliateId: string): Array<string> {
   return [orgId, programId, envMode, `AFF_PAYABLE:${affiliateId}`, orgId, programId, envMode, affiliateId, affiliateId, orgId, programId, envMode];
@@ -371,6 +371,64 @@ function safeParseJsonStringArray(raw: string | null | undefined): string[] {
 /** Stripe API version used for promotion-code sync requests (stable `coupon` / `code` fields). */
 export const STRIPE_PROMO_API_VERSION = "2024-06-20";
 
+/**
+ * The customers an event can be about: `(id, rank)`, strongest identity first. One index lookup per
+ * identifier; the same conditions written as one `a = ? OR b = ? …` made SQLite read every customer of the
+ * program on each webhook. (Two groups because D1 allows five SELECTs in one compound.) Bind with
+ * {@link customerIdentityBinds}.
+ */
+const MATCHING_CUSTOMERS_SQL = `
+  SELECT id, rank FROM (
+    SELECT id, 0 AS rank FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
+    UNION ALL
+    SELECT customer_id, 1 FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
+    UNION ALL
+    SELECT id, 2 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND stripe_customer_id = ?
+    UNION ALL
+    SELECT id, 3 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND apple_original_transaction_id = ?
+  )
+  UNION ALL
+  SELECT id, rank FROM (
+    SELECT id, 4 AS rank FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(apple_app_account_token) = LOWER(?) AND apple_app_account_token IS NOT NULL
+    UNION ALL
+    SELECT id, 5 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(client_apple_token_uuid) = LOWER(?) AND client_apple_token_uuid IS NOT NULL
+    UNION ALL
+    SELECT id, 6 FROM customers WHERE org_id = ? AND program_id = ? AND +env_mode = ? AND google_obfuscated_account_id IN (?, ?)
+    UNION ALL
+    SELECT id, 7 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND normalized_email_hash = ?
+  )`;
+
+/** The customer an event is about (extra bind: org_id). An exact customer id wins over a shared email. */
+export const FIND_CUSTOMER_SQL = `SELECT c.* FROM (${MATCHING_CUSTOMERS_SQL}) m CROSS JOIN customers c ON c.id = m.id AND c.org_id = ? ORDER BY m.rank LIMIT 1`;
+
+export function customerIdentityBinds(
+  orgId: string,
+  programId: string,
+  envMode: string,
+  ids: {
+    externalId?: string | null;
+    stripeCustomerId?: string | null;
+    appleOriginalTransactionId?: string | null;
+    appleAppAccountToken?: string | null;
+    googleObfuscatedAccountIds?: ReadonlyArray<string | null | undefined>;
+    emailHash?: string | null;
+  },
+): string[] {
+  const scope = [orgId, programId, envMode];
+  // Never equal to a stored value: skips an identifier the event doesn't have.
+  const v = (x: string | null | undefined) => x ?? "__none__";
+  return [
+    ...scope, v(ids.externalId),
+    ...scope, v(ids.externalId),
+    ...scope, v(ids.stripeCustomerId),
+    ...scope, v(ids.appleOriginalTransactionId),
+    ...scope, v(ids.appleAppAccountToken),
+    ...scope, v(ids.appleAppAccountToken),
+    ...scope, v(ids.googleObfuscatedAccountIds?.[0]), v(ids.googleObfuscatedAccountIds?.[1]),
+    ...scope, v(ids.emailHash),
+  ];
+}
+
 export class OpenFiliateService {
   constructor(
     private readonly bindings: EngineBindings,
@@ -446,8 +504,8 @@ export class OpenFiliateService {
     if (!/^acct_[A-Za-z0-9_]+$/.test(accountId)) return 0;
     const rows = (
       await db
-        .prepare("SELECT scope_key FROM operation_idempotency WHERE org_id = ? AND scope_key LIKE ? AND response_json LIKE ? LIMIT 5")
-        .bind(orgId, `stripe_connect_account:${orgId}:%`, `%"accountId":"${accountId}"%`)
+        .prepare("SELECT scope_key FROM operation_idempotency WHERE +org_id = ? AND scope_key >= ? AND scope_key < ? AND response_json LIKE ? LIMIT 5")
+        .bind(orgId, `stripe_connect_account:${orgId}:`, `stripe_connect_account:${orgId};`, `%"accountId":"${accountId}"%`)
         .all<{ scope_key: string }>()
         .catch(() => ({ results: [] as Array<{ scope_key: string }> }))
     ).results ?? [];
@@ -737,7 +795,7 @@ export class OpenFiliateService {
     const direct = await db
       .prepare(
         `SELECT * FROM conversions
-         WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status != 'voided'
+         WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND status != 'voided'
            AND (external_order_id IN (${placeholders}) OR (alternate_order_id IS NOT NULL AND alternate_order_id IN (${placeholders})))
          LIMIT 1`,
       )
@@ -1141,7 +1199,7 @@ export class OpenFiliateService {
            FROM affiliates a
            JOIN programs p ON p.id = a.program_id AND p.status = 'active'
            LEFT JOIN program_guardrails g ON g.program_id = a.program_id
-           WHERE a.status = 'pending' AND COALESCE(a.env_mode, 'live') = 'live'
+           WHERE a.status = 'pending' AND a.env_mode = 'live'
            GROUP BY a.org_id, a.program_id
            HAVING MIN(a.created_at) < ?
            LIMIT 500`,
@@ -1193,7 +1251,7 @@ export class OpenFiliateService {
           `SELECT cv.org_id, cv.program_id, p.name as program_name, p.custom_domain, COUNT(*) as n, MIN(cv.created_at) as oldest
            FROM conversions cv
            JOIN programs p ON p.id = cv.program_id AND p.status = 'active'
-           WHERE cv.status = 'flagged_hold' AND COALESCE(cv.env_mode, 'live') = 'live'
+           WHERE cv.status = 'flagged_hold' AND cv.env_mode = 'live'
            GROUP BY cv.org_id, cv.program_id
            HAVING MIN(cv.created_at) < ?
            LIMIT 500`,
@@ -1471,18 +1529,19 @@ export class OpenFiliateService {
       await db
         .prepare(
           `SELECT k.id, k.link_id, k.affiliate_id, k.org_id
-           FROM attributed_clicks k
-           LEFT JOIN program_guardrails g ON g.program_id = k.program_id
-           LEFT JOIN programs p ON p.id = k.program_id
-           WHERE k.clicked_at < ? - MAX(COALESCE(g.click_retention_months, ?) * ?, (COALESCE(p.cookie_window_days, 30) + 30) * 86400000)
-             AND NOT EXISTS (
+           FROM programs p
+           LEFT JOIN program_guardrails g ON g.program_id = p.id
+           -- CROSS JOIN: go program by program and read only its clicks past the limit (idx_clicks_prog_time).
+           CROSS JOIN attributed_clicks k ON k.program_id = p.id
+             AND k.clicked_at < ? - MAX(COALESCE(g.click_retention_months, ?) * ?, (COALESCE(p.cookie_window_days, 30) + 30) * 86400000)
+           WHERE NOT EXISTS (
                SELECT 1 FROM conversions v
-               WHERE v.org_id = k.org_id AND v.event_kind != 'lead' AND v.created_at > ? - ? * 86400000
+               WHERE +v.org_id = k.org_id AND v.event_kind != 'lead' AND v.created_at > ? - ? * 86400000
                  AND (v.click_id = k.id OR v.customer_id = k.customer_id OR v.customer_id IN (SELECT c.id FROM customers c WHERE c.click_id = k.id))
              )
              AND NOT EXISTS (
-               SELECT 1 FROM refund_events r JOIN conversions v ON v.id = r.conversion_id AND v.org_id = r.org_id
-               WHERE r.org_id = k.org_id AND r.created_at > ? - ? * 86400000
+               SELECT 1 FROM conversions v CROSS JOIN refund_events r ON r.conversion_id = v.id AND r.org_id = v.org_id
+               WHERE +v.org_id = k.org_id AND r.created_at > ? - ? * 86400000
                  AND (v.click_id = k.id OR v.customer_id = k.customer_id)
              )
            LIMIT ?`,
@@ -1523,6 +1582,31 @@ export class OpenFiliateService {
     }
     await db.batch(stmts);
     return { deleted: rows.length };
+  }
+
+  /**
+   * Blanks emails with one-time links that were logged before bodies were withheld (instances upgraded from
+   * older versions, imported workspaces). Each run looks only at the rows added since the last one.
+   */
+  private async withholdLoggedEmailBodies(db: D1Database, now: number): Promise<void> {
+    const newest = Number((await db.prepare("SELECT MAX(rowid) AS n FROM email_deliveries").first<{ n: number | null }>())?.n ?? 0);
+    const saved = await db.prepare("SELECT value FROM maintenance_cursors WHERE name = 'email_bodies_withheld'").first<{ value: string | null }>();
+    const last = Number(saved?.value ?? 0);
+    if (newest === last) return;
+    // Lower than last time: the table was rebuilt or trimmed, so start over.
+    const from = newest < last ? 0 : last;
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE email_deliveries SET html_body = ?, text_body = ?
+           WHERE rowid > ? AND rowid <= ? AND text_body != ? AND (template LIKE '%password_reset%' OR template LIKE '%magic_link%' OR template LIKE '%verify_email%'
+             OR template LIKE '%verification%' OR template LIKE '%claim%' OR template LIKE '%invit%' OR template LIKE '%confirm%' OR template LIKE '%setup_token%' OR template LIKE '%login_code%' OR template LIKE '%otp%')`,
+        )
+        .bind(EMAIL_BODY_NOT_STORED, EMAIL_BODY_NOT_STORED, from, newest, EMAIL_BODY_NOT_STORED),
+      db
+        .prepare("INSERT INTO maintenance_cursors (name, value, updated_at) VALUES ('email_bodies_withheld', ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+        .bind(String(newest), now),
+    ]);
   }
 
   async runDataRetentionSweep(db: D1Database, opts: { now?: number } = {}): Promise<{ payloadsCleared: number }> {
@@ -1579,16 +1663,9 @@ export class OpenFiliateService {
       .bind(now - 30 * 86_400_000)
       .run()
       .catch(() => null);
-    // Emails with one-time links logged before bodies were withheld (instances upgraded from older versions).
-    await db
-      .prepare(
-        `UPDATE email_deliveries SET html_body = ?, text_body = ?
-         WHERE text_body != ? AND (template LIKE '%password_reset%' OR template LIKE '%magic_link%' OR template LIKE '%verify_email%'
-           OR template LIKE '%verification%' OR template LIKE '%claim%' OR template LIKE '%invit%' OR template LIKE '%confirm%' OR template LIKE '%setup_token%' OR template LIKE '%login_code%' OR template LIKE '%otp%')`,
-      )
-      .bind(EMAIL_BODY_NOT_STORED, EMAIL_BODY_NOT_STORED, EMAIL_BODY_NOT_STORED)
-      .run()
-      .catch(() => null);
+    await this.withholdLoggedEmailBodies(db, now).catch((err) =>
+      console.warn("[retention] email body clean-up failed", err instanceof Error ? err.message : String(err)),
+    );
     return { payloadsCleared: res?.meta?.changes ?? 0 };
   }
 
@@ -1699,7 +1776,7 @@ export class OpenFiliateService {
   /** Another program of the workspace already has this code (same mode): a checkout can't tell them apart. */
   async couponCodeUsedByOtherProgram(db: D1Database, orgId: string, programId: string, code: string, envMode: "live" | "test"): Promise<boolean> {
     const row = await db
-      .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id != ? AND COALESCE(env_mode, 'live') = ? AND code = ? LIMIT 1")
+      .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id != ? AND env_mode = ? AND code = ? LIMIT 1")
       .bind(orgId, programId, envMode, code)
       .first<{ id: string }>();
     return Boolean(row);
@@ -2429,7 +2506,7 @@ export class OpenFiliateService {
                FROM coupons c
                LEFT JOIN affiliates a ON a.id = c.affiliate_id AND a.org_id = c.org_id
                LEFT JOIN programs p ON p.id = c.program_id AND p.org_id = c.org_id
-               WHERE COALESCE(c.stripe_promotion_code_id, '') != ''
+               WHERE c.stripe_promotion_code_id IS NOT NULL AND c.stripe_promotion_code_id != ''
                  AND (? = '' OR c.org_id = ?) AND (? = '' OR c.program_id = ?)
                  AND (? = 1 OR c.stripe_sync_next_at IS NULL OR c.stripe_sync_next_at <= ?)
              ) WHERE want_active != synced_active OR has_error = 1
@@ -3003,7 +3080,7 @@ export class OpenFiliateService {
     await retryDuePartnerPostbacks(db, (enc, orgId) => this.decryptSecretCompat(enc, { orgId, purpose: "partner_postbacks.secret_enc" }), nowMs).catch(() => 0);
     // Waiting longer than events are kept (the endpoint stayed paused or off): no longer sent by itself.
     await db
-      .prepare("UPDATE webhook_deliveries SET status = 'failed_permanent', next_retry_at = NULL WHERE next_retry_at IS NOT NULL AND next_retry_at < ? AND status = 'retrying' AND endpoint_id IN (SELECT id FROM webhook_endpoints WHERE status != 'active')")
+      .prepare("UPDATE webhook_deliveries SET status = 'failed_permanent', next_retry_at = NULL WHERE next_retry_at IS NOT NULL AND next_retry_at < ? AND status = 'retrying' AND EXISTS (SELECT 1 FROM webhook_endpoints e WHERE e.id = webhook_deliveries.endpoint_id AND e.status != 'active')")
       .bind(nowMs - WEBHOOK_HOLD_MS)
       .run();
     // Oldest first with a share per endpoint, so one that is down doesn't hold up the others. A paused one
@@ -3217,7 +3294,7 @@ export class OpenFiliateService {
       throw Object.assign(new Error("The new code must be 3-24 letters, digits, '-' or '_'."), { code: "invalid_coupon_code" });
     }
     const codeTaken = await db
-      .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND code = ? LIMIT 1")
+      .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND code = ? LIMIT 1")
       .bind(ctx.orgId, oldCoupon.program_id, oldCoupon.env_mode || "live", nextCode)
       .first<{ id: string }>();
     if (codeTaken) {
@@ -3375,7 +3452,7 @@ export class OpenFiliateService {
     if (!couponRow && candidatePromoIds.length > 0) {
       for (const promoId of candidatePromoIds) {
         couponRow = await db
-          .prepare("SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND stripe_promotion_code_id = ?")
+          .prepare("SELECT * FROM coupons WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND stripe_promotion_code_id = ?")
           .bind(ctx.orgId, programId, ctx.envMode, promoId)
           .first<CouponRow>();
         if (couponRow) break;
@@ -3673,37 +3750,17 @@ export class OpenFiliateService {
       buyerEmailDomain && !isNonOrganisationEmailDomain(buyerEmailDomain) ? buyerEmailDomain : null;
 
     let existingCustomer = await db
-      .prepare(
-        `SELECT * FROM customers
-         WHERE org_id = ? AND program_id = ? AND env_mode = ?
-           AND (
-             external_id = ?
-             OR id IN (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?)
-             OR (stripe_customer_id IS NOT NULL AND stripe_customer_id = ?)
-             OR (apple_original_transaction_id IS NOT NULL AND apple_original_transaction_id = ?)
-             OR (apple_app_account_token IS NOT NULL AND LOWER(apple_app_account_token) = LOWER(?))
-             OR (client_apple_token_uuid IS NOT NULL AND LOWER(client_apple_token_uuid) = LOWER(?))
-             OR (google_obfuscated_account_id IS NOT NULL AND google_obfuscated_account_id IN (?, ?))
-             OR (normalized_email_hash IS NOT NULL AND normalized_email_hash = ?)
-           )
-         LIMIT 1`,
-      )
+      .prepare(FIND_CUSTOMER_SQL)
       .bind(
+        ...customerIdentityBinds(ctx.orgId, program.id, ctx.envMode, {
+          externalId: input.customerExternalId,
+          stripeCustomerId: input.stripeCustomerId,
+          appleOriginalTransactionId: input.appleOriginalTransactionId,
+          appleAppAccountToken: incomingAppleToken,
+          googleObfuscatedAccountIds: [incomingGoogleObfId, derivedGoogleObfId],
+          emailHash: buyerEmailHash,
+        }),
         ctx.orgId,
-        program.id,
-        ctx.envMode,
-        input.customerExternalId,
-        ctx.orgId,
-        program.id,
-        ctx.envMode,
-        input.customerExternalId,
-        input.stripeCustomerId ?? "__none__",
-        input.appleOriginalTransactionId ?? "__none__",
-        incomingAppleToken,
-        incomingAppleToken,
-        incomingGoogleObfId ?? "__none__",
-        derivedGoogleObfId,
-        buyerEmailHash ?? "__none__",
       )
       .first<CustomerRow>();
 
@@ -3899,7 +3956,7 @@ export class OpenFiliateService {
     if (!clickRow && !couponRow && rawHandle) {
       const handleAff = await db
         .prepare(
-          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND LOWER(referral_handle) = ? AND status = 'active' LIMIT 1",
+          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(referral_handle) = ? AND status = 'active' LIMIT 1",
         )
         .bind(ctx.orgId, program.id, ctx.envMode, rawHandle)
         .first<{ id: string }>();
@@ -5347,7 +5404,7 @@ export class OpenFiliateService {
       db.prepare("UPDATE OR IGNORE customer_paths SET customer_id = ? WHERE customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
       db.prepare("DELETE FROM customer_paths WHERE customer_id = ? AND org_id = ?").bind(fromId, orgId),
       db.prepare("UPDATE deal_registrations SET converted_customer_id = ? WHERE converted_customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
-      db.prepare("UPDATE imported_commissions SET customer_id = ? WHERE customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
+      db.prepare("UPDATE imported_commissions SET customer_id = ? WHERE customer_id = ? AND +org_id = ?").bind(toId, fromId, orgId),
     ];
   }
 
@@ -5362,7 +5419,7 @@ export class OpenFiliateService {
       await db
         .prepare(
           `SELECT * FROM pending_webhook_refunds
-           WHERE org_id = ? AND program_id = ? AND env_mode = ? AND expires_at >= ?
+           WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND expires_at >= ?
              AND (external_order_id IN (${ph}) OR (alternate_order_id IS NOT NULL AND alternate_order_id IN (${ph})))
            ORDER BY created_at ASC`,
         )
@@ -6352,9 +6409,13 @@ export class OpenFiliateService {
 
   /** Deletes API request log rows older than the retention window (default 30 days), in bounded chunks. */
   async pruneApiRequestLogs(db: D1Database, now = Date.now(), retentionMs = 30 * 86_400_000): Promise<number> {
+    // Rows are only ever added, so rowid order is age order: no index on created_at (one more billed write per
+    // API request) and, on most runs, a single row read.
+    const oldest = await db.prepare("SELECT created_at FROM api_request_logs ORDER BY rowid LIMIT 1").first<{ created_at: number }>().catch(() => null);
+    if (!oldest || oldest.created_at >= now - retentionMs) return 0;
     const res = await db
       .prepare(
-        "DELETE FROM api_request_logs WHERE id IN (SELECT id FROM api_request_logs WHERE created_at < ? LIMIT 5000)",
+        "DELETE FROM api_request_logs WHERE rowid IN (SELECT rowid FROM api_request_logs ORDER BY rowid LIMIT 5000) AND created_at < ?",
       )
       .bind(now - retentionMs)
       .run()
@@ -6836,36 +6897,17 @@ export class OpenFiliateService {
       const trialClientAppleUuid = await deriveClientAppleAppAccountToken(event.customerExternalId);
       const trialAppleLookup = event.appleAppAccountToken ?? event.customerExternalId;
       const existing = await db
-        .prepare(
-          `SELECT * FROM customers
-           WHERE org_id = ? AND program_id = ? AND env_mode = ?
-             AND (
-               external_id = ?
-               OR id IN (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?)
-               OR (stripe_customer_id IS NOT NULL AND stripe_customer_id = ?)
-               OR (apple_original_transaction_id IS NOT NULL AND apple_original_transaction_id = ?)
-               OR (apple_app_account_token IS NOT NULL AND LOWER(apple_app_account_token) = LOWER(?))
-               OR (client_apple_token_uuid IS NOT NULL AND LOWER(client_apple_token_uuid) = LOWER(?))
-               OR (google_obfuscated_account_id IS NOT NULL AND google_obfuscated_account_id = ?)
-               OR (normalized_email_hash IS NOT NULL AND normalized_email_hash = ?)
-             )
-           LIMIT 1`,
-        )
+        .prepare(FIND_CUSTOMER_SQL)
         .bind(
+          ...customerIdentityBinds(ctx.orgId, programId, ctx.envMode, {
+            externalId: event.customerExternalId,
+            stripeCustomerId: event.stripeCustomerId,
+            appleOriginalTransactionId: event.appleOriginalTransactionId,
+            appleAppAccountToken: trialAppleLookup,
+            googleObfuscatedAccountIds: [trialGoogleObfId],
+            emailHash: trialEmailHash,
+          }),
           ctx.orgId,
-          programId,
-          ctx.envMode,
-          event.customerExternalId,
-          ctx.orgId,
-          programId,
-          ctx.envMode,
-          event.customerExternalId,
-          event.stripeCustomerId ?? "__none__",
-          event.appleOriginalTransactionId ?? "__none__",
-          trialAppleLookup,
-          trialAppleLookup,
-          trialGoogleObfId,
-          trialEmailHash ?? "__none__",
         )
         .first<CustomerRow>();
 
@@ -7201,7 +7243,7 @@ export class OpenFiliateService {
         const existingInvoiceConv = await db
           .prepare(
             `SELECT id FROM conversions
-             WHERE org_id = ? AND program_id = ? AND env_mode = ?
+             WHERE +org_id = ? AND +program_id = ? AND +env_mode = ?
                AND (external_order_id = ? OR alternate_order_id = ?)
              LIMIT 1`,
           )
@@ -7375,7 +7417,7 @@ export class OpenFiliateService {
         const ph = heldIds.map(() => "?").join(", ");
         await db
           .prepare(
-            `DELETE FROM pending_webhook_refunds WHERE org_id = ? AND program_id = ? AND env_mode = ? AND (? = 1 OR is_dispute = 1)
+            `DELETE FROM pending_webhook_refunds WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND (? = 1 OR is_dispute = 1)
                AND (external_order_id IN (${ph}) OR alternate_order_id IN (${ph}))`,
           )
           .bind(ctx.orgId, programId, ctx.envMode, event.reason?.endsWith("refund_reversed") ? 1 : 0, ...heldIds, ...heldIds)
@@ -7542,23 +7584,14 @@ export class OpenFiliateService {
       await db
         .prepare(
           `UPDATE customers SET subscription_status = 'canceled', churned_at = COALESCE(churned_at, ?), updated_at = ?
-           WHERE org_id = ? AND program_id = ? AND env_mode = ?
+           WHERE +org_id = ? AND +program_id = ? AND +env_mode = ?
              AND NOT EXISTS (
                SELECT 1 FROM conversions cv
                WHERE cv.customer_id = customers.id AND cv.org_id = customers.org_id
                  AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
                  AND cv.created_at > ?
              )
-             AND (
-               external_id = ?
-               OR id IN (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?)
-               OR stripe_customer_id = ?
-               OR apple_original_transaction_id = ?
-               OR (apple_app_account_token IS NOT NULL AND LOWER(apple_app_account_token) = LOWER(?))
-               OR (client_apple_token_uuid IS NOT NULL AND LOWER(client_apple_token_uuid) = LOWER(?))
-               OR (google_obfuscated_account_id IS NOT NULL AND google_obfuscated_account_id = ?)
-               OR (normalized_email_hash IS NOT NULL AND normalized_email_hash = ?)
-             )`,
+             AND id IN (SELECT id FROM (${MATCHING_CUSTOMERS_SQL}))`,
         )
         .bind(
           event.timestampMs,
@@ -7567,17 +7600,14 @@ export class OpenFiliateService {
           programId,
           ctx.envMode,
           event.timestampMs,
-          cancelExtId,
-          ctx.orgId,
-          programId,
-          ctx.envMode,
-          cancelExtId,
-          event.stripeCustomerId ?? "__none__",
-          event.appleOriginalTransactionId ?? "__none__",
-          cancelAppleTok,
-          cancelAppleTok,
-          cancelGoogleObf,
-          cancelEmailHash ?? "__none__",
+          ...customerIdentityBinds(ctx.orgId, programId, ctx.envMode, {
+            externalId: cancelExtId,
+            stripeCustomerId: event.stripeCustomerId,
+            appleOriginalTransactionId: event.appleOriginalTransactionId,
+            appleAppAccountToken: cancelAppleTok,
+            googleObfuscatedAccountIds: [cancelGoogleObf],
+            emailHash: cancelEmailHash,
+          }),
         )
         .run();
       return { handled: true, kind: "subscription_canceled", envMode: ctx.envMode };
@@ -7614,7 +7644,7 @@ export class OpenFiliateService {
       await db
         .prepare(
           `UPDATE customers SET subscription_status = 'past_due', updated_at = ?
-           WHERE org_id = ? AND program_id = ? AND env_mode = ?
+           WHERE +org_id = ? AND +program_id = ? AND +env_mode = ?
              AND subscription_status != 'canceled'
              AND NOT EXISTS (
                SELECT 1 FROM conversions cv
@@ -7622,16 +7652,7 @@ export class OpenFiliateService {
                  AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
                  AND cv.created_at > ?
              )
-             AND (
-               external_id = ?
-               OR id IN (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?)
-               OR stripe_customer_id = ?
-               OR apple_original_transaction_id = ?
-               OR (apple_app_account_token IS NOT NULL AND LOWER(apple_app_account_token) = LOWER(?))
-               OR (client_apple_token_uuid IS NOT NULL AND LOWER(client_apple_token_uuid) = LOWER(?))
-               OR (google_obfuscated_account_id IS NOT NULL AND google_obfuscated_account_id = ?)
-               OR (normalized_email_hash IS NOT NULL AND normalized_email_hash = ?)
-             )`,
+             AND id IN (SELECT id FROM (${MATCHING_CUSTOMERS_SQL}))`,
         )
         .bind(
           failEv.timestampMs,
@@ -7639,17 +7660,14 @@ export class OpenFiliateService {
           programId,
           ctx.envMode,
           failEv.timestampMs,
-          failExtId,
-          ctx.orgId,
-          programId,
-          ctx.envMode,
-          failExtId,
-          failEv.stripeCustomerId ?? "__none__",
-          failEv.appleOriginalTransactionId ?? "__none__",
-          failAppleTok,
-          failAppleTok,
-          failEv.googleObfuscatedAccountId ?? "__none__",
-          failEmailHash ?? "__none__",
+          ...customerIdentityBinds(ctx.orgId, programId, ctx.envMode, {
+            externalId: failExtId,
+            stripeCustomerId: failEv.stripeCustomerId,
+            appleOriginalTransactionId: failEv.appleOriginalTransactionId,
+            appleAppAccountToken: failAppleTok,
+            googleObfuscatedAccountIds: [failEv.googleObfuscatedAccountId],
+            emailHash: failEmailHash,
+          }),
         )
         .run();
       return { handled: true, kind: "payment_failed", envMode: ctx.envMode };
@@ -7664,25 +7682,14 @@ export class OpenFiliateService {
       // Compute customer tenure, lifetime purchased USD minor, and lifetime refunded USD minor to defend legitimate conversions!
       const consAppleLookup = event.appleAppAccountToken ?? event.customerExternalId ?? "__none__";
       const cus = await db
-        .prepare(
-          `SELECT * FROM customers
-           WHERE org_id = ? AND program_id = ? AND env_mode = ?
-             AND (
-               external_id = ?
-               OR (apple_original_transaction_id IS NOT NULL AND apple_original_transaction_id = ?)
-               OR (apple_app_account_token IS NOT NULL AND LOWER(apple_app_account_token) = LOWER(?))
-               OR (client_apple_token_uuid IS NOT NULL AND LOWER(client_apple_token_uuid) = LOWER(?))
-             )
-           LIMIT 1`,
-        )
+        .prepare(FIND_CUSTOMER_SQL)
         .bind(
+          ...customerIdentityBinds(ctx.orgId, programId, ctx.envMode, {
+            externalId: event.customerExternalId,
+            appleOriginalTransactionId: event.appleOriginalTransactionId,
+            appleAppAccountToken: consAppleLookup,
+          }),
           ctx.orgId,
-          programId,
-          ctx.envMode,
-          event.customerExternalId ?? "__none__",
-          event.appleOriginalTransactionId ?? "__none__",
-          consAppleLookup,
-          consAppleLookup,
         )
         .first<CustomerRow>();
 
@@ -7695,7 +7702,7 @@ export class OpenFiliateService {
                     COALESCE(SUM(gross_amount_minor), 0) as gross_sum,
                     COALESCE(SUM(refunded_amount_minor), 0) as refund_sum
              FROM conversions
-             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND customer_id = ? AND status != 'rejected'
+             WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND customer_id = ? AND status != 'rejected'
              GROUP BY base_currency`,
           )
           .bind(ctx.orgId, programId, ctx.envMode, cus.id)
@@ -7796,7 +7803,7 @@ export class OpenFiliateService {
           .prepare(
             `SELECT MAX(created_at) as last_clawback_at
              FROM ledger_entries_projection
-             WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND affiliate_id = ? AND tx_type = 'clawback'`,
+             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND tx_type = 'clawback'`,
           )
           .bind(ctx.orgId, programId, ctx.envMode, affiliateId)
           .first<{ last_clawback_at: number | null }>()
@@ -7918,7 +7925,7 @@ export class OpenFiliateService {
     // Plain-language notes for the merchant (e.g. a promo code issued without its quota synced).
     const approvalWarnings: string[] = [];
     let autoCoupon: CouponRow | null = await db
-      .prepare("SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND affiliate_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1")
+      .prepare("SELECT * FROM coupons WHERE +org_id = ? AND +program_id = ? AND affiliate_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1")
       .bind(ctx.orgId, program.id, aff.id)
       .first<CouponRow>();
 
@@ -8070,10 +8077,10 @@ export class OpenFiliateService {
     // Messages are personal correspondence: erased with the partner.
     await db.prepare("DELETE FROM partner_messages WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
     await db.prepare("DELETE FROM partner_postbacks WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_postback_deliveries WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("DELETE FROM partner_team_members WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
+    await db.prepare("DELETE FROM partner_postback_deliveries WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
+    await db.prepare("DELETE FROM partner_team_members WHERE +org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
     await db.prepare("DELETE FROM partner_application_screenings WHERE org_id = ? AND affiliate_id = ?").bind(ctx.orgId, affiliateId).run().catch(() => {});
-    await db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE org_id = ? AND affiliate_id = ? AND status = 'active'").bind(ctx.orgId, affiliateId).run().catch(() => {});
+    await db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE +org_id = ? AND affiliate_id = ? AND status = 'active'").bind(ctx.orgId, affiliateId).run().catch(() => {});
     const redactedEmail = `deleted_${affiliateId}@redacted.invalid`;
     const erasedHandle = `erased_${affiliateId.slice(-8).toLowerCase()}_${now.toString(36).slice(-4)}`;
     const activeCoupons = (
@@ -8141,15 +8148,15 @@ export class OpenFiliateService {
         .bind(affiliateId, ctx.orgId),
       // The brand's unfiled 1099 corrections (name / address). Filed forms stay: they are tax records
       // the payer must keep, and they hold no full TIN.
-      db.prepare("DELETE FROM tax_1099_recipient_edits WHERE affiliate_id = ? AND org_id = ?").bind(affiliateId, ctx.orgId),
+      db.prepare("DELETE FROM tax_1099_recipient_edits WHERE affiliate_id = ? AND +org_id = ?").bind(affiliateId, ctx.orgId),
       db
         .prepare("UPDATE coupons SET status = 'paused', updated_at = ? WHERE affiliate_id = ? AND org_id = ? AND status = 'active'")
         .bind(now, affiliateId, ctx.orgId),
       db
-        .prepare("UPDATE payout_requests SET destination_summary = '[Redacted]', note = '[Redacted]' WHERE affiliate_id = ? AND org_id = ?")
+        .prepare("UPDATE payout_requests SET destination_summary = '[Redacted]', note = '[Redacted]' WHERE affiliate_id = ? AND +org_id = ?")
         .bind(affiliateId, ctx.orgId),
       db
-        .prepare("UPDATE affiliate_invitations SET email = ?, display_name = '[Redacted]', personal_message = NULL, status = CASE WHEN status = 'pending' THEN 'revoked' ELSE status END WHERE org_id = ? AND (accepted_affiliate_id = ? OR LOWER(email) = LOWER(?))")
+        .prepare("UPDATE affiliate_invitations SET email = ?, display_name = '[Redacted]', personal_message = NULL, status = CASE WHEN status = 'pending' THEN 'revoked' ELSE status END WHERE +org_id = ? AND (accepted_affiliate_id = ? OR LOWER(email) = LOWER(?))")
         .bind(redactedEmail, ctx.orgId, affiliateId, targetAff.email),
       db
         .prepare("UPDATE email_deliveries SET to_email = ?, html_body = '<p>[GDPR Redacted]</p>', text_body = '[GDPR Redacted]' WHERE org_id = ? AND LOWER(to_email) = LOWER(?)")
@@ -8266,7 +8273,7 @@ export class OpenFiliateService {
              notes = '',
              gdpr_redacted_at = ?,
              updated_at = ?
-           WHERE org_id = ? AND (converted_customer_id = ? OR (? IS NOT NULL AND normalized_email_hash = ?))`,
+           WHERE +org_id = ? AND (converted_customer_id = ? OR (? IS NOT NULL AND normalized_email_hash = ?))`,
         )
         .bind(`redacted_${cust.id}`, now, now, ctx.orgId, cust.id, cust.normalized_email_hash, cust.normalized_email_hash),
     ];
@@ -8325,7 +8332,7 @@ export class OpenFiliateService {
       const rows = (
         await db
           .prepare(
-            "SELECT id, memo FROM ledger_entries_projection WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND instr(memo, ?) > 0 LIMIT 5000",
+            "SELECT id, memo FROM ledger_entries_projection WHERE org_id = ? AND program_id = ? AND env_mode = ? AND instr(memo, ?) > 0 LIMIT 5000",
           )
           .bind(orgId, programId, envMode, needle)
           .all<{ id: string; memo: string }>()
@@ -8378,18 +8385,20 @@ export class OpenFiliateService {
     const stats = (
       await db
         .prepare(
+          // A sale counts for its own partner and for any partner with a first-tier commission on it, once each.
           `SELECT a.id as affiliate_id, a.group_id, a.email, a.display_name,
                   COUNT(c.id) as conv_count,
                   COALESCE(SUM(MAX(0, c.net_basis_amount_minor - COALESCE(c.refunded_amount_minor, 0))), 0) as rev_minor
            FROM affiliates a
-           LEFT JOIN conversions c ON (
-               c.affiliate_id = a.id
-               OR EXISTS (SELECT 1 FROM commissions cm WHERE cm.conversion_id = c.id AND cm.affiliate_id = a.id AND cm.commission_tier = 1)
+           LEFT JOIN conversions c ON c.id IN (
+               SELECT own.id FROM conversions own WHERE own.affiliate_id = a.id
+               UNION
+               SELECT cm.conversion_id FROM commissions cm WHERE cm.affiliate_id = a.id AND cm.commission_tier = 1
              )
              AND c.env_mode = ?
              AND c.event_kind != 'lead'
              AND c.status IN ('approved', 'pending', 'partially_refunded')
-           WHERE a.org_id = ? AND a.program_id = ? AND COALESCE(a.env_mode, 'live') = ? AND a.status = 'active'
+           WHERE a.org_id = ? AND a.program_id = ? AND a.env_mode = ? AND a.status = 'active'
            GROUP BY a.id`,
         )
         .bind(ctx.envMode, ctx.orgId, programId, ctx.envMode)
@@ -9671,7 +9680,7 @@ export class OpenFiliateService {
               `SELECT cm.*, cv.net_basis_amount_minor, COALESCE(cv.refunded_amount_minor, 0) as refunded_amount_minor, cv.external_order_id
                FROM commissions cm
                JOIN conversions cv ON cv.id = cm.conversion_id
-               WHERE cv.customer_id = ? AND cm.org_id = ? AND cm.status = 'pending' AND cm.commission_tier = 1
+               WHERE cv.customer_id = ? AND +cm.org_id = ? AND cm.status = 'pending' AND cm.commission_tier = 1
                ORDER BY cm.created_at ASC`,
             )
             .bind(customer.id, ctx.orgId)

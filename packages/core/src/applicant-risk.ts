@@ -36,7 +36,7 @@ export async function assessApplicantRisk(
   }
   const norm = normalizeEmail(email);
   const banned = await db
-    .prepare("SELECT id FROM affiliates WHERE org_id = ? AND status = 'banned_fraud' AND (LOWER(email) = ? OR normalized_email = ?) LIMIT 1")
+    .prepare("SELECT id FROM affiliates WHERE +org_id = ? AND status = 'banned_fraud' AND (LOWER(email) = ? OR normalized_email = ?) LIMIT 1")
     .bind(input.orgId, email, norm)
     .first()
     .catch(() => null);

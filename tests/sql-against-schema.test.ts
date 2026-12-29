@@ -87,7 +87,7 @@ beforeAll(async () => {
     files,
     databases: [{ name: "data", db: data }],
     classifyReceiver: () => ["data"],
-    skipFunctions: ["applyDataPlaneSchema"],
+    skipFunctions: ["applyDataPlaneSchema", "applyIndexStatements"],
   });
 }, 60_000);
 

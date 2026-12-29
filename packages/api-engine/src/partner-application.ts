@@ -42,7 +42,7 @@ export async function preferredCouponCodeTakenError(
   const taken = async (code: string) =>
     Boolean(
       await db
-        .prepare("SELECT 1 AS hit FROM coupons WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND UPPER(code) = ? LIMIT 1")
+        .prepare("SELECT 1 AS hit FROM coupons WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND UPPER(code) = ? LIMIT 1")
         .bind(input.orgId, input.programId, input.envMode, code.toUpperCase())
         .first(),
     );

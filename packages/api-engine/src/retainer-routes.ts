@@ -82,7 +82,7 @@ const grantMarkerKey = (retainerId: string, n: number) => `retainer_grant:${reta
 async function grantInterruptedRetainerInstalments(db: D1Database, service: OpenFiliateService, now: number): Promise<number> {
   const markers = (
     await db
-      .prepare("SELECT scope_key, org_id, response_json FROM operation_idempotency WHERE scope_key LIKE 'retainer_grant:%' AND created_at <= ? ORDER BY created_at ASC LIMIT 50")
+      .prepare("SELECT scope_key, org_id, response_json FROM operation_idempotency WHERE scope_key >= 'retainer_grant:' AND scope_key < 'retainer_grant;' AND created_at <= ? ORDER BY created_at ASC LIMIT 50")
       .bind(now - RETAINER_GRANT_STALE_MS)
       .all<{ scope_key: string; org_id: string; response_json: string }>()
       .catch(() => ({ results: [] as Array<{ scope_key: string; org_id: string; response_json: string }> }))

@@ -660,7 +660,7 @@ async function importCodes(deps: PlatformImportDeps, st: RunState, items: Source
 async function handleTaken(db: D1Database, st: RunState, handle: string): Promise<boolean> {
   return Boolean(
     await db
-      .prepare("SELECT 1 AS t FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND referral_handle = ? LIMIT 1")
+      .prepare("SELECT 1 AS t FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ? LIMIT 1")
       .bind(st.job.org_id, st.job.program_id, st.envMode, handle)
       .first(),
   );
@@ -691,7 +691,7 @@ async function importPartners(deps: PlatformImportDeps, st: RunState, items: Sou
     }
     const normalizedEmail = normalizeEmail(email);
     const existing = await db
-      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND normalized_email = ? LIMIT 1")
+      .prepare("SELECT id FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND normalized_email = ? LIMIT 1")
       .bind(st.job.org_id, st.job.program_id, st.envMode, normalizedEmail)
       .first<{ id: string }>();
     if (existing) {
@@ -758,7 +758,7 @@ async function importPartners(deps: PlatformImportDeps, st: RunState, items: Sou
     } catch {
       // Lost a race with a concurrent signup of the same email or handle: treat as already here.
       const again = await db
-        .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND normalized_email = ? LIMIT 1")
+        .prepare("SELECT id FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND normalized_email = ? LIMIT 1")
         .bind(st.job.org_id, st.job.program_id, st.envMode, normalizedEmail)
         .first<{ id: string }>();
       if (again) {
@@ -836,7 +836,7 @@ async function importCustomers(deps: PlatformImportDeps, st: RunState, items: So
     const emailHash = c.email && c.email.includes("@") ? await sha256Hex(normalizeEmail(c.email)) : null;
     const existing = await db
       .prepare(
-        `SELECT id FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ?
+        `SELECT id FROM customers WHERE +org_id = ? AND +program_id = ? AND +env_mode = ?
            AND (external_id = ? OR (? IS NOT NULL AND stripe_customer_id = ?)) LIMIT 1`,
       )
       .bind(st.job.org_id, st.job.program_id, st.envMode, externalId, c.stripeCustomerId, c.stripeCustomerId)
@@ -973,7 +973,7 @@ async function importCommissions(deps: PlatformImportDeps, st: RunState, items: 
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            CASE WHEN ? = 1 AND NOT EXISTS (
              SELECT 1 FROM imported_commissions o
-             WHERE o.org_id = ? AND o.env_mode = ? AND o.source = ? AND o.source_id = ? AND o.program_id <> ?
+             WHERE +o.org_id = ? AND o.env_mode = ? AND o.source = ? AND o.source_id = ? AND o.program_id <> ?
                AND (o.payout_excluded = 0 OR o.payable_commission_id IS NOT NULL)
            ) THEN 0 ELSE 1 END,
            ?, ?, ?)`,
@@ -1079,7 +1079,7 @@ async function finalizeStep(deps: PlatformImportDeps, st: RunState, cursor: stri
       const parents = new Map<string, string | null>();
       const all = (
         await db
-          .prepare("SELECT id, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?")
+          .prepare("SELECT id, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ?")
           .bind(st.job.org_id, st.job.program_id, st.envMode)
           .all<{ id: string; parent_affiliate_id: string | null }>()
       ).results;
@@ -1258,14 +1258,14 @@ export async function previewPlatformImport(
           .first();
         const byEmail = p.email.includes("@")
           ? await db
-              .prepare("SELECT 1 AS t FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND normalized_email = ? LIMIT 1")
+              .prepare("SELECT 1 AS t FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND normalized_email = ? LIMIT 1")
               .bind(input.orgId, input.programId, input.envMode, normalizeEmail(p.email))
               .first()
           : null;
         const handle = sanitizeHandle(p.referralCode) || sanitizeHandle(p.email.split("@")[0]);
         if (!known && !byEmail && handle) {
           const taken = await db
-            .prepare("SELECT 1 AS t FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND referral_handle = ? LIMIT 1")
+            .prepare("SELECT 1 AS t FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ? LIMIT 1")
             .bind(input.orgId, input.programId, input.envMode, handle)
             .first();
           if (taken) conflicts.push(`Referral code "${handle}" is taken in this program; a suffix will be added.`);
@@ -1305,7 +1305,7 @@ export async function previewPlatformImport(
         const rows = (
           await db
             .prepare(
-              `SELECT source_id FROM imported_commissions WHERE org_id = ? AND env_mode = ? AND source = ? AND program_id <> ?
+              `SELECT source_id FROM imported_commissions WHERE +org_id = ? AND +env_mode = ? AND source = ? AND program_id <> ?
                  AND (payout_excluded = 0 OR payable_commission_id IS NOT NULL) AND source_id IN (${chunk.map(() => "?").join(", ")})`,
             )
             .bind(input.orgId, input.envMode, input.source, input.programId, ...chunk)

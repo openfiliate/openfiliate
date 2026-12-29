@@ -374,12 +374,14 @@ async function stripeAccountTakenByOtherPartner(db: D1Database, orgId: string, a
       await db
         .prepare(
           `SELECT scope_key, response_json FROM operation_idempotency
-           WHERE org_id = ? AND (scope_key LIKE ? OR scope_key LIKE ?) AND scope_key NOT IN (?, ?) AND response_json LIKE ? LIMIT 20`,
+           WHERE +org_id = ? AND ((scope_key >= ? AND scope_key < ?) OR (scope_key >= ? AND scope_key < ?)) AND scope_key NOT IN (?, ?) AND response_json LIKE ? LIMIT 20`,
         )
         .bind(
           orgId,
-          `stripe_connect_account:${orgId}:%`,
-          `stripe_account_link:${orgId}:%`,
+          `stripe_connect_account:${orgId}:`,
+          `stripe_connect_account:${orgId};`,
+          `stripe_account_link:${orgId}:`,
+          `stripe_account_link:${orgId};`,
           platformConnectRecordKey(orgId, affiliateId),
           brandStripeLinkKey(orgId, affiliateId),
           `%"accountId":"${accountId}"%`,
@@ -613,7 +615,7 @@ export async function computeApplicationStats(
   const since = now - 90 * 86_400_000;
   const pending = await db
     .prepare(
-      "SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM affiliates WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND status = 'pending' AND (? IS NULL OR program_id = ?)",
+      "SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM affiliates WHERE org_id = ? AND env_mode = ? AND status = 'pending' AND (? IS NULL OR program_id = ?)",
     )
     .bind(orgId, envMode, programId, programId)
     .first<{ n: number; oldest: number | null }>();
@@ -1289,7 +1291,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             if (!assignedRole) {
               const pendingEmailInv = await db
                 .prepare(
-                  "SELECT token_hash, role FROM team_invitations WHERE org_id = ? AND LOWER(email) = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+                  "SELECT token_hash, role FROM team_invitations WHERE +org_id = ? AND LOWER(email) = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
                 )
                 .bind(ctx.orgId, cleanEmail, now)
                 .first<{ token_hash: string; role: OrgRole }>()
@@ -2202,7 +2204,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .run()
       .catch(() => {});
     await db
-      .prepare("UPDATE team_invitations SET revoked_at = ? WHERE org_id = ? AND LOWER(email) = LOWER(?) AND revoked_at IS NULL")
+      .prepare("UPDATE team_invitations SET revoked_at = ? WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND revoked_at IS NULL")
       .bind(now, ctx.orgId, target.email)
       .run()
       .catch(() => {});
@@ -2954,7 +2956,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           const partners = (
             await db
               .prepare(
-                "SELECT email, display_name, preferred_locale FROM affiliates WHERE org_id = ? AND program_id = ? AND status IN ('active', 'paused') AND COALESCE(env_mode, 'live') = 'live' LIMIT 5000",
+                "SELECT email, display_name, preferred_locale FROM affiliates WHERE org_id = ? AND program_id = ? AND status IN ('active', 'paused') AND env_mode = 'live' LIMIT 5000",
               )
               .bind(ctx.orgId, id)
               .all<{ email: string; display_name: string; preferred_locale: string | null }>()
@@ -3402,7 +3404,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .first<{ id: string }>();
     await db.batch([
       db
-        .prepare("UPDATE affiliates SET group_id = ? WHERE group_id = ? AND org_id = ?")
+        .prepare("UPDATE affiliates SET group_id = ? WHERE group_id = ? AND +org_id = ?")
         .bind(defGrp?.id ?? null, groupId, ctx.orgId),
       db
         .prepare("DELETE FROM commission_rules WHERE scope_type = 'group' AND scope_target_id = ? AND org_id = ?")
@@ -3678,7 +3680,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const programId = ctx.restrictedProgramId ?? c.req.query("programId");
     const rows = await db
       .prepare(
-        "SELECT * FROM partner_announcements WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?) ORDER BY published_at DESC LIMIT 200",
+        "SELECT * FROM partner_announcements WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY published_at DESC LIMIT 200",
       )
       .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
       .all();
@@ -3751,7 +3753,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         await db
           // Only partners of the same environment: a test-mode announcement never emails live partners.
           .prepare(
-            "SELECT email, display_name, group_id FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND COALESCE(env_mode, 'live') = ?",
+            "SELECT email, display_name, group_id FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
           )
           .bind(ctx.orgId, body.programId, ctx.envMode)
           .all<{ email: string; display_name: string; group_id: string | null }>()
@@ -3815,7 +3817,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const programId = ctx.restrictedProgramId ?? c.req.query("programId") ?? null;
     const rows = await db
       .prepare(
-        "SELECT id, program_id, env_mode, url, signature_format, subscribed_events_json, status, consecutive_failures, created_at FROM webhook_endpoints WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC",
+        "SELECT id, program_id, env_mode, url, signature_format, subscribed_events_json, status, consecutive_failures, created_at FROM webhook_endpoints WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC",
       )
       .bind(ctx.orgId, ctx.envMode, programId, programId)
       .all();
@@ -3825,7 +3827,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   app.delete("/v1/webhooks/:id", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
     await db
-      .prepare("DELETE FROM webhook_endpoints WHERE id = ? AND org_id = ? AND COALESCE(env_mode, 'live') = ?")
+      .prepare("DELETE FROM webhook_endpoints WHERE id = ? AND org_id = ? AND env_mode = ?")
       .bind(c.req.param("id"), ctx.orgId, ctx.envMode)
       .run();
     return c.json({ deleted: true });
@@ -3837,7 +3839,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const { ctx, db, service } = await initRequest(c.req.raw);
     const endpointId = c.req.param("id");
     const ep = await db
-      .prepare("SELECT id, program_id, status, suspended_at FROM webhook_endpoints WHERE id = ? AND org_id = ? AND COALESCE(env_mode, 'live') = ?")
+      .prepare("SELECT id, program_id, status, suspended_at FROM webhook_endpoints WHERE id = ? AND org_id = ? AND env_mode = ?")
       .bind(endpointId, ctx.orgId, ctx.envMode)
       .first<{ id: string; program_id: string | null; status: string; suspended_at?: number | null }>();
     if (!ep) return c.json({ error: { code: "not_found", message: "Webhook endpoint not found" } }, 404);
@@ -3950,10 +3952,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const rows = await db
       .prepare(
         `SELECT rl.*, a.referral_handle, a.display_name,
-                (SELECT COUNT(*) FROM attributed_clicks ck
-                 WHERE ck.env_mode = ?
-                   AND (ck.link_id = rl.id
-                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')))))
+                (SELECT COUNT(*) FROM attributed_clicks ck WHERE ck.link_id = rl.id AND ck.env_mode = ?)
+                  -- The tracking script's clicks name no link: they count toward the partner's handle link.
+                  + CASE WHEN LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')) THEN
+                      (SELECT COUNT(*) FROM attributed_clicks ck
+                       WHERE ck.org_id = a.org_id AND ck.program_id = a.program_id AND ck.env_mode = ? AND ck.affiliate_id = a.id AND ck.link_id IS NULL)
+                    ELSE 0 END
                   + COALESCE(rl.archived_clicks, 0) as clicks_count
          FROM referral_links rl
          LEFT JOIN affiliates a ON a.id = rl.affiliate_id
@@ -3962,7 +3966,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
          ORDER BY rl.created_at DESC, rl.id DESC
          LIMIT ?`,
       )
-      .bind(ctx.envMode, ctx.orgId, programId ?? null, programId ?? null, ctx.envMode, ...pageKeyset.binds, pageReq.limit + 1)
+      .bind(ctx.envMode, ctx.envMode, ctx.orgId, programId ?? null, programId ?? null, ctx.envMode, ...pageKeyset.binds, pageReq.limit + 1)
       .all<{ created_at: number; id: string }>();
     return c.json(buildPage(rows.results, pageReq.limit));
   });
@@ -3974,10 +3978,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const row = await db
       .prepare(
         `SELECT rl.*, a.referral_handle, a.display_name,
-                (SELECT COUNT(*) FROM attributed_clicks ck
-                 WHERE ck.env_mode = ?
-                   AND (ck.link_id = rl.id
-                        OR (ck.link_id IS NULL AND ck.affiliate_id = rl.affiliate_id AND LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')))))
+                (SELECT COUNT(*) FROM attributed_clicks ck WHERE ck.link_id = rl.id AND ck.env_mode = ?)
+                  -- The tracking script's clicks name no link: they count toward the partner's handle link.
+                  + CASE WHEN LOWER(rl.short_slug) = LOWER(COALESCE(a.referral_handle, '')) THEN
+                      (SELECT COUNT(*) FROM attributed_clicks ck
+                       WHERE ck.org_id = a.org_id AND ck.program_id = a.program_id AND ck.env_mode = ? AND ck.affiliate_id = a.id AND ck.link_id IS NULL)
+                    ELSE 0 END
                   + COALESCE(rl.archived_clicks, 0) as clicks_count
          FROM referral_links rl
          LEFT JOIN affiliates a ON a.id = rl.affiliate_id
@@ -3985,7 +3991,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
            AND (rl.affiliate_id IS NULL OR COALESCE(a.env_mode, 'live') = ?)
          LIMIT 1`,
       )
-      .bind(ctx.envMode, c.req.param("id"), ctx.orgId, programId, programId, ctx.envMode)
+      .bind(ctx.envMode, ctx.envMode, c.req.param("id"), ctx.orgId, programId, programId, ctx.envMode)
       .first<Record<string, unknown>>();
     if (!row) return c.json({ error: { code: "not_found", message: "No short link with this id in this workspace." } }, 404);
     return c.json({ data: row });
@@ -4396,8 +4402,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const cust = await db
       .prepare(
         customerId
-          ? "SELECT id, program_id, affiliate_id FROM customers WHERE id = ? AND org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) LIMIT 1"
-          : "SELECT id, program_id, affiliate_id FROM customers WHERE external_id = ? AND org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1",
+          ? "SELECT id, program_id, affiliate_id FROM customers WHERE id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) LIMIT 1"
+          : "SELECT id, program_id, affiliate_id FROM customers WHERE external_id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1",
       )
       .bind(customerId || externalId, ctx.orgId, ctx.envMode, programId, programId)
       .first<{ id: string; program_id: string; affiliate_id: string | null }>();
@@ -4497,7 +4503,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if ("error" in pg) return c.json(validationErrorBody([{ field: pg.field, message: pg.error }]), 400);
     const rows = await db
       .prepare(
-        `SELECT * FROM payout_batches WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?)${keysetClause(pg).sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM payout_batches WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${keysetClause(pg).sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
       .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, ...keysetClause(pg).binds, pg.limit + 1)
       .all();
@@ -4601,8 +4607,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
          WHERE org_id = ?
            AND (? IS NULL OR actor_type = ?)
            AND (? IS NULL OR action LIKE ?)
-           AND (? IS NULL OR created_at >= ?)
-           AND (? IS NULL OR created_at <= ?)
+           AND created_at >= COALESCE(?, ?, 0)
+           AND created_at <= COALESCE(?, ?, 9007199254740991)
          ORDER BY created_at DESC LIMIT ?`,
       )
       .bind(
@@ -4651,8 +4657,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
            WHERE org_id = ?
              AND (? IS NULL OR actor_type = ?)
              AND (? IS NULL OR action LIKE ?)
-             AND (? IS NULL OR created_at >= ?)
-             AND (? IS NULL OR created_at <= ?)
+             AND created_at >= COALESCE(?, ?, 0)
+             AND created_at <= COALESCE(?, ?, 9007199254740991)
            ORDER BY created_at DESC LIMIT ?`,
         )
         .bind(
@@ -4773,7 +4779,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             `SELECT day_utc, COALESCE(SUM(clicks_total), 0) as clicks
              FROM click_daily_rollups
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
-               AND (? IS NULL OR day_utc >= ?) AND (? IS NULL OR day_utc <= ?)
+               AND day_utc >= COALESCE(?, ?, '') AND day_utc <= COALESCE(?, ?, '9999-12-31')
              GROUP BY day_utc
              ORDER BY day_utc ASC`,
           )
@@ -4788,7 +4794,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY day_utc`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -4800,7 +4806,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              FROM commissions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('flagged_hold', 'voided', 'clawed_back')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY day_utc`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -4844,7 +4850,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                     COALESCE((
                       SELECT COUNT(*) FROM attributed_clicks ck
                       WHERE ck.link_id = rl.id AND ck.env_mode = ?
-                        AND (? IS NULL OR ck.clicked_at >= ?) AND (? IS NULL OR ck.clicked_at <= ?)
+                        AND ck.clicked_at >= COALESCE(?, ?, 0) AND ck.clicked_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) + (CASE WHEN ? IS NULL THEN COALESCE(rl.archived_clicks, 0) ELSE 0 END) as clicks,
                     COALESCE((
                       SELECT COUNT(*) FROM conversions cv
@@ -4854,7 +4860,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                           SELECT cu.id FROM customers cu
                           WHERE cu.click_id IN (SELECT ck2.id FROM attributed_clicks ck2 WHERE ck2.link_id = rl.id)
                         )
-                        AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+                        AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) as conversions,
                     COALESCE((
                       SELECT SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0)))
@@ -4865,7 +4871,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                           SELECT cu.id FROM customers cu
                           WHERE cu.click_id IN (SELECT ck2.id FROM attributed_clicks ck2 WHERE ck2.link_id = rl.id)
                         )
-                        AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+                        AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) as net_revenue_minor
              FROM referral_links rl
              LEFT JOIN affiliates a ON a.id = rl.affiliate_id
@@ -4907,20 +4913,20 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                       SELECT COUNT(*) FROM conversions cv
                       WHERE cv.coupon_id = cp.id AND cv.env_mode = ?
                         AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-                        AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+                        AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) as conversions,
                     COALESCE((
                       SELECT SUM(cv.gross_amount_minor) FROM conversions cv
                       WHERE cv.coupon_id = cp.id AND cv.env_mode = ?
                         AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-                        AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+                        AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) as gross_minor,
                     COALESCE((
                       SELECT SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0)))
                       FROM conversions cv
                       WHERE cv.coupon_id = cp.id AND cv.env_mode = ?
                         AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-                        AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+                        AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
                     ), 0) as net_revenue_minor
              FROM coupons cp
              LEFT JOIN affiliates a ON a.id = cp.affiliate_id
@@ -4964,7 +4970,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY COALESCE(NULLIF(TRIM(sku_code), ''), '(unspecified)')
              ORDER BY net_revenue_minor DESC LIMIT 500`,
           )
@@ -4988,7 +4994,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              LEFT JOIN customers cu ON cu.id = cv.customer_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+               AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY cohort_month, cv.channel
              ORDER BY cohort_month DESC, net_revenue_minor DESC`,
           )
@@ -5012,7 +5018,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              LEFT JOIN attributed_clicks ck ON ck.id = cu.click_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+               AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY COALESCE(NULLIF(TRIM(ck.country_code), ''), 'XX')
              ORDER BY net_revenue_minor DESC LIMIT 250`,
           )
@@ -5025,11 +5031,11 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const res = await db
         .prepare(
           `SELECT a.id as affiliate_id, a.referral_handle, a.display_name, a.status,
-                  COALESCE((SELECT SUM(clicks_total) FROM click_daily_rollups r WHERE r.affiliate_id = a.id AND r.env_mode = ? AND (? IS NULL OR r.day_utc >= ?) AND (? IS NULL OR r.day_utc <= ?)), 0) as clicks,
+                  COALESCE((SELECT SUM(clicks_total) FROM click_daily_rollups r WHERE r.affiliate_id = a.id AND r.env_mode = ? AND r.day_utc >= COALESCE(?, ?, '') AND r.day_utc <= COALESCE(?, ?, '9999-12-31')), 0) as clicks,
                   COALESCE((SELECT COUNT(*) FROM customers cu WHERE cu.affiliate_id = a.id AND cu.env_mode = ? AND cu.trial_started_at IS NOT NULL AND (? IS NULL OR cu.trial_started_at >= ?) AND (? IS NULL OR cu.trial_started_at <= ?)), 0) as trials,
-                  COALESCE((SELECT COUNT(*) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)), 0) as paid_conversions,
-                  COALESCE((SELECT SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)), 0) as net_revenue_minor,
-                  COALESCE((SELECT SUM(amount_minor) FROM commissions cm WHERE cm.affiliate_id = a.id AND cm.env_mode = ? AND cm.status NOT IN ('flagged_hold','voided','clawed_back') AND (? IS NULL OR cm.created_at >= ?) AND (? IS NULL OR cm.created_at <= ?)), 0) as total_commission_minor
+                  COALESCE((SELECT COUNT(*) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as paid_conversions,
+                  COALESCE((SELECT SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as net_revenue_minor,
+                  COALESCE((SELECT SUM(amount_minor) FROM commissions cm WHERE cm.affiliate_id = a.id AND cm.env_mode = ? AND cm.status NOT IN ('flagged_hold','voided','clawed_back') AND cm.created_at >= COALESCE(?, ?, 0) AND cm.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as total_commission_minor
            FROM affiliates a
            WHERE a.org_id = ? AND a.env_mode = ? AND (? IS NULL OR a.program_id = ?)
            ORDER BY net_revenue_minor DESC LIMIT 500`,
@@ -5090,7 +5096,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              JOIN customers cu ON cu.id = cv.customer_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR cv.created_at >= ?) AND (? IS NULL OR cv.created_at <= ?)
+               AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY COALESCE(cu.sub1, '(direct)')
              ORDER BY net_revenue_minor DESC`,
           )
@@ -5110,7 +5116,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY attribution_type`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5131,7 +5137,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
              GROUP BY channel`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5148,8 +5154,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                   SUM(credit_minor) as total_credits_minor,
                   COUNT(*) as posting_count
            FROM ledger_entries_projection
-           WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?)
-             AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)
+           WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
+             AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
            GROUP BY tx_type, account_code, currency
            ORDER BY tx_type ASC`,
         )
@@ -5500,7 +5506,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     // program of the same workspace, require matching password proof before registering under their email!
     const existingOrgPartner = await db
       .prepare(
-        "SELECT password_hash FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND status = 'active' AND password_hash IS NOT NULL ORDER BY created_at ASC LIMIT 1",
+        "SELECT password_hash FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND status = 'active' AND password_hash IS NOT NULL ORDER BY created_at ASC LIMIT 1",
       )
       .bind(targetCtx.orgId, body.email.trim())
       .first<{ password_hash: string }>();
@@ -5527,7 +5533,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const parent = await db
         // The recruiter must be in the same mode as the new partner (a sandbox partner never recruits live).
         .prepare(
-          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND LOWER(referral_handle) = LOWER(?) AND status = 'active'",
+          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(referral_handle) = LOWER(?) AND status = 'active'",
         )
         .bind(targetCtx.orgId, program.id, targetCtx.envMode, body.recruiterHandle.trim())
         .first<{ id: string }>();
@@ -5554,7 +5560,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     }
     if (handlePolicyError) rawHandle = `creator_${now.toString(36).slice(-5)}`;
     const existingHandle = await db
-      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND referral_handle = ?")
+      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode IN ('live', 'test') AND referral_handle = ?")
       .bind(targetCtx.orgId, program.id, rawHandle)
       .first();
     const handle = existingHandle ? `${rawHandle}_${now.toString(36).slice(-3)}` : rawHandle || `creator_${now.toString(36).slice(-4)}`;
@@ -5747,7 +5753,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const [bal, openReq, nextRelease] = await Promise.all([
       db
         .prepare(
-          "SELECT COALESCE(pending_minor, 0) AS pending_minor, COALESCE(payable_minor, 0) AS payable_minor, COALESCE(locked_minor, 0) AS locked_minor FROM affiliate_balances_projection WHERE affiliate_id = ? AND COALESCE(env_mode, 'live') = ?",
+          "SELECT COALESCE(pending_minor, 0) AS pending_minor, COALESCE(payable_minor, 0) AS payable_minor, COALESCE(locked_minor, 0) AS locked_minor FROM affiliate_balances_projection WHERE affiliate_id = ? AND env_mode = ?",
         )
         .bind(aff.id, affEnv)
         .first<{ pending_minor: number; payable_minor: number; locked_minor: number }>()
@@ -5843,7 +5849,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const aff = portalAuth.affiliate as { id: string; org_id: string; email: string; email_verified_at?: number | null };
     await db
       .prepare(
-        "UPDATE affiliates SET email_prefs_json = ? WHERE org_id = ? AND (id = ? OR (LOWER(email) = LOWER(?) AND ? IS NOT NULL))",
+        "UPDATE affiliates SET email_prefs_json = ? WHERE +org_id = ? AND (id = ? OR (LOWER(email) = LOWER(?) AND ? IS NOT NULL))",
       )
       .bind(serializeEmailPreferences(current?.email_prefs_json ?? null, next, earningsMinMinor), aff.org_id, aff.id, aff.email, aff.email_verified_at ?? null)
       .run();
@@ -5919,7 +5925,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     // Each membership under the address shows the change in its portal settings too.
     const rows = (
       await db
-        .prepare("SELECT id, email_prefs_json FROM affiliates WHERE org_id = ? AND LOWER(email) = ? ORDER BY created_at ASC, id ASC LIMIT 200")
+        .prepare("SELECT id, email_prefs_json FROM affiliates WHERE +org_id = ? AND LOWER(email) = ? ORDER BY created_at ASC, id ASC LIMIT 200")
         .bind(claims.orgId, optOutEmail)
         .all<{ id: string; email_prefs_json: string | null }>()
         .catch(() => ({ results: [] as Array<{ id: string; email_prefs_json: string | null }> }))
@@ -5966,12 +5972,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       await Promise.all([
         db.prepare("SELECT id, name, slug, currency FROM programs WHERE id = ? AND org_id = ?").bind(aff.program_id, aff.org_id).first().catch(() => null),
         all("SELECT id, short_slug, destination_url, link_mode, created_at FROM referral_links WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC", aff.id, aff.org_id),
-        all("SELECT id, code, status, buyer_discount_label, redeemed_count, created_at FROM coupons WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC", aff.id, aff.org_id),
+        all("SELECT id, code, status, buyer_discount_label, redeemed_count, created_at FROM coupons WHERE affiliate_id = ? AND +org_id = ? ORDER BY created_at DESC", aff.id, aff.org_id),
         all("SELECT id, conversion_id, commission_tier, currency, amount_minor, status, matures_at, created_at FROM commissions WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 5000", aff.id, aff.org_id),
         // Privacy-safe: order reference, channel, amount and status only; never the buyer's identity.
         all("SELECT id, external_order_id, channel, event_kind, net_basis_amount_minor, status, created_at FROM conversions WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 5000", aff.id, aff.org_id),
         all("SELECT id, amount_minor, currency, payout_rail, status, created_at FROM payout_items WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 5000", aff.id, aff.org_id),
-        all("SELECT id, requested_amount_minor as amount_minor, currency, status, destination_summary, requested_at FROM payout_requests WHERE affiliate_id = ? AND org_id = ? ORDER BY requested_at DESC LIMIT 1000", aff.id, aff.org_id),
+        all("SELECT id, requested_amount_minor as amount_minor, currency, status, destination_summary, requested_at FROM payout_requests WHERE affiliate_id = ? AND +org_id = ? ORDER BY requested_at DESC LIMIT 1000", aff.id, aff.org_id),
         db.prepare("SELECT * FROM affiliate_tax_profiles WHERE affiliate_id = ? AND org_id = ?").bind(aff.id, aff.org_id).first<Record<string, unknown>>().catch(() => null),
         all("SELECT contract_id, signer_full_name, accepted_at FROM partner_contract_acceptances WHERE affiliate_id = ? AND org_id = ?", aff.id, aff.org_id),
         all("SELECT id, campaign_id, platform, content_url, status, submitted_at FROM creator_deliverables WHERE affiliate_id = ? ORDER BY submitted_at DESC", aff.id),
@@ -5979,7 +5985,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         all("SELECT campaign_id, status FROM creator_campaign_applications WHERE affiliate_id = ?", aff.id),
         all("SELECT id, sender, body, created_at, read_at FROM partner_messages WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at ASC LIMIT 5000", aff.id, aff.org_id),
         all<{ url_template: string; updated_at: number }>("SELECT url_template, updated_at FROM partner_postbacks WHERE affiliate_id = ? AND org_id = ?", aff.id, aff.org_id),
-        all("SELECT email, status, invited_at, accepted_at FROM partner_team_members WHERE affiliate_id = ? AND org_id = ?", aff.id, aff.org_id),
+        all("SELECT email, status, invited_at, accepted_at FROM partner_team_members WHERE affiliate_id = ? AND +org_id = ?", aff.id, aff.org_id),
       ]);
     const decrypted = aff.payout_details_encrypted
       ? await decryptField(aff.payout_details_encrypted, secretRes.secret, { orgId: aff.org_id, purpose: "affiliates.payout_details_encrypted" })
@@ -6104,7 +6110,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           .bind(now, now, reason ? `Partner left the program: ${reason}` : "Partner left the program", aff.id, aff.org_id),
         db.prepare("UPDATE coupons SET status = 'paused', updated_at = ? WHERE affiliate_id = ? AND org_id = ? AND status = 'active'").bind(now, aff.id, aff.org_id),
         // Leaving ends any retainer: no further instalments.
-        db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE affiliate_id = ? AND org_id = ? AND status = 'active'").bind(aff.id, aff.org_id),
+        db.prepare("UPDATE partner_retainers SET status = 'ended' WHERE affiliate_id = ? AND +org_id = ? AND status = 'active'").bind(aff.id, aff.org_id),
       ]);
       const couponDO = service.getCouponDO(aff.org_id, aff.program_id, affEnv);
       for (const cpn of activeCoupons) {
@@ -8231,7 +8237,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
                   COALESCE((SELECT COUNT(*) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status = 'approved'), 0) as approved_conversions,
                   COALESCE((SELECT SUM(cm.amount_minor) FROM commissions cm WHERE cm.affiliate_id = ? AND cm.env_mode = ? AND cm.commission_tier = 2 AND cm.status NOT IN ('flagged_hold', 'voided', 'clawed_back') AND cm.conversion_id IN (SELECT id FROM conversions WHERE affiliate_id = a.id AND env_mode = ?)), 0) as tier2_earned_minor
            FROM affiliates a
-           WHERE a.org_id = ? AND a.env_mode = ? AND a.parent_affiliate_id = ?
+           WHERE +a.org_id = ? AND +a.env_mode = ? AND a.parent_affiliate_id = ?
            ORDER BY a.created_at DESC`,
         )
         .bind(ctx.envMode, parentId, ctx.envMode, ctx.envMode, ctx.orgId, ctx.envMode, parentId)
@@ -8292,7 +8298,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           )
           .bind(body.reviewNote?.trim() ?? null, withholdingBps, now, affiliateId, ctx.orgId),
         db
-          .prepare("UPDATE payout_requests SET status = 'requested', tax_verified_snapshot = 1 WHERE affiliate_id = ? AND org_id = ? AND status = 'held_missing_tax'")
+          .prepare("UPDATE payout_requests SET status = 'requested', tax_verified_snapshot = 1 WHERE affiliate_id = ? AND +org_id = ? AND status = 'held_missing_tax'")
           .bind(affiliateId, ctx.orgId),
       ]);
     } else {
@@ -8958,7 +8964,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       (await resolveProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId }))?.id ?? (body.programId?.trim() || null);
     let aff = await db
       .prepare(
-        "SELECT id, org_id, display_name, email, password_hash FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
+        "SELECT id, org_id, display_name, email, password_hash FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
       )
       .bind(ctx.orgId, cleanEmail, resetProgramId, resetProgramId)
       .first<{ id: string; org_id: string; display_name: string; email: string; password_hash: string | null }>();
@@ -9026,7 +9032,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare(
         // The emailed single-use link proves control of the address, and every membership now
         // carries a password chosen by that owner — so they are all verified from here on.
-        "UPDATE affiliates SET password_hash = ?, password_updated_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE org_id = ? AND LOWER(email) = LOWER(?)",
+        "UPDATE affiliates SET password_hash = ?, password_updated_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE +org_id = ? AND LOWER(email) = LOWER(?)",
       )
       .bind(pwHash, nowReset, nowReset, aff.org_id, aff.email)
       .run();
@@ -10054,7 +10060,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (nextTaxStatus === "verified") {
       await db
         .prepare(
-          "UPDATE payout_requests SET status = 'requested', tax_verified_snapshot = 1 WHERE affiliate_id = ? AND org_id = ? AND status = 'held_missing_tax'",
+          "UPDATE payout_requests SET status = 'requested', tax_verified_snapshot = 1 WHERE affiliate_id = ? AND +org_id = ? AND status = 'held_missing_tax'",
         )
         .bind(claims.sub, claims.orgId)
         .run();
@@ -11642,9 +11648,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         await db
           .prepare(
             `SELECT id, status FROM payout_items
-             WHERE org_id = ? AND (id = ? OR substr(id, 1, ?) = ? OR (batch_id = ? AND affiliate_id = ?))`,
+             WHERE +org_id = ? AND (id = ? OR (id >= ? AND id < ?) OR (batch_id = ? AND affiliate_id = ?))`,
           )
-          .bind(orgId, pr.payout_item_id ?? "", slackPrefix.length, slackPrefix, pr.batch_id ?? "", pr.affiliate_id)
+          .bind(orgId, pr.payout_item_id ?? "", slackPrefix, `${slackPrefix.slice(0, -1)}s`, pr.batch_id ?? "", pr.affiliate_id)
           .all<{ id: string; status: string }>()
       ).results;
       const foreign = pr.payout_item_id && !pr.payout_item_id.startsWith(slackPrefix) ? linked.find((r) => r.id === pr.payout_item_id) : undefined;
@@ -12336,7 +12342,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare(
           `SELECT id, program_id, currency, requested_amount_minor, payout_rail, destination_summary, tax_verified_snapshot, status,
                   batch_id, payout_item_id, invoice_number, note, requested_at, processed_at
-           FROM payout_requests WHERE affiliate_id = ? AND org_id = ? ORDER BY requested_at DESC LIMIT 30`,
+           FROM payout_requests WHERE affiliate_id = ? AND +org_id = ? ORDER BY requested_at DESC LIMIT 30`,
         )
         .bind(claims.sub, claims.orgId)
         .all<Record<string, unknown> & { destination_summary: string | null }>()
@@ -12762,7 +12768,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const now = Date.now();
     let aff = await db
       .prepare(
-        "SELECT * FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND normalized_email = ? LIMIT 1",
+        "SELECT * FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND normalized_email = ? LIMIT 1",
       )
       .bind(ctx.orgId, prog.id, ctx.envMode, normEmail)
       .first<AffiliateRow>();

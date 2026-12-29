@@ -187,7 +187,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
 
   const [clickCount, clicks, events, conversions, refunds] = await Promise.all([
     db
-      .prepare("SELECT COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (customer_id = ? OR id = ?)")
+      .prepare("SELECT COUNT(*) AS n FROM attributed_clicks WHERE +org_id = ? AND +env_mode = ? AND (customer_id = ? OR id = ?)")
       .bind(scope.orgId, scope.envMode, cust.id, cust.click_id ?? "")
       .first<{ n: number }>(),
     db
@@ -195,7 +195,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
         `SELECT k.id, k.affiliate_id, k.link_id, k.sub1, k.landing_url, k.referrer_domain, k.country_code, k.clicked_at,
                 k.utm_source, k.utm_medium, k.utm_campaign, k.device_type, k.device_os, k.channel, a.display_name
          FROM attributed_clicks k LEFT JOIN affiliates a ON a.id = k.affiliate_id
-         WHERE k.org_id = ? AND k.env_mode = ? AND (k.customer_id = ? OR k.id = ?)
+         WHERE +k.org_id = ? AND +k.env_mode = ? AND (k.customer_id = ? OR k.id = ?)
          ORDER BY k.clicked_at DESC LIMIT ?`,
       )
       .bind(scope.orgId, scope.envMode, cust.id, cust.click_id ?? "", JOURNEY_MAX_CLICKS)
@@ -263,7 +263,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
       .prepare(
         `SELECT r.idempotency_key, r.conversion_id, r.refund_amount_minor, r.event_kind, r.created_at, v.base_currency
          FROM refund_events r JOIN conversions v ON v.id = r.conversion_id AND v.org_id = r.org_id
-         WHERE r.org_id = ? AND v.env_mode = ? AND v.customer_id = ? ORDER BY r.created_at ASC LIMIT 500`,
+         WHERE +r.org_id = ? AND +v.env_mode = ? AND v.customer_id = ? ORDER BY r.created_at ASC LIMIT 500`,
       )
       .bind(scope.orgId, scope.envMode, cust.id)
       .all<{ idempotency_key: string; conversion_id: string; refund_amount_minor: number; event_kind: string; created_at: number; base_currency: string }>(),
@@ -570,7 +570,7 @@ export async function redactCustomerJourney(db: D1Database, scope: { orgId: stri
         `UPDATE attributed_clicks SET landing_url = NULL, referrer_domain = NULL, sub1 = NULL, sub2 = NULL, sub3 = NULL, sub4 = NULL, sub5 = NULL,
            ip_subnet_hash = NULL, utm_source = NULL, utm_medium = NULL, utm_campaign = NULL, utm_content = NULL, utm_term = NULL,
            country_code = NULL, device_type = NULL, device_os = NULL, previous_click_id = NULL
-         WHERE org_id = ? AND (customer_id = ? OR id IN (SELECT click_id FROM customers WHERE id = ? AND org_id = ?))`,
+         WHERE +org_id = ? AND (customer_id = ? OR id IN (SELECT click_id FROM customers WHERE id = ? AND org_id = ?))`,
       )
       .bind(scope.orgId, customerId, customerId, scope.orgId),
     db.prepare("DELETE FROM customer_events WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
@@ -584,15 +584,29 @@ export async function redactCustomerJourney(db: D1Database, scope: { orgId: stri
  * hourly run, so channel reports cover old clicks too.
  */
 export async function backfillClickChannels(db: D1Database, batch = 2000): Promise<number> {
+  type Row = { id: string; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; referrer_domain: string | null };
   const rows = (
     await db
-      .prepare(
-        "SELECT id, utm_source, utm_medium, utm_campaign, referrer_domain FROM attributed_clicks WHERE channel IS NULL OR channel_rules_version IS NULL OR channel_rules_version < ? LIMIT ?",
-      )
-      .bind(CHANNEL_RULES_VERSION, batch)
-      .all<{ id: string; utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; referrer_domain: string | null }>()
+      .prepare("SELECT id, utm_source, utm_medium, utm_campaign, referrer_domain FROM attributed_clicks WHERE channel IS NULL LIMIT ?")
+      .bind(batch)
+      .all<Row>()
   ).results;
-  if (!rows.length) return 0;
+  // Clicks classified under older rules: one walk through the table per rules version, in id order, a batch
+  // per run. An empty cursor means the walk for this version is finished.
+  const cursorName = `click_channel_rules:${CHANNEL_RULES_VERSION}`;
+  const saved = await db.prepare("SELECT value FROM maintenance_cursors WHERE name = ?").bind(cursorName).first<{ value: string | null }>();
+  let cursor: string | null | undefined;
+  if (!saved || saved.value) {
+    const page = (
+      await db
+        .prepare("SELECT id, channel_rules_version, utm_source, utm_medium, utm_campaign, referrer_domain FROM attributed_clicks WHERE id > ? ORDER BY id LIMIT ?")
+        .bind(saved?.value ?? "", batch)
+        .all<Row & { channel_rules_version: number | null }>()
+    ).results;
+    cursor = page.length < batch ? null : page[page.length - 1]!.id;
+    const seen = new Set(rows.map((r) => r.id));
+    rows.push(...page.filter((r) => (r.channel_rules_version ?? 0) < CHANNEL_RULES_VERSION && !seen.has(r.id)));
+  }
   const stmts = rows.map((r) =>
     db
       .prepare("UPDATE attributed_clicks SET channel = ?, channel_rules_version = ? WHERE id = ?")
@@ -603,5 +617,11 @@ export async function backfillClickChannels(db: D1Database, batch = 2000): Promi
       ),
   );
   for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  if (cursor !== undefined) {
+    await db
+      .prepare("INSERT INTO maintenance_cursors (name, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+      .bind(cursorName, cursor, Date.now())
+      .run();
+  }
   return rows.length;
 }

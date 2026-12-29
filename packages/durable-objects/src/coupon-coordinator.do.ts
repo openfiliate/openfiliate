@@ -113,11 +113,13 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
           claimed_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_order_claims_conv ON order_claims(conversion_id);
+        CREATE INDEX IF NOT EXISTS idx_order_claims_time ON order_claims(claimed_at);
         CREATE TABLE IF NOT EXISTS failed_attempts (
           actor_key TEXT NOT NULL,
           attempted_at INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_failed_attempts_actor ON failed_attempts(actor_key, attempted_at);
+        CREATE INDEX IF NOT EXISTS idx_failed_attempts_time ON failed_attempts(attempted_at);
       `);
       try {
         this.ctx.storage.sql.exec("ALTER TABLE coupon_redemptions ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'");

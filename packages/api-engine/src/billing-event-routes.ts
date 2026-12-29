@@ -106,7 +106,7 @@ export async function recordBillingEvent(
     await db
       .prepare(
         `UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL
-         WHERE org_id = ? AND program_id = ? AND env_mode = ? AND kind = ? AND external_order_id = ? AND event_json IS NOT NULL`,
+         WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND kind = ? AND external_order_id = ? AND event_json IS NOT NULL`,
       )
       .bind(connector.org_id, connector.program_id, e.envMode === "test" ? "test" : "live", event.kind, e.externalOrderId)
       .run()

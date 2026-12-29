@@ -467,7 +467,7 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     const { ctx, db } = await initRequest(c.req.raw);
     const src = await loadOwnedSource(db, ctx, c.req.param("id"));
     if (!src) return c.json({ error: { code: "not_found", message: "Webhook source not found" } }, 404);
-    await db.prepare("DELETE FROM webhook_source_deliveries WHERE source_id = ? AND org_id = ?").bind(src.id, ctx.orgId).run();
+    await db.prepare("DELETE FROM webhook_source_deliveries WHERE source_id = ? AND +org_id = ?").bind(src.id, ctx.orgId).run();
     await db.prepare("DELETE FROM webhook_sources WHERE id = ? AND org_id = ?").bind(src.id, ctx.orgId).run();
     return c.json({ deleted: true });
   });

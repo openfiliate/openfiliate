@@ -1,5 +1,6 @@
 import { decryptFieldDetailed, isEncryptedV2, summarizePayoutDestination } from "@openfiliate/core";
 import { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema } from "./schema.js";
+export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schemaVersion } from "./schema.js";
 export * from "./types.js";
 export { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema };
 

@@ -522,7 +522,7 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
   async listEligiblePayables(minPayoutMinor: number, currency = "USD"): Promise<AffiliateLedgerBalance[]> {
     const rows = this.ctx.storage.sql
       .exec<{ account_code: string }>(
-        "SELECT account_code FROM ledger_accounts WHERE account_code LIKE 'AFF_PAYABLE:%' AND balance_minor >= ?",
+        "SELECT account_code FROM ledger_accounts WHERE account_code >= 'AFF_PAYABLE:' AND account_code < 'AFF_PAYABLE;' AND balance_minor >= ?",
         minPayoutMinor,
       )
       .toArray();
@@ -548,15 +548,15 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
     const credits = totals.credits ?? 0;
     const subPending =
       this.ctx.storage.sql
-        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code LIKE 'AFF_PENDING:%'")
+        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code >= 'AFF_PENDING:' AND account_code < 'AFF_PENDING;'")
         .one().s ?? 0;
     const subPayable =
       this.ctx.storage.sql
-        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code LIKE 'AFF_PAYABLE:%'")
+        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code >= 'AFF_PAYABLE:' AND account_code < 'AFF_PAYABLE;'")
         .one().s ?? 0;
     const subLocked =
       this.ctx.storage.sql
-        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code LIKE 'AFF_LOCKED:%'")
+        .exec<{ s: number | null }>("SELECT SUM(balance_minor) as s FROM ledger_accounts WHERE account_code >= 'AFF_LOCKED:' AND account_code < 'AFF_LOCKED;'")
         .one().s ?? 0;
     const accountDrift = this.ctx.storage.sql
       .exec<{ cnt: number }>(

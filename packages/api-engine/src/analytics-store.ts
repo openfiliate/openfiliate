@@ -59,7 +59,7 @@ export async function loadFunnel(
     db
       .prepare(
         `SELECT COALESCE(SUM(clicks_total), 0) AS clicks, COALESCE(SUM(bot_filtered), 0) AS bots FROM click_daily_rollups
-         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR day_utc >= ?) AND (? IS NULL OR day_utc <= ?)`,
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND day_utc >= COALESCE(?, ?, '') AND day_utc <= COALESCE(?, ?, '9999-12-31')`,
       )
       .bind(...P, dayOf(fromMs), dayOf(fromMs), dayOf(toMs), dayOf(toMs))
       .first<{ clicks: number; bots: number }>(),
@@ -72,7 +72,7 @@ export async function loadFunnel(
                          (SELECT cp.first_touch_at FROM customer_paths cp WHERE cp.customer_id = c.id AND cp.org_id = c.org_id)) AS first_touch_at
          FROM customers c
          WHERE c.org_id = ? AND c.env_mode = ? AND (? IS NULL OR c.program_id = ?) AND c.affiliate_id IS NOT NULL
-           AND (? IS NULL OR c.created_at >= ?) AND (? IS NULL OR c.created_at <= ?)
+           AND c.created_at >= COALESCE(?, ?, 0) AND c.created_at <= COALESCE(?, ?, 9007199254740991)
          LIMIT 20000`,
       )
       .bind(...P, fromMs, fromMs, toMs, toMs)
@@ -94,7 +94,7 @@ export async function loadFunnel(
       .prepare(
         `SELECT COALESCE(SUM(gross_amount_minor - COALESCE(refunded_amount_minor, 0)), 0) AS revenue FROM conversions
          WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided')
-           AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?)`,
+           AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)`,
       )
       .bind(...P, fromMs, fromMs, toMs, toMs)
       .first<{ revenue: number }>(),
@@ -131,7 +131,7 @@ export async function loadFunnel(
     const clicksBy = await db
       .prepare(
         `SELECT affiliate_id AS k, COALESCE(SUM(clicks_total), 0) AS n FROM click_daily_rollups
-         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR day_utc >= ?) AND (? IS NULL OR day_utc <= ?)
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND day_utc >= COALESCE(?, ?, '') AND day_utc <= COALESCE(?, ?, '9999-12-31')
          GROUP BY affiliate_id`,
       )
       .bind(...P, dayOf(fromMs), dayOf(fromMs), dayOf(toMs), dayOf(toMs))
@@ -145,14 +145,14 @@ export async function loadFunnel(
     const clickStmt =
       col === "channel"
         ? db.prepare(
-            "SELECT channel AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR clicked_at >= ?) AND (? IS NULL OR clicked_at <= ?) GROUP BY channel",
+            "SELECT channel AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY channel",
           )
         : col === "country_code"
           ? db.prepare(
-              "SELECT country_code AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR clicked_at >= ?) AND (? IS NULL OR clicked_at <= ?) GROUP BY country_code",
+              "SELECT country_code AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY country_code",
             )
           : db.prepare(
-              "SELECT device_type AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR clicked_at >= ?) AND (? IS NULL OR clicked_at <= ?) GROUP BY device_type",
+              "SELECT device_type AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY device_type",
             );
     const custStmt =
       col === "channel"
@@ -205,7 +205,7 @@ export async function loadFunnel(
           .prepare(
             `SELECT customer_id, COALESCE(SUM(gross_amount_minor - COALESCE(refunded_amount_minor, 0)), 0) AS revenue FROM conversions
              WHERE org_id = ? AND env_mode = ? AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at <= ?) AND customer_id IN (${chunk.map(() => "?").join(",")})
+               AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991) AND customer_id IN (${chunk.map(() => "?").join(",")})
              GROUP BY customer_id`,
           )
           .bind(scope.orgId, scope.envMode, fromMs, fromMs, toMs, toMs, ...chunk)

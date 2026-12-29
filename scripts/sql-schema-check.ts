@@ -67,6 +67,8 @@ export interface SqlStatementResult {
   error?: string;
   /** Which database it compiled against (ok) or the errors per database (failed). */
   detail?: string;
+  /** Every concrete statement that compiled (one per branch), with the database it compiled on. */
+  compiled?: Array<{ db: DatabaseSync; dbName: DbTarget; sql: string }>;
 }
 
 export interface SqlCheckReport {
@@ -491,9 +493,8 @@ function isSyntaxError(msg: string): boolean {
 }
 
 function splitStatements(sql: string): string[] {
-  // Good enough for application SQL: no semicolons inside string literals in this codebase's exec() calls.
-  return sql
-    .split(";")
+  // Semicolons inside string literals ('AFF_PAYABLE;') don't end a statement.
+  return (sql.match(/(?:'(?:[^']|'')*'|[^;'])+/g) ?? [])
     .map((s) => s.trim())
     .filter((s) => s.replace(/^\s*--[^\n]*$/gm, "").trim().length > 0);
 }
@@ -659,6 +660,7 @@ export function checkSqlAgainstSchema(opts: SqlCheckOptions): SqlCheckReport {
       let anyUnchecked = false;
       const failures: Array<{ error: string; detail: string; sql: string }> = [];
       const okOn = new Set<string>();
+      const compiled: NonNullable<SqlStatementResult["compiled"]> = [];
       for (const v of variants) {
         const concretes = concretize(v);
         if (concretes.length === 0) {
@@ -671,11 +673,13 @@ export function checkSqlAgainstSchema(opts: SqlCheckOptions): SqlCheckReport {
         for (const candidate of concretes) {
           const stmts = method === "exec" ? splitStatements(candidate) : [candidate];
           const okDbs: string[] = [];
+          const planned: typeof compiled = [];
           const allOk = stmts.every((sql) => {
             for (const [name, d] of dbs) {
               const err = tryPrepare(d, sql);
               if (err === null) {
                 okDbs.push(name);
+                planned.push({ db: d, dbName: name, sql });
                 return true;
               }
               errors.push(`${name}: ${err}`);
@@ -685,6 +689,7 @@ export function checkSqlAgainstSchema(opts: SqlCheckOptions): SqlCheckReport {
           if (allOk) {
             passed = true;
             for (const n of okDbs) okOn.add(n);
+            compiled.push(...planned);
             break;
           }
         }
@@ -717,7 +722,7 @@ export function checkSqlAgainstSchema(opts: SqlCheckOptions): SqlCheckReport {
       }
       else if (anyUnchecked && okOn.size === 0)
         results.push({ ...base, status: "unchecked", error: "dynamic identifier in SQL" });
-      else results.push({ ...base, status: "ok", detail: [...okOn].join(",") });
+      else results.push({ ...base, status: "ok", detail: [...okOn].join(","), compiled });
     }
   }
 
@@ -775,4 +780,77 @@ export function applyAllowlist(
 export function formatResult(r: SqlStatementResult): string {
   const sql = r.sql.length > 220 ? `${r.sql.slice(0, 220)}…` : r.sql;
   return `${r.file}:${r.line} [${r.targets.join("|")}] ${r.error ?? ""}\n    ${sql}${r.detail && r.status === "failed" ? `\n    (${r.detail})` : ""}`;
+}
+
+/** A statement whose query plan reads more rows than its conditions need. */
+export interface ReadCostFinding extends SqlStatementResult {
+  /** The SQL as planned (dynamic parts filled in) and the plan steps at fault. */
+  planned: string;
+  steps: string[];
+}
+
+/** Columns that name a few rows. A query that compares one of these must find its rows through it. */
+const SPECIFIC =
+  "affiliate_id|parent_affiliate_id|customer_id|conversion_id|batch_id|click_id|coupon_id|link_id|payout_item_id|endpoint_id|source_id|ledger_tx_id|external_order_id|alternate_order_id|external_id|stripe_customer_id|normalized_email|normalized_email_hash|referral_handle|short_slug|scope_key|code";
+const SPECIFIC_TERM = new RegExp(`(?:\\b(?:(\\w+)\\.)?(?:${SPECIFIC})|(?:LOWER|UPPER)\\((?:(\\w+)\\.)?(?:email|referral_handle|short_slug|code)\\)) (?:=|IN) (?:\\?|\\( ?\\?|LOWER\\(\\?)`, "i");
+
+/**
+ * Plans every compiled statement (EXPLAIN QUERY PLAN, no table statistics, like production) and returns
+ * - `scans`: statements that read a whole table. Walking a partial index is fine: it holds only the rows of
+ *   a work queue, or those with a rarely set column.
+ * - `workspaceReads`: statements that name a specific id, code or email and still read every row of the
+ *   workspace or program, because SQLite preferred that index.
+ */
+export function findCostlyReads(results: readonly SqlStatementResult[]): { scans: ReadCostFinding[]; workspaceReads: ReadCostFinding[] } {
+  const partial = new Map<DatabaseSync, Set<string>>();
+  const partialIndexes = (db: DatabaseSync) => {
+    let set = partial.get(db);
+    if (!set) {
+      const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '% WHERE %'").all() as Array<{ name: string }>;
+      partial.set(db, (set = new Set(rows.map((r) => r.name))));
+    }
+    return set;
+  };
+  const scans: ReadCostFinding[] = [];
+  const workspaceReads: ReadCostFinding[] = [];
+  const seen = new Set<string>();
+  for (const r of results) {
+    for (const c of r.compiled ?? []) {
+      const planned = c.sql.replace(/\s+/g, " ").trim();
+      const key = `${r.file}\n${c.dbName}\n${planned}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const plan = (c.db.prepare(`EXPLAIN QUERY PLAN ${c.sql}`).all() as Array<{ detail: string }>).map((p) => p.detail);
+      const tables = new Map<string, string>();
+      for (const m of planned.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE|SET|ON|JOIN|LEFT|CROSS|INNER|ORDER|GROUP|LIMIT|UNION)(\w+))?/gi)) {
+        tables.set(m[1]!, m[1]!);
+        if (m[2]) tables.set(m[2], m[1]!);
+      }
+      const scan = plan.filter((step) => {
+        const m = /^SCAN (\w+)(?: USING (?:COVERING )?INDEX (\w+))?/.exec(step);
+        if (!m || /VIRTUAL TABLE|CONSTANT ROW|VALUES CLAUSE/.test(step)) return false;
+        return tables.has(m[1]!) && !(m[2] && partialIndexes(c.db).has(m[2]));
+      });
+      if (scan.length) scans.push({ ...r, planned, steps: scan });
+
+      // Optional filters ("? IS NULL OR program_id = ?") can't be looked up; only plain conditions count.
+      const plain = planned.replace(/\(\?\d* (?:IS NULL|= '') OR [^()]*\)/gi, "");
+      const wide = plan.filter((step) => {
+        const m = /^SEARCH (\w+) USING (?:COVERING )?INDEX (\w+) \(((?:org_id|program_id|env_mode)=\?(?: AND )?)+\)/.exec(step);
+        if (!m || partialIndexes(c.db).has(m[2]!)) return false;
+        const alias = m[1]!;
+        return plain.split(/\b(?=SELECT\b)/i).some((part) => {
+          const from = new RegExp(`\\b(?:FROM|JOIN|UPDATE)\\s+(?:\\w+\\s+(?:AS\\s+)?)?${alias}\\b`, "i").test(part);
+          const t = SPECIFIC_TERM.exec(part);
+          return from && t !== null && (t[1] ?? t[2] ?? alias) === alias;
+        });
+      });
+      if (wide.length) workspaceReads.push({ ...r, planned, steps: wide });
+    }
+  }
+  return { scans, workspaceReads };
+}
+
+export function formatCostlyRead(f: ReadCostFinding): string {
+  return `${f.file}:${f.line}\n  ${f.steps.join("\n  ")}\n  ${f.planned.slice(0, 400)}`;
 }

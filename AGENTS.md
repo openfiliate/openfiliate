@@ -70,6 +70,16 @@ Don't deploy from an agent session. Deploys use real Cloudflare accounts and sec
 2. Make the same change in `packages/db/src/schema.ts`: `CREATE TABLE IF NOT EXISTS` for new tables, or the idempotent `ALTER TABLE ... ADD COLUMN` list for new columns. This runs on startup and must be safe to run repeatedly. Update `packages/db/src/types.ts`.
 3. Changes are additive only: no dropping or renaming columns used by a released version.
 4. `tests/sql-against-schema.test.ts` prepares every SQL statement in the sources against the real schema, so a typo in a table or column name fails there.
+5. Raise `DATA_PLANE_SCHEMA_REVISION` when you change `applyDataPlaneSchema`: a deployed database skips the upgrade otherwise. `tests/d1-efficiency.test.ts` fails until you do.
+
+**Write a query**
+
+D1 bills every row a query looks at and runs one query at a time per database. `tests/no-full-table-scans.test.ts` fails when a statement reads a whole table, or reads a whole workspace although it names one id, email or code.
+
+- Indexes are in `DATA_PLANE_LOOKUP_INDEXES`, most specific column first, `org_id` second. Every index adds a billed write per changed row: extend an existing one where you can. A changed index needs a new name, with the old one in `DATA_PLANE_RETIRED_INDEXES`.
+- Always filter by `org_id`. Next to a specific id, write it `+org_id = ?`: it still filters, and SQLite uses the id's index.
+- Optional dates: `created_at >= COALESCE(?, ?, 0)`, not `(? IS NULL OR created_at >= ?)`. No functions around an indexed column, no `LIKE '%…'`.
+- Don't run `ANALYZE` or `PRAGMA optimize`: statistics taken while one workspace holds most rows make SQLite read whole tables for all the others, and the test would no longer see the plans production uses.
 
 **Add or change UI text**
 

@@ -2067,7 +2067,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const [coupon, guard] = await Promise.all([
         db
           .prepare(
-            "SELECT code, buyer_discount_label FROM coupons WHERE org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+            "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
           )
           .bind(effectiveOrgId, link.affiliate_id, now)
           .first<{ code: string; buyer_discount_label: string | null }>(),
@@ -2176,7 +2176,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const parentCpn = ipAllowed
         ? await db
             .prepare(
-              `SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
+              `SELECT * FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
             )
             .bind(effectiveOrgId, link.affiliate_id, now)
             .first<CouponRow>()
@@ -2271,7 +2271,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         `SELECT a.*, p.cookie_window_days, p.attribution_model, p.consent_policy, p.id as prog_id, p.status as program_status
          FROM affiliates a
          JOIN programs p ON p.id = a.program_id
-         WHERE a.org_id = ? AND a.env_mode = ? AND a.status = 'active'
+         WHERE +a.org_id = ? AND +a.env_mode = ? AND a.status = 'active'
            AND (? IS NULL OR a.program_id = ?)
            AND (LOWER(a.referral_handle) = LOWER(?) OR a.external_legacy_id = ?)
          ORDER BY CASE WHEN p.status = 'active' THEN 0 ELSE 1 END,
@@ -2414,7 +2414,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     const activeCoupon = await db
       .prepare(
-        "SELECT code, buyer_discount_label FROM coupons WHERE org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+        "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
       )
       .bind(ctx.orgId, aff.id, now)
       .first<{ code: string; buyer_discount_label: string | null }>();
@@ -3293,7 +3293,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (!programId) {
       const fallbackExisting = await db
         .prepare(
-          "SELECT id, program_id, affiliate_id, apple_app_account_token, client_apple_token_uuid, google_obfuscated_account_id, attribution_blocked FROM customers WHERE org_id = ? AND env_mode = ? AND external_id = ? ORDER BY created_at DESC LIMIT 1",
+          "SELECT id, program_id, affiliate_id, apple_app_account_token, client_apple_token_uuid, google_obfuscated_account_id, attribution_blocked FROM customers WHERE +org_id = ? AND +env_mode = ? AND external_id = ? ORDER BY created_at DESC LIMIT 1",
         )
         .bind(ctx.orgId, ctx.envMode, resolvedExternalId)
         .first<{
@@ -3640,7 +3640,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       if (aff && !parentCoupon) {
         parentCoupon = await db
           .prepare(
-            `SELECT * FROM coupons WHERE org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
+            `SELECT * FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND is_safelink = 0 AND status = 'active' AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
           )
           .bind(ctx.orgId, aff.id, Date.now())
           .first<CouponRow>();
@@ -3912,13 +3912,13 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           .first<AffiliateRow>()
       : await db
           .prepare(
-            "SELECT * FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND (LOWER(email) = LOWER(?) OR normalized_email = ?) LIMIT 1",
+            "SELECT * FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND (LOWER(email) = LOWER(?) OR normalized_email = ?) LIMIT 1",
           )
           .bind(ctx.orgId, program.id, ctx.envMode, rawEmail, normEmail)
           .first<AffiliateRow>();
     if (!aff && canMintPortalSso) {
       const lookalike = await db
-        .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND normalized_email = ? LIMIT 1")
+        .prepare("SELECT id FROM affiliates WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND normalized_email = ? LIMIT 1")
         .bind(ctx.orgId, program.id, ctx.envMode, normEmail)
         .first<{ id: string }>();
       if (lookalike) {
@@ -4059,7 +4059,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const [coupon, shortLink, clicksRow, refCountRow, bal, defRule, guard] = await Promise.all([
       db
         .prepare(
-          "SELECT code, buyer_discount_label FROM coupons WHERE org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+          "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
         )
         .bind(ctx.orgId, aff.id, now)
         .first<{ code: string; buyer_discount_label: string | null }>(),
@@ -4334,7 +4334,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       }
       // Same rule as PATCH: the parent is an existing partner of this program and environment.
       const parentExists = await db
-        .prepare("SELECT id FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?")
+        .prepare("SELECT id FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? AND env_mode = ?")
         .bind(body.parentAffiliateId, ctx.orgId, program.id, ctx.envMode)
         .first<{ id: string }>();
       if (!parentExists) {
@@ -4462,8 +4462,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         `SELECT
            (SELECT COUNT(*) FROM click_daily_rollups WHERE org_id = ? AND program_id = ?) AS clicks,
            (SELECT COUNT(*) FROM affiliates WHERE org_id = ? AND program_id = ? AND status IN ('active', 'pending')) AS partners,
-           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = 'test') AS test_conversions,
-           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = 'live') AS live_conversions,
+           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND env_mode = 'test') AS test_conversions,
+           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND env_mode = 'live') AS live_conversions,
            (SELECT COUNT(*) FROM billing_connectors WHERE org_id = ? AND program_id = ? AND status = 'active') AS connectors`,
       )
       .bind(ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid)
@@ -4645,7 +4645,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           return c.json({ error: { code: "mlm_not_in_plan", message: mlmQuota.reason ?? "2-tier commissions need the Growth plan or higher" } }, 403);
         }
         const parentExists = await db
-          .prepare("SELECT id FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?")
+          .prepare("SELECT id FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? AND env_mode = ?")
           .bind(body.parentAffiliateId, ctx.orgId, existing.program_id, existing.env_mode || "live")
           .first<{ id: string }>();
         if (!parentExists) {
@@ -4654,7 +4654,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       }
       const allAffs = (
         await db
-          .prepare("SELECT id, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?")
+          .prepare("SELECT id, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ?")
           .bind(ctx.orgId, existing.program_id, existing.env_mode || "live")
           .all<{ id: string; parent_affiliate_id: string | null }>()
       ).results;
@@ -5044,13 +5044,13 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       // Close open fraud_flags, detach unpaid customers, and reject pending withdrawal requests!
       await db.batch([
         db
-          .prepare("UPDATE fraud_flags SET resolution = 'confirmed_fraud', resolved_at = ? WHERE org_id = ? AND affiliate_id = ? AND resolution = 'open'")
+          .prepare("UPDATE fraud_flags SET resolution = 'confirmed_fraud', resolved_at = ? WHERE +org_id = ? AND affiliate_id = ? AND resolution = 'open'")
           .bind(now, ctx.orgId, id),
         db
           .prepare("UPDATE customers SET attribution_blocked = 1, updated_at = ? WHERE org_id = ? AND affiliate_id = ? AND paid_invoice_count = 0")
           .bind(now, ctx.orgId, id),
         db
-          .prepare("UPDATE payout_requests SET status = 'rejected', note = ?, processed_at = ? WHERE org_id = ? AND affiliate_id = ? AND status IN ('requested', 'held_missing_tax')")
+          .prepare("UPDATE payout_requests SET status = 'rejected', note = ?, processed_at = ? WHERE +org_id = ? AND affiliate_id = ? AND status IN ('requested', 'held_missing_tax')")
           .bind(`Partner banned for fraud: ${reason}`, now, ctx.orgId, id),
       ]);
 
@@ -6460,7 +6460,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(SUM(payable_minor), 0) as payable_minor,
                 COALESCE(SUM(locked_minor), 0) as locked_minor
          FROM affiliate_balances_projection
-         WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?`,
+         WHERE org_id = ? AND program_id = ? AND env_mode = ?`,
       )
       .bind(ctx.orgId, progId, ctx.envMode)
       .first<{ pending_minor: number; payable_minor: number; locked_minor: number }>()
@@ -6493,7 +6493,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     }
     const rows = await db
       .prepare(
-        `SELECT * FROM ledger_entries_projection WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?)${
+        `SELECT * FROM ledger_entries_projection WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${
           after ? " AND (tx_seq < ? OR (tx_seq = ? AND id < ?))" : ""
         } ORDER BY tx_seq DESC, id DESC LIMIT ?`,
       )
@@ -8515,7 +8515,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const existingRows = (
         await db
           .prepare(
-            "SELECT referral_handle, normalized_email FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?",
+            "SELECT referral_handle, normalized_email FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ?",
           )
           .bind(ctx.orgId, body.programId, ctx.envMode)
           .all<{ referral_handle: string | null; normalized_email: string | null }>()
@@ -8528,7 +8528,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         const chunk = codes.slice(i, i + 80);
         const rows = (
           await db
-            .prepare(`SELECT code FROM coupons WHERE org_id = ? AND UPPER(code) IN (${chunk.map(() => "UPPER(?)").join(",")})`)
+            .prepare(`SELECT code FROM coupons WHERE +org_id = ? AND UPPER(code) IN (${chunk.map(() => "UPPER(?)").join(",")})`)
             .bind(ctx.orgId, ...chunk)
             .all<{ code: string }>()
         ).results;
@@ -8593,7 +8593,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
       const row = await db
         .prepare(
-          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND referral_handle = ?",
+          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ?",
         )
         .bind(ctx.orgId, body.programId, ctx.envMode, a.referralHandle)
         .first<{ id: string }>();
@@ -8639,7 +8639,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       const existingProgramAffs = (
         await db
           .prepare(
-            "SELECT id, referral_handle, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ?",
+            "SELECT id, referral_handle, parent_affiliate_id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ?",
           )
           .bind(ctx.orgId, body.programId, ctx.envMode)
           .all<{ id: string; referral_handle: string; parent_affiliate_id: string | null }>()
@@ -8951,7 +8951,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if ("error" in pg) return c.json(validationErrorBody([{ field: pg.field, message: pg.error }]), 400);
     const rows = await db
       .prepare(
-        `SELECT * FROM fraud_flags WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?)${keysetClause(pg).sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM fraud_flags WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${keysetClause(pg).sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
       .bind(ctx.orgId, ctx.envMode, programId, programId, ...keysetClause(pg).binds, pg.limit + 1)
       .all();
@@ -9065,7 +9065,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(SUM(locked_minor), 0) as locked_minor,
                 COALESCE(SUM(lifetime_paid_minor), 0) as lifetime_paid_minor
          FROM affiliate_balances_projection
-         WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND (? IS NULL OR program_id = ?)`,
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)`,
       )
       .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
       .first();
@@ -9817,7 +9817,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if ("error" in r) return r.error;
     const rows = (
       await r.db
-        .prepare("SELECT * FROM partner_team_members WHERE affiliate_id = ? AND org_id = ? ORDER BY invited_at ASC")
+        .prepare("SELECT * FROM partner_team_members WHERE affiliate_id = ? AND +org_id = ? ORDER BY invited_at ASC")
         .bind(r.owner.id, r.owner.org_id)
         .all<TeamMemberRow>()
     ).results;
@@ -10362,7 +10362,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       }
       if (handlePolicyError) rawHandle = `creator_${now.toString(36).slice(-5)}`;
       const existingHandle = await db
-        .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND referral_handle = ?")
+        .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND referral_handle = ?")
         .bind(targetOrgId, prog.id, targetCtx.envMode, rawHandle)
         .first();
       const handle = existingHandle
@@ -10371,7 +10371,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       let parentAffiliateId: string | null = null;
       if (body.recruiterHandle && prog.mlm_enabled === 1) {
         const parent = await db
-          .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND LOWER(referral_handle) = LOWER(?) AND status = 'active'")
+          .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(referral_handle) = LOWER(?) AND status = 'active'")
           .bind(targetOrgId, prog.id, targetCtx.envMode, body.recruiterHandle.trim())
           .first<{ id: string }>();
         parentAffiliateId = parent?.id ?? null;
@@ -10495,7 +10495,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
          SET password_hash = CASE WHEN email_verified_at IS NULL THEN NULL ELSE password_hash END,
              password_updated_at = CASE WHEN email_verified_at IS NULL AND password_hash IS NOT NULL THEN ? ELSE password_updated_at END,
              email_verified_at = COALESCE(email_verified_at, ?)
-         WHERE org_id = ? AND LOWER(email) = ?`,
+         WHERE +org_id = ? AND LOWER(email) = ?`,
       )
       .bind(nowLogin, nowLogin, effectiveOrg, cleanEmail)
       .run()
@@ -10545,7 +10545,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const affEnvMode = aff.env_mode === "test" ? "test" : "live";
     const program = await db.prepare("SELECT * FROM programs WHERE id = ?").bind(aff.program_id).first<ProgramRow>();
     const balance = await db
-      .prepare("SELECT * FROM affiliate_balances_projection WHERE affiliate_id = ? AND COALESCE(env_mode, 'live') = ?")
+      .prepare("SELECT * FROM affiliate_balances_projection WHERE affiliate_id = ? AND env_mode = ?")
       .bind(aff.id, affEnvMode)
       .first();
     const coupons = (
@@ -10637,7 +10637,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
            JOIN programs p ON p.id = a.program_id
            LEFT JOIN affiliate_balances_projection b
              ON b.affiliate_id = a.id AND COALESCE(b.env_mode, 'live') = COALESCE(a.env_mode, 'live')
-           WHERE a.org_id = ? AND LOWER(a.email) = LOWER(?)
+           WHERE +a.org_id = ? AND LOWER(a.email) = LOWER(?)
              AND (a.id = ? OR ? = 1)
            ORDER BY a.created_at DESC`,
         )
@@ -10685,7 +10685,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const announcements = (
       await db
         .prepare(
-          "SELECT * FROM partner_announcements WHERE program_id = ? AND org_id = ? AND COALESCE(env_mode, 'live') = ? ORDER BY published_at DESC LIMIT 25",
+          "SELECT * FROM partner_announcements WHERE program_id = ? AND org_id = ? AND env_mode = ? ORDER BY published_at DESC LIMIT 25",
         )
         .bind(aff.program_id, aff.org_id, (aff as { env_mode?: string | null }).env_mode === "test" ? "test" : "live")
         .all<{ target_group_ids_json: string | null }>()
@@ -10748,11 +10748,15 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                             WHERE cm.conversion_id = conversions.id AND cm.affiliate_id = ?
                               AND cm.status NOT IN ('voided', 'clawed_back')), 0) AS your_commission_minor
            FROM conversions
-           WHERE affiliate_id = ?
-              OR EXISTS (SELECT 1 FROM commissions cm WHERE cm.conversion_id = conversions.id AND cm.affiliate_id = ? AND cm.commission_tier = 1)
+           -- The newest of the partner's own sales and of those they earn a first-tier commission on.
+           WHERE id IN (
+             SELECT id FROM (SELECT id FROM conversions WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 30)
+             UNION
+             SELECT conversion_id FROM (SELECT conversion_id FROM commissions WHERE affiliate_id = ? AND org_id = ? AND commission_tier = 1 AND conversion_id IS NOT NULL ORDER BY created_at DESC LIMIT 200)
+           )
            ORDER BY created_at DESC LIMIT 30`,
         )
-        .bind(aff.id, aff.id, aff.id)
+        .bind(aff.id, aff.id, aff.org_id, aff.id, aff.org_id)
         .all()
     ).results;
     // Partner-facing payout history: plain failure wording (never raw provider text), the net amount
@@ -10865,7 +10869,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     ).results;
     const payoutRequests = (
       await db
-        .prepare("SELECT * FROM payout_requests WHERE affiliate_id = ? AND org_id = ? ORDER BY requested_at DESC LIMIT 30")
+        .prepare("SELECT * FROM payout_requests WHERE affiliate_id = ? AND +org_id = ? ORDER BY requested_at DESC LIMIT 30")
         .bind(aff.id, aff.org_id)
         .all<Record<string, unknown> & { status: string; payout_item_id: string | null; note: string | null; payout_rail: string | null }>()
     ).results.map(({ review_state: _reviewState, review_reason: _reviewReason, ...r }) => {
@@ -11211,7 +11215,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       // Sibling memberships under the same address are only touched once this session's email is
       // verified; an unverified sign-up must not change another person's accounts.
       .prepare(
-        "UPDATE affiliates SET preferred_locale = ? WHERE org_id = ? AND (id = ? OR (LOWER(email) = LOWER(?) AND ? IS NOT NULL))",
+        "UPDATE affiliates SET preferred_locale = ? WHERE +org_id = ? AND (id = ? OR (LOWER(email) = LOWER(?) AND ? IS NOT NULL))",
       )
       .bind(
         nextLocale,

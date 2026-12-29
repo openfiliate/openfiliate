@@ -115,11 +115,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     UNIQUE (org_id, program_id, env_mode, referral_handle),
     UNIQUE (org_id, program_id, env_mode, email)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_affiliates_program_status ON affiliates(org_id, program_id, env_mode, status)`,
-  `CREATE INDEX IF NOT EXISTS idx_affiliates_parent ON affiliates(org_id, parent_affiliate_id) WHERE parent_affiliate_id IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_affiliates_norm_email ON affiliates(org_id, program_id, normalized_email)`,
-  `CREATE INDEX IF NOT EXISTS idx_affiliates_legacy ON affiliates(org_id, program_id, external_legacy_id) WHERE external_legacy_id IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_affiliates_org_email_lower ON affiliates(org_id, LOWER(email))`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliates_norm_email_unique ON affiliates(org_id, program_id, env_mode, normalized_email) WHERE gdpr_redacted_at IS NULL`,
   `CREATE TABLE IF NOT EXISTS referral_links (
     id TEXT PRIMARY KEY,
@@ -136,7 +131,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_referral_links_slug_created ON referral_links(short_slug, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_referral_links_org_prog_slug ON referral_links(org_id, program_id, short_slug)`,
-  `CREATE INDEX IF NOT EXISTS idx_referral_links_affiliate ON referral_links(org_id, affiliate_id)`,
   `CREATE TABLE IF NOT EXISTS coupons (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -174,8 +168,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     UNIQUE (org_id, program_id, env_mode, code)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_coupons_affiliate ON coupons(org_id, affiliate_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_coupons_stripe_promo ON coupons(org_id, stripe_promotion_code_id) WHERE stripe_promotion_code_id IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_coupons_apple_offer ON coupons(org_id, program_id, apple_offer_identifier) WHERE apple_offer_identifier IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_coupons_google_offer ON coupons(org_id, program_id, env_mode, google_play_offer_id) WHERE google_play_offer_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS attributed_clicks (
@@ -193,9 +185,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     clicked_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_clicks_expiry_cleanup ON attributed_clicks(expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_clicks_program_aff_time ON attributed_clicks(org_id, program_id, env_mode, affiliate_id, clicked_at DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_clicks_link ON attributed_clicks(link_id) WHERE link_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS customers (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -232,14 +222,8 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL,
     UNIQUE (org_id, program_id, env_mode, external_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_affiliate ON customers(org_id, affiliate_id, subscription_status)`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_secondary_aff ON customers(org_id, secondary_affiliate_id) WHERE secondary_affiliate_id IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_stripe ON customers(org_id, program_id, stripe_customer_id) WHERE stripe_customer_id IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_customers_apple_tx ON customers(org_id, program_id, apple_original_transaction_id) WHERE apple_original_transaction_id IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_apple_token ON customers(org_id, program_id, apple_app_account_token) WHERE apple_app_account_token IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_client_apple_token ON customers(org_id, program_id, client_apple_token_uuid) WHERE client_apple_token_uuid IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_customers_google_obf ON customers(org_id, program_id, google_obfuscated_account_id) WHERE google_obfuscated_account_id IS NOT NULL`,
-  `CREATE INDEX IF NOT EXISTS idx_customers_email_hash ON customers(org_id, program_id, env_mode, normalized_email_hash) WHERE normalized_email_hash IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS customer_aliases (
     org_id TEXT NOT NULL,
     program_id TEXT NOT NULL,
@@ -249,7 +233,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, program_id, env_mode, external_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_customer_aliases_cus ON customer_aliases(org_id, customer_id)`,
   `CREATE TABLE IF NOT EXISTS conversions (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -281,11 +264,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     UNIQUE (org_id, program_id, env_mode, external_event_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_conversions_maturation ON conversions(org_id, program_id, env_mode, status, matures_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_conversions_affiliate ON conversions(org_id, affiliate_id, created_at DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_conversions_order ON conversions(org_id, program_id, external_order_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_conversions_env_order ON conversions(org_id, program_id, env_mode, external_order_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_conversions_alt_order ON conversions(org_id, program_id, env_mode, alternate_order_id) WHERE alternate_order_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS order_aliases (
     org_id TEXT NOT NULL,
     program_id TEXT NOT NULL,
@@ -295,7 +273,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, program_id, env_mode, alias_id)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_order_aliases_conv ON order_aliases(org_id, conversion_id)`,
   `CREATE TABLE IF NOT EXISTS commissions (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -317,8 +294,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_commissions_payable ON commissions(org_id, program_id, env_mode, affiliate_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_commissions_pending_matures ON commissions(status, matures_at) WHERE status = 'pending'`,
-  `CREATE INDEX IF NOT EXISTS idx_commissions_conv ON commissions(org_id, conversion_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_commissions_payout_item ON commissions(org_id, payout_item_id) WHERE payout_item_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS affiliate_balances_projection (
     org_id TEXT NOT NULL,
     program_id TEXT NOT NULL,
@@ -386,8 +361,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     settled_at INTEGER
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_payout_items_batch ON payout_items(org_id, batch_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_payout_items_aff ON payout_items(org_id, affiliate_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_payout_items_ext_transfer ON payout_items(external_transfer_id) WHERE external_transfer_id IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS creative_assets (
     id TEXT PRIMARY KEY,
@@ -435,7 +408,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'retrying', 'failed_permanent')),
     created_at INTEGER NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_endpoint ON webhook_deliveries(org_id, endpoint_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_due ON webhook_deliveries(next_retry_at) WHERE next_retry_at IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS automation_triggers (
     id TEXT PRIMARY KEY,
@@ -528,7 +500,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     read_at INTEGER
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_partner_messages_thread ON partner_messages(org_id, affiliate_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_partner_messages_unread ON partner_messages(org_id, program_id, sender, read_at)`,
   // A partner's own server-to-server postback URL (one per partner membership) and its delivery log.
   `CREATE TABLE IF NOT EXISTS partner_postbacks (
@@ -1260,7 +1231,6 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     event_kind TEXT NOT NULL DEFAULT 'refund' CHECK (event_kind IN ('refund', 'dispute')),
     created_at INTEGER NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_refund_events_conv ON refund_events(org_id, conversion_id)`,
   // Customer journey steps that live nowhere else: sign-ups / leads (with their event name), promo
   // codes entered, trials, churn and milestones the brand sends (POST /v1/events). Clicks, sales and
   // refunds are read from their own tables. dedupe_key makes browser + server copies of one event count once.
@@ -1432,17 +1402,235 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_pending_wh_refunds_order ON pending_webhook_refunds(org_id, program_id, env_mode, external_order_id)`,
 ];
 
+/**
+ * Lookup indexes, applied after the tables (and any rebuild of an older table) are in place. On D1 every row
+ * a query looks at is billed and every query of a database runs on one thread, so nothing may read a whole
+ * table (tests/no-full-table-scans.test.ts checks every statement in the sources).
+ *
+ * How these are laid out:
+ * - An id that is unique on its own (affiliate, conversion, batch…) comes first and org_id second. With
+ *   org_id first and no statistics, SQLite may walk a whole workspace instead of a handful of rows.
+ * - "Newest first" lists use (org_id, <time> DESC), so a page of 50 reads about 50 rows.
+ * - Work queues and rarely set columns use partial indexes: they stay small and cost nothing to write otherwise.
+ * - Each index adds one billed row to every write of its table. Add one only for a query that needs it.
+ *
+ * There are deliberately no table statistics (`ANALYZE`, `PRAGMA optimize`). Taken while one workspace holds most
+ * rows, they tell SQLite that org_id narrows nothing down, and it then reads the whole table for every other
+ * workspace until the table has grown about tenfold. Without them a plan depends only on the query and the
+ * indexes, so the test checks what production does. Where SQLite would pick "all rows of the workspace" over the
+ * index of a specific id, the query says so with a unary plus: `+org_id = ?` filters but is never used for lookup.
+ *
+ * To change a definition, add it under a new name and retire the old name below: IF NOT EXISTS keeps the old one.
+ */
+export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
+  "CREATE INDEX IF NOT EXISTS idx_admin_users_email_lower ON admin_users(LOWER(email), org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_admin_users_org ON admin_users(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliate_balances_org ON affiliate_balances_projection(org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliate_invitations_accepted ON affiliate_invitations(accepted_affiliate_id) WHERE accepted_affiliate_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliate_invitations_email ON affiliate_invitations(LOWER(email), org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliate_invitations_group ON affiliate_invitations(group_id) WHERE group_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_approved ON affiliates(approved_at) WHERE approved_at IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_coupon_sync ON affiliates(id) WHERE instr(application_answers_json, 'couponStoreSyncPending') > 0",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_email_lower ON affiliates(LOWER(email), org_id, program_id, env_mode)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_group ON affiliates(group_id) WHERE group_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_handle_lower ON affiliates(LOWER(referral_handle), org_id, program_id, env_mode)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_legacy_id ON affiliates(external_legacy_id, org_id, program_id) WHERE external_legacy_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_normalized ON affiliates(normalized_email, org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_org_status ON affiliates(org_id, env_mode, status, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_org_time ON affiliates(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_parent_id ON affiliates(parent_affiliate_id, org_id) WHERE parent_affiliate_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_passport ON affiliates(creator_passport_id, org_id) WHERE creator_passport_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_pending ON affiliates(org_id, program_id, env_mode, created_at) WHERE status = 'pending'",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_portal_ip ON affiliates(last_portal_ip_subnet, program_id) WHERE last_portal_ip_subnet IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_affiliates_prog_status ON affiliates(program_id, org_id, env_mode, status)",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_customer_time ON attributed_clicks(customer_id, org_id, clicked_at) WHERE customer_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_ip_time ON attributed_clicks(clicked_at) WHERE ip_subnet_hash IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_link_time ON attributed_clicks(link_id, env_mode, clicked_at) WHERE link_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_org_time ON attributed_clicks(org_id, clicked_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_prog_time ON attributed_clicks(program_id, clicked_at)",
+  "CREATE INDEX IF NOT EXISTS idx_clicks_unclassified ON attributed_clicks(clicked_at) WHERE channel IS NULL",
+  "CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_id, action, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_auth_magic_links_org ON auth_magic_links(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_time ON auth_rate_limits(attempted_at)",
+  "CREATE INDEX IF NOT EXISTS idx_automation_triggers_org ON automation_triggers(org_id, program_id, event_type)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_invitation_inviter ON ba_invitation(inviter_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_invitation_org ON ba_invitation(organization_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_member_user ON ba_member(user_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_session_exp ON ba_session(expires_at)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_user_email_lower ON ba_user(LOWER(email))",
+  "CREATE INDEX IF NOT EXISTS idx_ba_verif_exp ON ba_verification(expires_at)",
+  "CREATE INDEX IF NOT EXISTS idx_ba_verif_ident ON ba_verification(identifier)",
+  "CREATE INDEX IF NOT EXISTS idx_billing_events_order ON billing_events(external_order_id, org_id) WHERE event_json IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_click_rollups_affiliate ON click_daily_rollups(affiliate_id, org_id, day_utc)",
+  "CREATE INDEX IF NOT EXISTS idx_click_rollups_day ON click_daily_rollups(org_id, env_mode, day_utc)",
+  "CREATE INDEX IF NOT EXISTS idx_comm_rules_program ON commission_rules(program_id, active, priority DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_aff_time ON commissions(affiliate_id, org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_bonus ON commissions(bonus_id) WHERE bonus_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_conversion ON commissions(conversion_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_item ON commissions(payout_item_id, org_id) WHERE payout_item_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_ledger_tx ON commissions(ledger_tx_id) WHERE ledger_tx_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_org_time ON commissions(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_aff_time ON conversions(affiliate_id, org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_alt_order_id ON conversions(alternate_order_id, org_id, program_id) WHERE alternate_order_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_click ON conversions(click_id) WHERE click_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_coupon ON conversions(coupon_id) WHERE coupon_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_customer ON conversions(customer_id, org_id, created_at) WHERE customer_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_held ON conversions(org_id, program_id, env_mode, created_at) WHERE status = 'flagged_hold'",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_order_id ON conversions(external_order_id, org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_org_time ON conversions(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_conversions_prog_status ON conversions(program_id, org_id, env_mode, status, matures_at)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_aff_status ON coupons(affiliate_id, org_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_code ON coupons(code, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_code_upper ON coupons(UPPER(code), org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_org_time ON coupons(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_safelink_expiry ON coupons(expires_at) WHERE status = 'active' AND is_safelink = 1",
+  "CREATE INDEX IF NOT EXISTS idx_coupons_stripe_promo_id ON coupons(stripe_promotion_code_id, org_id) WHERE stripe_promotion_code_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_creative_assets_org ON creative_assets(org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_creative_assets_program ON creative_assets(program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_campaign_apps_aff ON creator_campaign_applications(affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_campaign_apps_org ON creator_campaign_applications(org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_creator_campaigns_program ON creator_campaigns(program_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_creator_deliverables_aff ON creator_deliverables(affiliate_id, submitted_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_creator_deliverables_campaign ON creator_deliverables(campaign_id, affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_customer_aliases_customer ON customer_aliases(customer_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_customers_aff ON customers(affiliate_id, org_id, subscription_status)",
+  "CREATE INDEX IF NOT EXISTS idx_customers_apple_token_lower ON customers(org_id, program_id, LOWER(apple_app_account_token)) WHERE apple_app_account_token IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_click ON customers(click_id) WHERE click_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_client_token_lower ON customers(org_id, program_id, LOWER(client_apple_token_uuid)) WHERE client_apple_token_uuid IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_coupon ON customers(coupon_id) WHERE coupon_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_external ON customers(external_id, org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_customers_hash ON customers(normalized_email_hash, org_id, program_id) WHERE normalized_email_hash IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_org_time ON customers(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_customers_second_aff ON customers(secondary_affiliate_id, org_id) WHERE secondary_affiliate_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_customers_stripe_id ON customers(stripe_customer_id, org_id, program_id) WHERE stripe_customer_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_deal_regs_affiliate ON deal_registrations(affiliate_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_deal_regs_customer ON deal_registrations(converted_customer_id) WHERE converted_customer_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_deal_regs_hash ON deal_registrations(normalized_email_hash, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_deal_regs_prospect ON deal_registrations(LOWER(prospect_email), org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_email_deliveries_to ON email_deliveries(LOWER(to_email))",
+  "CREATE INDEX IF NOT EXISTS idx_fraud_flags_affiliate ON fraud_flags(affiliate_id) WHERE affiliate_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_fraud_flags_conversion ON fraud_flags(conversion_id, org_id) WHERE conversion_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_fraud_flags_coupon ON fraud_flags(coupon_id) WHERE coupon_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_fraud_flags_open ON fraud_flags(org_id, env_mode, created_at DESC) WHERE resolution = 'open'",
+  "CREATE INDEX IF NOT EXISTS idx_fraud_flags_org_time ON fraud_flags(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_imported_commissions_customer ON imported_commissions(customer_id) WHERE customer_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_imported_commissions_source ON imported_commissions(source_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_proj_bad_debt ON ledger_entries_projection(org_id, program_id, env_mode) WHERE account_code = 'BAD_DEBT_CLAWBACK_EXPENSE'",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_proj_org_seq ON ledger_entries_projection(org_id, tx_seq DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_ledger_proj_write_off ON ledger_entries_projection(account_code, org_id, program_id, env_mode) WHERE tx_type = 'bad_debt_writeoff'",
+  "CREATE INDEX IF NOT EXISTS idx_api_keys_creator ON local_api_keys(created_by_user_id) WHERE created_by_user_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_api_keys_org ON local_api_keys(org_id, key_type)",
+  "CREATE INDEX IF NOT EXISTS idx_api_keys_secret ON local_api_keys(secret_sha256_hex) WHERE secret_sha256_hex IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_migration_imports_org ON migration_imports(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_bonus_awards_affiliate ON milestone_bonus_awards(affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_bonus_awards_commission ON milestone_bonus_awards(commission_id)",
+  "CREATE INDEX IF NOT EXISTS idx_bonus_awards_org ON milestone_bonus_awards(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_milestone_bonuses_org ON milestone_bonuses(org_id, program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_operation_idempotency_org ON operation_idempotency(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_aliases_alias ON order_aliases(alias_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_order_aliases_conversion ON order_aliases(conversion_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_announcements_org ON partner_announcements(org_id, program_id, published_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_application_screenings_org ON partner_application_screenings(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_contract_accept_aff ON partner_contract_acceptances(affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_mcp_tokens_affiliate ON partner_mcp_tokens(affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_messages_aff ON partner_messages(affiliate_id, org_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_postback_deliveries_created ON partner_postback_deliveries(created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_postback_deliveries_org ON partner_postback_deliveries(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_postbacks_org ON partner_postbacks(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_retainers_org ON partner_retainers(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_partner_team_email ON partner_team_members(LOWER(email))",
+  "CREATE INDEX IF NOT EXISTS idx_partner_team_members_aff ON partner_team_members(affiliate_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_batches_open ON payout_batches(created_at) WHERE status IN ('awaiting_funding', 'processing')",
+  "CREATE INDEX IF NOT EXISTS idx_payout_items_affiliate ON payout_items(affiliate_id, org_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_items_batch_status ON payout_items(batch_id, org_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_items_org ON payout_items(org_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_items_sent ON payout_items(created_at) WHERE status = 'sent'",
+  "CREATE INDEX IF NOT EXISTS idx_payout_provider_webhooks_org ON payout_provider_webhooks(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_rail_configs_org ON payout_rail_configs(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_requests_item ON payout_requests(payout_item_id, org_id) WHERE payout_item_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_payout_requests_open ON payout_requests(org_id, requested_at DESC) WHERE status = 'requested'",
+  "CREATE INDEX IF NOT EXISTS idx_payout_requests_org_time ON payout_requests(org_id, requested_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_payout_requests_review ON payout_requests(processed_at) WHERE review_state = 'needs_review'",
+  "CREATE INDEX IF NOT EXISTS idx_pending_wh_refunds_alt ON pending_webhook_refunds(alternate_order_id, org_id) WHERE alternate_order_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_pending_wh_refunds_exp ON pending_webhook_refunds(expires_at)",
+  "CREATE INDEX IF NOT EXISTS idx_pending_wh_refunds_ext ON pending_webhook_refunds(external_order_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_portal_sso_jti_org ON portal_sso_jti_consumed(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_program_guardrails_org ON program_guardrails(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_referral_links_aff ON referral_links(affiliate_id, org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_referral_links_org_time ON referral_links(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_referral_links_slug_lower ON referral_links(org_id, LOWER(short_slug), program_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refund_events_conversion ON refund_events(conversion_id, org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_refund_events_org ON refund_events(org_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_retired_short_slugs_slug ON retired_short_slugs(short_slug)",
+  "CREATE INDEX IF NOT EXISTS idx_tax_edits_affiliate ON tax_1099_recipient_edits(affiliate_id)",
+  "CREATE INDEX IF NOT EXISTS idx_tax_edits_org ON tax_1099_recipient_edits(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_tax_payer_org ON tax_payer_profiles(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_team_invitations_email ON team_invitations(LOWER(email), org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_team_invitations_org ON team_invitations(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_trademark_tasks_org ON trademark_search_tasks(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_ep_time ON webhook_deliveries(endpoint_id, org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_org_time ON webhook_deliveries(org_id, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_retry_event ON webhook_deliveries(event_id, org_id) WHERE next_retry_at IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_source_deliveries_org ON webhook_source_deliveries(org_id)",
+  "CREATE INDEX IF NOT EXISTS idx_source_deliveries_payload ON webhook_source_deliveries(received_at) WHERE payload_json IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_workflow_runs_instance ON workflow_runs(cf_instance_id)",
+];
+
+/** Indexes replaced by the ones above (or never used by any query). Dropped from existing databases. */
+export const DATA_PLANE_RETIRED_INDEXES: string[] = [
+  "idx_affiliates_legacy",
+  "idx_affiliates_norm_email",
+  "idx_affiliates_org_email_lower",
+  "idx_affiliates_parent",
+  "idx_affiliates_program_status",
+  "idx_clicks_clicked_at",
+  "idx_clicks_customer",
+  "idx_clicks_expiry_cleanup",
+  "idx_clicks_link",
+  "idx_clicks_previous",
+  "idx_commissions_conv",
+  "idx_commissions_payout_item",
+  "idx_conversions_affiliate",
+  "idx_conversions_alt_order",
+  "idx_conversions_env_order",
+  "idx_conversions_maturation",
+  "idx_conversions_order",
+  "idx_coupons_affiliate",
+  "idx_coupons_stripe_promo",
+  "idx_customer_aliases_cus",
+  "idx_customers_affiliate",
+  "idx_customers_apple_token",
+  "idx_customers_client_apple_token",
+  "idx_customers_email_hash",
+  "idx_customers_secondary_aff",
+  "idx_customers_stripe",
+  "idx_order_aliases_conv",
+  "idx_partner_messages_thread",
+  "idx_payout_items_aff",
+  "idx_payout_items_batch",
+  "idx_referral_links_affiliate",
+  "idx_refund_events_conv",
+  "idx_webhook_deliveries_endpoint",
+];
+
 const initializedDataPlaneDbs = new WeakSet<object>();
 
 /**
- * Bump when the migration code below changes in a way the DDL text does not show. The fingerprint
- * of the DDL, this revision and the migration source decides whether a fresh worker instance must
- * run the full migration or can skip it with one lookup.
+ * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
+ * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-const DATA_PLANE_SCHEMA_REVISION = "2026-12-08.3";
-let dataPlaneSchemaFingerprint: string | null = null;
+export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.1";
+let dataPlaneSchemaVersion: string | null = null;
 
-function schemaFingerprint(text: string): string {
+/**
+ * "<revision>:<hash of the statements>", stored in the database so a cold start can skip the upgrade.
+ *
+ * Built only from data that is the same in every bundle. It used to include the upgrade function's own source
+ * (`toString()`); the bundler renames variables differently per Worker, so Workers sharing one database each
+ * saw a "different" schema and re-ran the whole upgrade over each other several times a day.
+ */
+export function schemaVersion(revision: string, statements: readonly string[]): string {
+  const text = statements.join("\n");
   let a = 0x811c9dc5;
   let b = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < text.length; i++) {
@@ -1450,21 +1638,50 @@ function schemaFingerprint(text: string): string {
     a = Math.imul(a ^ c, 0x01000193) >>> 0;
     b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
   }
-  return `${a.toString(16)}${b.toString(16)}`;
+  return `${revision}:${a.toString(16)}${b.toString(16)}`;
+}
+
+/**
+ * Whether the stored version needs no upgrade: the same one, or one written by newer code (during a rollout,
+ * and after a rollback, an older Worker must not run its older upgrade over a newer schema).
+ */
+export function schemaIsCurrent(stored: string | null | undefined, mine: string): boolean {
+  if (!stored) return false;
+  if (stored === mine) return true;
+  const parse = (v: string) => /^(\d{4}-\d{2}-\d{2})\.(\d+):/.exec(v);
+  const s = parse(stored);
+  const m = parse(mine);
+  if (!s || !m) return false;
+  return s[1]! > m[1]! || (s[1] === m[1] && Number(s[2]) > Number(m[2]));
+}
+
+/** Runs index statements together; if one can't run (an older, unusual database), the others still do. */
+export async function applyIndexStatements(db: D1Database, statements: readonly string[]): Promise<void> {
+  if (!statements.length) return;
+  await db.batch(statements.map((sql) => db.prepare(sql))).catch(async () => {
+    for (const sql of statements) {
+      await db
+        .prepare(sql)
+        .run()
+        .catch((err) => console.warn("[schema] index statement failed", sql.slice(0, 120), err instanceof Error ? err.message : String(err)));
+    }
+  });
 }
 
 export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   if (db && typeof db === "object" && initializedDataPlaneDbs.has(db)) {
     return;
   }
-  dataPlaneSchemaFingerprint ??= schemaFingerprint(
-    `${DATA_PLANE_SCHEMA_REVISION}\n${DATA_PLANE_DDL_STATEMENTS.join("\n")}\n${applyDataPlaneSchema.toString()}`,
-  );
-  const storedFingerprint = await db
+  dataPlaneSchemaVersion ??= schemaVersion(DATA_PLANE_SCHEMA_REVISION, [
+    ...DATA_PLANE_DDL_STATEMENTS,
+    ...DATA_PLANE_LOOKUP_INDEXES,
+    ...DATA_PLANE_RETIRED_INDEXES,
+  ]);
+  const stored = await db
     .prepare("SELECT value FROM data_plane_schema_meta WHERE key = 'fingerprint' LIMIT 1")
     .first<{ value: string }>()
     .catch(() => null);
-  if (storedFingerprint?.value === dataPlaneSchemaFingerprint) {
+  if (schemaIsCurrent(stored?.value, dataPlaneSchemaVersion)) {
     if (db && typeof db === "object") initializedDataPlaneDbs.add(db);
     return;
   }
@@ -1544,14 +1761,11 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE attributed_clicks ADD COLUMN device_type TEXT",
     "ALTER TABLE attributed_clicks ADD COLUMN device_os TEXT",
     "ALTER TABLE conversions ADD COLUMN click_id TEXT",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_customer ON attributed_clicks(org_id, customer_id, clicked_at) WHERE customer_id IS NOT NULL",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_previous ON attributed_clicks(previous_click_id) WHERE previous_click_id IS NOT NULL",
     // Click retention: raw clicks no customer or sale depends on are deleted after the program's
     // retention (program_guardrails.click_retention_months, default in service.ts); their count is kept
     // on the link (archived_clicks) and in the daily rollups.
     "ALTER TABLE referral_links ADD COLUMN archived_clicks INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE program_guardrails ADD COLUMN click_retention_months INTEGER",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_clicked_at ON attributed_clicks(clicked_at)",
     // The click behind a sale, kept on the sale as attribution evidence after raw clicks are deleted.
     "ALTER TABLE conversions ADD COLUMN click_evidence_json TEXT",
     // Traffic channel of each click (GA4 default channel group order; core/channels.ts) and the rules version.
@@ -1731,19 +1945,20 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     )
     .run()
     .catch(() => {});
-  await db
-    .prepare(
-      "CREATE INDEX IF NOT EXISTS idx_conversions_alt_order ON conversions(org_id, program_id, env_mode, alternate_order_id) WHERE alternate_order_id IS NOT NULL",
-    )
-    .run()
-    .catch(() => {});
+
+  // What each table looks like now, read once: every lookup in sqlite_master reads all of it.
+  const tableSql = new Map(
+    (
+      await db
+        .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+        .all<{ name: string; sql: string | null }>()
+        .catch(() => ({ results: [] as Array<{ name: string; sql: string | null }> }))
+    ).results.map((t) => [t.name, t.sql ?? ""] as const),
+  );
 
   // Upgrade legacy payout_batches CHECK constraint if missing 'self_managed_api'
-  const pbSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payout_batches'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (pbSqlRow?.sql && !pbSqlRow.sql.includes("self_managed_api")) {
+  const pbSql = tableSql.get("payout_batches");
+  if (pbSql && !pbSql.includes("self_managed_api")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -1783,11 +1998,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy milestone_bonus_awards if still constrained by UNIQUE(bonus_id, affiliate_id) without award_period_key
-  const mbaSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'milestone_bonus_awards'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (mbaSqlRow?.sql && /UNIQUE\s*\(\s*bonus_id\s*,\s*affiliate_id\s*\)/i.test(mbaSqlRow.sql)) {
+  const mbaSql = tableSql.get("milestone_bonus_awards");
+  if (mbaSql && /UNIQUE\s*\(\s*bonus_id\s*,\s*affiliate_id\s*\)/i.test(mbaSql)) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -1817,11 +2029,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy fraud_flags CHECK constraint if missing 'voided_refunded'
-  const ffSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fraud_flags'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (ffSqlRow?.sql && !ffSqlRow.sql.includes("voided_refunded")) {
+  const ffSql = tableSql.get("fraud_flags");
+  if (ffSql && !ffSql.includes("voided_refunded")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -1851,11 +2060,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy billing_connectors CHECK constraint if missing 'adapty', 'woocommerce', 'polar', 'custom' or 'chargebee'
-  const bcSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'billing_connectors'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (bcSqlRow?.sql && (!bcSqlRow.sql.includes("adapty") || !bcSqlRow.sql.includes("woocommerce") || !bcSqlRow.sql.includes("polar") || !bcSqlRow.sql.includes("'custom'") || !bcSqlRow.sql.includes("'chargebee'"))) {
+  const bcSql = tableSql.get("billing_connectors");
+  if (bcSql && (!bcSql.includes("adapty") || !bcSql.includes("woocommerce") || !bcSql.includes("polar") || !bcSql.includes("'custom'") || !bcSql.includes("'chargebee'"))) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -1881,11 +2087,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy referral_links CHECK constraint if missing 'safelink'
-  const rlSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'referral_links'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (rlSqlRow?.sql && !rlSqlRow.sql.includes("safelink")) {
+  const rlSql = tableSql.get("referral_links");
+  if (rlSql && !rlSql.includes("safelink")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -1914,11 +2117,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy affiliates CHECK constraint if missing 'crypto_usdc' / 'ach' / 'stripe_customer_credit'
-  const affSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliates'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (affSqlRow?.sql && (!affSqlRow.sql.includes("crypto_usdc") || !affSqlRow.sql.includes("stripe_customer_credit"))) {
+  const affSql = tableSql.get("affiliates");
+  if (affSql && (!affSql.includes("crypto_usdc") || !affSql.includes("stripe_customer_credit"))) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2002,11 +2202,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy customers CHECK constraint if missing 'deal_registration'
-  const cusSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'customers'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (cusSqlRow?.sql && !cusSqlRow.sql.includes("deal_registration")) {
+  const cusSql = tableSql.get("customers");
+  if (cusSql && !cusSql.includes("deal_registration")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2079,11 +2276,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy affiliate_balances_projection to composite PRIMARY KEY (affiliate_id, env_mode)
-  const abpSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_balances_projection'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (abpSqlRow?.sql && /affiliate_id\s+TEXT\s+NOT\s+NULL\s+PRIMARY\s+KEY/i.test(abpSqlRow.sql)) {
+  const abpSql = tableSql.get("affiliate_balances_projection");
+  if (abpSql && /affiliate_id\s+TEXT\s+NOT\s+NULL\s+PRIMARY\s+KEY/i.test(abpSql)) {
     await db
       .batch([
         db.prepare(`CREATE TABLE IF NOT EXISTS affiliate_balances_projection_v2 (
@@ -2116,11 +2310,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy payout_requests CHECK constraint if missing 'canceled'
-  const prSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payout_requests'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (prSqlRow?.sql && !prSqlRow.sql.includes("'canceled'")) {
+  const prSql = tableSql.get("payout_requests");
+  if (prSql && !prSql.includes("'canceled'")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2179,20 +2370,17 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     .catch(() => {});
 
   // Upgrade legacy deal_registrations table losslessly if missing normalized_email_hash or 'submitted' status
-  const drSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'deal_registrations'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (drSqlRow?.sql && (!drSqlRow.sql.includes("normalized_email_hash") || !drSqlRow.sql.includes("submitted"))) {
+  const drSql = tableSql.get("deal_registrations");
+  if (drSql && (!drSql.includes("normalized_email_hash") || !drSql.includes("submitted"))) {
     const hashColExpr =
-      drSqlRow.sql.includes("normalized_email_hash") && drSqlRow.sql.includes("normalized_prospect_email")
+      drSql.includes("normalized_email_hash") && drSql.includes("normalized_prospect_email")
         ? "COALESCE(NULLIF(normalized_email_hash, ''), NULLIF(normalized_prospect_email, ''), prospect_email)"
-        : drSqlRow.sql.includes("normalized_email_hash")
+        : drSql.includes("normalized_email_hash")
           ? "COALESCE(NULLIF(normalized_email_hash, ''), prospect_email)"
-          : drSqlRow.sql.includes("normalized_prospect_email")
+          : drSql.includes("normalized_prospect_email")
             ? "COALESCE(NULLIF(normalized_prospect_email, ''), prospect_email)"
             : "prospect_email";
-    const updatedColExpr = drSqlRow.sql.includes("updated_at") ? "COALESCE(updated_at, created_at)" : "created_at";
+    const updatedColExpr = drSql.includes("updated_at") ? "COALESCE(updated_at, created_at)" : "created_at";
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2265,11 +2453,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy affiliate_tax_profiles CHECK constraint if missing 'DAC7' (preserving llc_tax_classification & all columns)
-  const atpSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_tax_profiles'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (atpSqlRow?.sql && !atpSqlRow.sql.includes("DAC7")) {
+  const atpSql = tableSql.get("affiliate_tax_profiles");
+  if (atpSql && !atpSql.includes("DAC7")) {
     const atpInfo = await db
       .prepare("PRAGMA table_info(affiliate_tax_profiles)")
       .all<{ name: string }>()
@@ -2336,11 +2521,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy payout_webhook_events from global event_id PK to tenant-scoped PRIMARY KEY (org_id, provider, event_id)
-  const pweSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payout_webhook_events'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (pweSqlRow?.sql && !/PRIMARY\s+KEY\s*\(\s*org_id\s*,\s*provider\s*,\s*event_id\s*\)/i.test(pweSqlRow.sql)) {
+  const pweSql = tableSql.get("payout_webhook_events");
+  if (pweSql && !/PRIMARY\s+KEY\s*\(\s*org_id\s*,\s*provider\s*,\s*event_id\s*\)/i.test(pweSql)) {
     await db
       .batch([
         db.prepare(`CREATE TABLE IF NOT EXISTS payout_webhook_events_v2 (
@@ -2375,11 +2557,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy migration_imports CHECK constraint if missing 'lemonsqueezy'
-  const miSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'migration_imports'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (miSqlRow?.sql && !miSqlRow.sql.includes("lemonsqueezy")) {
+  const miSql = tableSql.get("migration_imports");
+  if (miSql && !miSql.includes("lemonsqueezy")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2409,11 +2588,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   // Upgrade legacy admin_users CHECK constraint if missing 'viewer'
-  const auSqlRow = await db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'admin_users'")
-    .first<{ sql?: string }>()
-    .catch(() => null);
-  if (auSqlRow?.sql && !auSqlRow.sql.includes("'viewer'")) {
+  const auSql = tableSql.get("admin_users");
+  if (auSql && !auSql.includes("'viewer'")) {
     await db
       .batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
@@ -2444,11 +2620,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
   }
 
   if (db && typeof db === "object") {
-    const convSqlRow = await db
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'conversions'")
-      .first<{ sql?: string }>()
-      .catch(() => null);
-    if (convSqlRow?.sql && !convSqlRow.sql.includes("'lead'")) {
+    const convSql = tableSql.get("conversions");
+    if (convSql && !convSql.includes("'lead'")) {
       await db.batch([
         db.prepare("PRAGMA defer_foreign_keys = ON"),
         db.prepare(`CREATE TABLE IF NOT EXISTS conversions_v2 (
@@ -2559,6 +2732,12 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
         ),
       ])
       .catch(() => {});
+    // Last, so an index lost to a table rebuild above is created again and the replaced ones really go.
+    await applyIndexStatements(db, [
+      ...DATA_PLANE_DDL_STATEMENTS.filter((sql) => /^\s*CREATE\s+(UNIQUE\s+)?INDEX/i.test(sql)),
+      ...DATA_PLANE_LOOKUP_INDEXES,
+      ...DATA_PLANE_RETIRED_INDEXES.map((name) => `DROP INDEX IF EXISTS ${name}`),
+    ]);
     // Record the schema this code produced so later cold starts can skip the migration.
     await db
       .batch([
@@ -2569,7 +2748,7 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
           .prepare(
             "INSERT INTO data_plane_schema_meta (key, value, updated_at) VALUES ('fingerprint', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
           )
-          .bind(dataPlaneSchemaFingerprint, Date.now()),
+          .bind(dataPlaneSchemaVersion, Date.now()),
       ])
       .catch(() => {});
     initializedDataPlaneDbs.add(db);

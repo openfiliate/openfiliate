@@ -1907,7 +1907,7 @@ export async function handleMcpRequest(
           .then((r) => r.results),
         db
           .prepare(
-            "SELECT id, program_id, conversion_id, rule_code, risk_points, resolution, created_at FROM fraud_flags WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND resolution = 'open' AND (? IS NULL OR program_id = ?) LIMIT 25",
+            "SELECT id, program_id, conversion_id, rule_code, risk_points, resolution, created_at FROM fraud_flags WHERE org_id = ? AND env_mode = ? AND resolution = 'open' AND (? IS NULL OR program_id = ?) LIMIT 25",
           )
           .bind(ctx.orgId, ctx.envMode, rp, rp)
           .all()
@@ -1934,7 +1934,7 @@ export async function handleMcpRequest(
           .then((r) => r.results),
         db
           .prepare(
-            "SELECT id, program_id, affiliate_id, company_name, prospect_email, estimated_value_minor, status, created_at FROM deal_registrations WHERE org_id = ? AND COALESCE(env_mode, 'live') = ? AND status IN ('submitted', 'pending') AND (? IS NULL OR program_id = ?) LIMIT 25",
+            "SELECT id, program_id, affiliate_id, company_name, prospect_email, estimated_value_minor, status, created_at FROM deal_registrations WHERE org_id = ? AND env_mode = ? AND status IN ('submitted', 'pending') AND (? IS NULL OR program_id = ?) LIMIT 25",
           )
           .bind(ctx.orgId, ctx.envMode, rp, rp)
           .all()
@@ -2243,14 +2243,14 @@ export async function handleMcpRequest(
                     COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor, COALESCE(SUM(net_basis_amount_minor), 0) as net_minor
              FROM conversions
              WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided')
-               AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)
+               AND created_at >= COALESCE(?, ?, 0) AND created_at < COALESCE(?, ?, 9007199254740991)
              GROUP BY channel`,
           )
           .bind(ctx.orgId, programId, ctx.envMode, fromMs, fromMs, toMs, toMs)
           .all();
         const trials = await db
           .prepare(
-            "SELECT subscription_status, COUNT(*) as cnt FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?) GROUP BY subscription_status",
+            "SELECT subscription_status, COUNT(*) as cnt FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND created_at >= COALESCE(?, ?, 0) AND created_at < COALESCE(?, ?, 9007199254740991) GROUP BY subscription_status",
           )
           .bind(ctx.orgId, programId, ctx.envMode, fromMs, fromMs, toMs, toMs)
           .all();
@@ -2599,7 +2599,7 @@ export async function handleMcpRequest(
           .prepare(
             `SELECT id, conversion_id, coupon_id, affiliate_id, rule_code, risk_points, evidence_json, resolution, created_at
              FROM fraud_flags
-             WHERE org_id = ? AND program_id = ? AND COALESCE(env_mode, 'live') = ? AND resolution = 'open'
+             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND resolution = 'open'
              ORDER BY created_at DESC LIMIT ? OFFSET ?`,
           )
           .bind(ctx.orgId, programId, ctx.envMode, limit + 1, offset)
@@ -3199,7 +3199,7 @@ export async function handleMcpRequest(
         if (!customerId && !externalId) throw new McpToolError("invalid_arguments", "Send `customerId` or `customerExternalId`. Nothing was changed.");
         if (!customerId) {
           const row = await db
-            .prepare("SELECT id FROM customers WHERE org_id = ? AND env_mode = ? AND external_id = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1")
+            .prepare("SELECT id FROM customers WHERE +org_id = ? AND +env_mode = ? AND external_id = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1")
             .bind(ctx.orgId, ctx.envMode, externalId, programArg, programArg)
             .first<{ id: string }>();
           customerId = row?.id ?? "";
