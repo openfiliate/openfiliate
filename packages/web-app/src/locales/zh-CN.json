@@ -3123,7 +3123,9 @@
     "rHousePromo": "买家使用了你自己的优惠码，而该计划不为此支付佣金。",
     "rSku": "该商品不计佣金。",
     "rFraud": "该客户在欺诈审核中被拒绝。",
-    "rTestOnLive": "这是测试事件，但该连接只接收正式事件。"
+    "rTestOnLive": "这是测试事件，但该连接只接收正式事件。",
+    "replayAll": "全部重新处理",
+    "replayAllDone": "已计入：{{credited}} / {{total}}"
   },
   "navDesc": {
     "home": "完成设置，查看需要处理的事项和计划的运行情况。",

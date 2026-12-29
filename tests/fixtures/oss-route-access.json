@@ -1130,6 +1130,9 @@
   "GET /v1/billing-events": {
     "class": "merchant"
   },
+  "POST /v1/billing-events/replay": {
+    "class": "merchant"
+  },
   "POST /v1/billing-events/:id/replay": {
     "class": "merchant"
   },

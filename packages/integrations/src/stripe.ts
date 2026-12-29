@@ -682,7 +682,13 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
     };
   }
 
-  if (type === "charge.dispute.created") {
+  const disputeStatus = type.startsWith("charge.dispute.") ? String(dataObj.status ?? "").toLowerCase() : "";
+  // `warning_*` is an inquiry: the bank asks a question and no money moves, so the commission stays. If it
+  // becomes a chargeback, `funds_withdrawn` (or closing as lost) takes it back.
+  if (type.startsWith("charge.dispute.") && disputeStatus.startsWith("warning_")) {
+    return { kind: "noop", provider: "stripe", reason: `dispute_inquiry:${disputeStatus}` };
+  }
+  if (type === "charge.dispute.created" || type === "charge.dispute.funds_withdrawn" || (type === "charge.dispute.closed" && disputeStatus === "lost")) {
     const refundCurrency = typeof dataObj.currency === "string" && dataObj.currency ? dataObj.currency.trim().toUpperCase() : "USD";
     const amount = normalizeStripeMinor(dataObj.amount, refundCurrency);
     const chargeId = extractStripeId(dataObj.charge);
@@ -697,7 +703,8 @@ export function parseStripeWebhook(payload: Record<string, unknown>): Normalized
       kind: "refund_or_dispute",
       provider: "stripe",
       envMode,
-      externalEventId: eventId,
+      // One dispute takes the commission back once, whichever of its events arrive.
+      externalEventId: extractStripeId(dataObj) ? `stripe_dispute_${extractStripeId(dataObj)}` : eventId,
       externalOrderId: chargeId ?? piId ?? String(dataObj.id ?? eventId),
       alternateOrderId: piId,
       refundAmountMinor: amount,

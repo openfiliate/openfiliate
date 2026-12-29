@@ -610,7 +610,7 @@ export async function fetchGooglePlaySubscriptionV2(opts: {
       { redirect: "manual", headers: { Authorization: `Bearer ${accessToken}` } },
     );
     if (!subRes.ok) {
-      if (opts.throwOnTransientError && (subRes.status >= 500 || subRes.status === 429 || subRes.status === 401)) {
+      if (opts.throwOnTransientError && (subRes.status >= 500 || subRes.status === 429 || subRes.status === 401 || subRes.status === 403)) {
         throw new Error(`Google Play subscriptionsv2.get failed (HTTP ${subRes.status})`);
       }
       return undefined;
@@ -691,7 +691,7 @@ export async function fetchGooglePlayProductPurchase(opts: {
       { redirect: "manual", headers: { Authorization: `Bearer ${accessToken}` } },
     );
     if (!prodRes.ok) {
-      if (opts.throwOnTransientError && (prodRes.status >= 500 || prodRes.status === 429 || prodRes.status === 401)) {
+      if (opts.throwOnTransientError && (prodRes.status >= 500 || prodRes.status === 429 || prodRes.status === 401 || prodRes.status === 403)) {
         throw new Error(`Google Play products.get failed (HTTP ${prodRes.status})`);
       }
       return undefined;
@@ -911,12 +911,12 @@ export function parseAppleAppStoreV2Webhook(
 
   const envRaw = String(data.environment ?? txInfo.environment ?? "Production").toLowerCase();
   const envMode = envRaw === "production" ? "live" : "test";
+  // What happened to a purchase later (refund, expiry, failed renewal) is dated by the notification.
+  const occurredAtMs = typeof notification.signedDate === "number" && Number.isFinite(notification.signedDate) ? notification.signedDate : Date.now();
   const timestampMs =
     typeof txInfo.purchaseDate === "number" && Number.isFinite(txInfo.purchaseDate)
       ? txInfo.purchaseDate
-      : typeof notification.signedDate === "number" && Number.isFinite(notification.signedDate)
-        ? notification.signedDate
-        : Date.now();
+      : occurredAtMs;
 
   const originalTxId = typeof txInfo.originalTransactionId === "string" ? txInfo.originalTransactionId : null;
   const txId = String(txInfo.transactionId ?? originalTxId ?? eventId);
@@ -944,7 +944,10 @@ export function parseAppleAppStoreV2Webhook(
   const estimatedTaxMinor = vatBps > 0 ? Math.round((grossMinor * vatBps) / (10_000 + vatBps)) : 0;
   const storeFeeMinor = Math.round(((grossMinor - estimatedTaxMinor) * defaultStoreFeeBps) / 10_000);
 
+  // An upgrade starts, and is charged, right away; a downgrade waits for the next renewal (`DID_RENEW`).
+  const isImmediateUpgrade = notifType === "DID_CHANGE_RENEWAL_PREF" && subtype === "UPGRADE";
   if (
+    isImmediateUpgrade ||
     notifType === "SUBSCRIBED" ||
     notifType === "DID_RENEW" ||
     notifType === "OFFER_REDEEMED" ||
@@ -1007,7 +1010,7 @@ export function parseAppleAppStoreV2Webhook(
       refundCurrency: currency,
       fullRefund: true,
       reason: `apple_${notifType.toLowerCase()}`,
-      timestampMs,
+      timestampMs: occurredAtMs,
     };
   }
 
@@ -1019,7 +1022,7 @@ export function parseAppleAppStoreV2Webhook(
       externalEventId: eventId,
       externalOrderId: txId,
       reason: "apple_refund_reversed",
-      timestampMs,
+      timestampMs: occurredAtMs,
     };
   }
 
@@ -1033,7 +1036,7 @@ export function parseAppleAppStoreV2Webhook(
         customerExternalId: appAccountToken ?? originalTxId,
         appleOriginalTransactionId: originalTxId,
         isAutoRenewDisabledOnly: true,
-        timestampMs,
+        timestampMs: occurredAtMs,
       };
     }
     return { kind: "noop", provider: "apple_app_store", reason: `renewal_status:${subtype || "enabled"}` };
@@ -1047,7 +1050,7 @@ export function parseAppleAppStoreV2Webhook(
       externalEventId: eventId,
       customerExternalId: appAccountToken ?? originalTxId,
       appleOriginalTransactionId: originalTxId,
-      timestampMs,
+      timestampMs: occurredAtMs,
     };
   }
 
@@ -1059,7 +1062,7 @@ export function parseAppleAppStoreV2Webhook(
       externalEventId: eventId,
       customerExternalId: appAccountToken ?? originalTxId,
       appleOriginalTransactionId: originalTxId,
-      timestampMs,
+      timestampMs: occurredAtMs,
     };
   }
 
@@ -1305,6 +1308,7 @@ export function parseGooglePlayRtdnWebhook(
     const otpOrderId = enrichedPurchase?.orderId ?? String(oneTimeNotif.purchaseToken ?? eventId);
     const otpCustomerId = resolvedAccountId ?? String(oneTimeNotif.purchaseToken ?? eventId);
     // 1 = ONE_TIME_PRODUCT_PURCHASED, 2 = ONE_TIME_PRODUCT_CANCELED
+    if (otpType === 1 && !enrichedPurchase) return { kind: "noop", provider: "google_play", reason: "purchase_lookup_unavailable" };
     if (otpType === 1 && otpGrossMinor > 0) {
       return {
         kind: "payment_succeeded",
@@ -1360,6 +1364,8 @@ export function parseGooglePlayRtdnWebhook(
 
   // 4 = SUBSCRIPTION_PURCHASED, 2 = SUBSCRIPTION_RENEWED, 1 = SUBSCRIPTION_RECOVERED, 7 = SUBSCRIPTION_RESTARTED
   if (notifType === 4 || notifType === 2 || notifType === 1 || notifType === 7) {
+    // Google's message carries no price: without the lookup a paid purchase would look like a free trial.
+    if (!enrichedPurchase) return { kind: "noop", provider: "google_play", reason: "purchase_lookup_unavailable" };
     const gpOfferId = typeof enrichedPurchase?.offerId === "string" && enrichedPurchase.offerId.trim()
       ? enrichedPurchase.offerId.trim()
       : null;

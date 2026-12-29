@@ -1,8 +1,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { Hono } from "hono";
-import { createId } from "@openfiliate/core";
+import { createId, type TenantContext } from "@openfiliate/core";
 import type { NormalizedBillingEvent } from "@openfiliate/integrations";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
+import type { OpenFiliateService } from "./service.js";
 
 /**
  * What happened to each event a connected billing provider sent (Stripe, RevenueCat, Paddle…), so a sale that
@@ -11,6 +12,7 @@ import type { ExtendedRouteHelpers } from "./extended-routes.js";
  * again from here:
  *   GET  /v1/billing-events             newest first, one row per provider event
  *   POST /v1/billing-events/:id/replay  process a sale again after fixing its cause
+ *   POST /v1/billing-events/replay      the same for every one still waiting, in batches
  *
  * The event itself (it can hold customer details) is stored only while it can be replayed, for 30 days at most.
  */
@@ -125,6 +127,27 @@ type Row = {
   updated_at: number;
 };
 
+const REPLAY_BATCH = 20;
+
+async function replayRow(db: D1Database, service: OpenFiliateService, ctx: TenantContext, row: Row): Promise<{ outcome: BillingEventOutcome; reason: string | null }> {
+  const event = JSON.parse(row.event_json!) as NormalizedBillingEvent;
+  const connector = { id: row.connector_id, org_id: ctx.orgId, program_id: row.program_id };
+  let result: IngestResult;
+  try {
+    result = (await service.ingestBillingEvent(db, ctx, row.program_id, event)) as IngestResult;
+  } catch (err) {
+    await recordBillingEvent(db, row.provider, connector, event, null, err);
+    throw err;
+  }
+  await recordBillingEvent(db, row.provider, connector, event, result);
+  const { outcome } = billingEventOutcome(event, result);
+  if (outcome === "duplicate") {
+    // The sale was recorded some other way (the provider's retry, or by hand): nothing left to replay.
+    await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
+  }
+  return { outcome, reason: result.reason ?? null };
+}
+
 export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
   const { initRequest } = helpers;
 
@@ -178,21 +201,42 @@ export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRout
     if (!row.event_json) {
       return c.json({ error: { code: "not_replayable", message: "This event was already handled, or there is nothing to credit it to" } }, 409);
     }
-    const event = JSON.parse(row.event_json) as NormalizedBillingEvent;
-    const connector = { id: row.connector_id, org_id: ctx.orgId, program_id: row.program_id };
-    let result: IngestResult;
-    try {
-      result = (await service.ingestBillingEvent(db, ctx, row.program_id, event)) as IngestResult;
-    } catch (err) {
-      await recordBillingEvent(db, row.provider, connector, event, null, err);
-      throw err;
+    return c.json({ data: await replayRow(db, service, ctx, row) });
+  });
+
+  // Oldest first, a batch at a time: a sale comes before its renewals. Call again with `nextCursor` until it is null.
+  app.post("/v1/billing-events/replay", async (c) => {
+    const { ctx, db, service } = await initRequest(c.req.raw);
+    const body = (await c.req.json().catch(() => ({}))) as { programId?: unknown; provider?: unknown; cursor?: unknown };
+    const requested = typeof body.programId === "string" ? body.programId : "";
+    const restricted = ctx.restrictedProgramId ?? "";
+    if (restricted && requested && requested !== restricted) {
+      return c.json({ error: { code: "forbidden_program_scope", message: "Credential is restricted to another program" } }, 403);
     }
-    await recordBillingEvent(db, row.provider, connector, event, result);
-    const { outcome } = billingEventOutcome(event, result);
-    if (outcome === "duplicate") {
-      // The sale was recorded some other way (the provider's retry, or by hand): nothing left to replay.
-      await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
+    const programId = restricted || requested;
+    const provider = typeof body.provider === "string" ? body.provider : "";
+    const [afterAt, afterId] = typeof body.cursor === "string" && /^\d+:\w+$/.test(body.cursor) ? body.cursor.split(":") : ["0", ""];
+    const rows = (
+      await db
+        .prepare(
+          `SELECT * FROM billing_events
+           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND event_json IS NOT NULL
+             AND (received_at > ? OR (received_at = ? AND id > ?))
+           ORDER BY received_at, id LIMIT ?`,
+        )
+        .bind(ctx.orgId, ctx.envMode, programId, programId, provider, provider, Number(afterAt), Number(afterAt), afterId!, REPLAY_BATCH)
+        .all<Row>()
+    ).results;
+    let credited = 0;
+    for (const row of rows) {
+      // An earlier one in this batch may have settled this order already.
+      const open = await db.prepare("SELECT event_json FROM billing_events WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).first<{ event_json: string | null }>();
+      if (!open?.event_json) continue;
+      // One event that fails is logged with its error and doesn't stop the others.
+      const res = await replayRow(db, service, ctx, row).catch(() => null);
+      if (res?.outcome === "credited") credited += 1;
     }
-    return c.json({ data: { outcome, reason: result.reason ?? null } });
+    const last = rows[rows.length - 1];
+    return c.json({ data: { processed: rows.length, credited, nextCursor: last && rows.length === REPLAY_BATCH ? `${last.received_at}:${last.id}` : null } });
   });
 }

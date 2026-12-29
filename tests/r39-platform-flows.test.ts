@@ -247,6 +247,72 @@ describe("Platform flows (self-host): competitor import, partner email settings,
     expect(bad.status).toBe(400);
   });
 
+  it("a webhook endpoint can be down for a day, or paused, without missing an event", async () => {
+    const { call, sq, db, signingSecret } = await harness();
+    const { OpenFiliateService, WEBHOOK_MAX_ATTEMPTS, WEBHOOK_HOLD_MS } = await import("../packages/api-engine/src/index.ts");
+    const service = new OpenFiliateService({ SIGNING_SECRET: signingSecret } as never, { email: { sendEmail: async () => ({ ok: true }) } } as never);
+    const ctx = { orgId: "org_default", envMode: "live" } as never;
+    const add = async (host: string) => String((await call("/v1/webhooks", { body: { url: `https://${host}.example.com/of`, subscribedEvents: ["*"] } })).json.id);
+    const [down, fine] = [await add("down"), await add("fine")];
+    let reply = 503;
+    const got: Record<string, string[]> = { down: [], fine: [] };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(input)).hostname.split(".")[0]!;
+      const status = host === "down" ? reply : 200;
+      if (status === 200) got[host]?.push(String((JSON.parse(String(init?.body)) as { data: { n: number } }).data.n));
+      return new Response("", { status });
+    });
+    const emit = (n: number) => service.emitOutboundEvent(db, ctx, "", "conversion.created", { n });
+    const nextDue = () => (sq.prepare("SELECT MIN(next_retry_at) AS t FROM webhook_deliveries WHERE next_retry_at IS NOT NULL").get() as { t: number | null }).t;
+    const endpoint = (id: string) => sq.prepare("SELECT status, consecutive_failures AS f FROM webhook_endpoints WHERE id = ?").get(id) as { status: string; f: number };
+    try {
+      // Down for good: attempts are spread over more than a day, then it stops.
+      await emit(1);
+      let waited = 0;
+      let attempts = 1;
+      for (let due = nextDue(); due; due = nextDue()) {
+        waited += due - Date.now();
+        await service.retryDueWebhooks(db, due);
+        attempts++;
+      }
+      expect(attempts).toBe(WEBHOOK_MAX_ATTEMPTS);
+      expect(waited / 3_600_000).toBeGreaterThan(24);
+      expect(sq.prepare("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE endpoint_id = ? AND status = 'failed_permanent'").get(down)).toEqual({ n: 1 });
+
+      // Paused after repeated failures: new events wait in the log and nothing is sent yet.
+      while (endpoint(down).status === "active") await service.recordWebhookOutcome(db, "org_default", down, { ok: false, httpStatus: 503 });
+      expect(endpoint(down).status).toBe("paused_failing");
+      for (const n of [2, 3, 4]) await emit(n);
+      expect(sq.prepare("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE endpoint_id = ? AND status = 'retrying' AND http_status IS NULL").get(down)).toEqual({ n: 3 });
+      // Each sweep tries a single waiting event.
+      expect(await service.retryDueWebhooks(db, Date.now() + 1)).toEqual({ retried: 1, delivered: 0 });
+      // It works again: the first success turns it back on, the next sweep sends the rest.
+      reply = 200;
+      expect(await service.retryDueWebhooks(db, Date.now() + 1)).toEqual({ retried: 1, delivered: 1 });
+      expect(endpoint(down)).toEqual({ status: "active", f: 0 });
+      await service.retryDueWebhooks(db, Date.now() + 3_600_000);
+      expect([...got.down!].sort()).toEqual(["2", "3", "4"]);
+      expect(got.fine).toEqual(["1", "2", "3", "4"]);
+
+      // 410 Gone: kept, but never tried by itself; after 7 days it is closed (replay by hand still works).
+      reply = 410;
+      await emit(5);
+      expect(endpoint(down).status).toBe("paused_failing");
+      await emit(6);
+      expect(await service.retryDueWebhooks(db, Date.now() + 3_600_000)).toEqual({ retried: 0, delivered: 0 });
+      await service.retryDueWebhooks(db, Date.now() + WEBHOOK_HOLD_MS + 3_600_000);
+      expect(nextDue()).toBeNull();
+      // Paused for longer than events are kept: no more are stored.
+      sq.prepare("UPDATE webhook_endpoints SET paused_at = 1 WHERE id = ?").run(down);
+      await emit(7);
+      expect(sq.prepare("SELECT COUNT(*) AS n FROM webhook_deliveries WHERE endpoint_id = ? AND payload_json LIKE '%\"n\":7%'").get(down)).toEqual({ n: 0 });
+      expect(got.fine).toHaveLength(7);
+      expect(endpoint(fine).status).toBe("active");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("turns a webhook paused after failures back on", async () => {
     const { call, sq } = await harness();
     const wh = await call("/v1/webhooks", { body: { url: "https://hooks.example.com/of", subscribedEvents: ["*"] } });

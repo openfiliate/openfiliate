@@ -139,6 +139,35 @@ describe("r36: Stripe parser attribution", () => {
     expect(cancel).toMatchObject({ kind: "subscription_canceled", stripeCustomerId: "cus_Qx2" });
   });
 
+  it("a dispute inquiry moves no money: commission is taken back only by a chargeback, once per dispute", () => {
+    const dispute = (type: string, status: string) =>
+      parseStripeWebhook({ id: `evt_${type}_${status}`, type, created: 1765180800, data: { object: { id: "dp_9", charge: "ch_9", payment_intent: "pi_9", currency: "usd", amount: 4500, status } } });
+    for (const [type, status] of [["charge.dispute.created", "warning_needs_response"], ["charge.dispute.closed", "warning_closed"]] as const) {
+      expect(dispute(type, status)).toMatchObject({ kind: "noop", reason: `dispute_inquiry:${status}` });
+    }
+    // An inquiry that turned into a chargeback, and an ordinary chargeback: every event names the same dispute.
+    const taken = [dispute("charge.dispute.created", "needs_response"), dispute("charge.dispute.funds_withdrawn", "needs_response"), dispute("charge.dispute.closed", "lost")];
+    for (const ev of taken) expect(ev).toMatchObject({ kind: "refund_or_dispute", isDispute: true, externalOrderId: "ch_9", externalEventId: "stripe_dispute_dp_9" });
+    expect(dispute("charge.dispute.closed", "won")).toMatchObject({ kind: "dispute_won", externalOrderId: "ch_9" });
+  });
+
+  it("App Store: an immediate upgrade is a sale, a downgrade isn't yet, and later events carry their own date", () => {
+    const bought = 1765180800000;
+    const later = bought + 20 * 86_400_000;
+    const note = (notificationType: string, subtype = "") =>
+      parseAppleAppStoreV2Webhook({
+        notificationType,
+        subtype,
+        notificationUUID: `n_${notificationType}_${subtype}`,
+        signedDate: later,
+        data: { environment: "Production", transactionInfo: { transactionId: "200", originalTransactionId: "100", productId: "pro_year", purchaseDate: bought, price: 49990, currency: "USD" } },
+      });
+    expect(note("DID_CHANGE_RENEWAL_PREF", "UPGRADE")).toMatchObject({ kind: "payment_succeeded", eventKind: "upgrade", externalOrderId: "200", grossAmountMinor: 4999, timestampMs: bought });
+    for (const subtype of ["DOWNGRADE", ""]) expect(note("DID_CHANGE_RENEWAL_PREF", subtype).kind).toBe("noop");
+    expect(note("REFUND")).toMatchObject({ kind: "refund_or_dispute", timestampMs: later });
+    expect(note("EXPIRED", "VOLUNTARY")).toMatchObject({ kind: "subscription_canceled", timestampMs: later });
+  });
+
   it("leaves the charge of a one-off invoice to invoice.paid on API versions without charge.invoice (no double credit)", () => {
     const charge = (description: string, invoice?: string) =>
       parseStripeWebhook({
@@ -663,6 +692,11 @@ describe("r36: Google Play RTDN", () => {
     packageName: "com.example.app",
     eventTimeMillis: String(1765180800000 + notificationType),
     subscriptionNotification: { version: "1.0", notificationType, purchaseToken: "tok_abc", subscriptionId: "pro_monthly" },
+  });
+
+  it("never guesses that a purchase it couldn't look up was a free trial", () => {
+    for (const type of [1, 2, 4, 7]) expect(parseGooglePlayRtdnWebhook(push(subRtdn(type)))).toMatchObject({ kind: "noop", reason: "purchase_lookup_unavailable" });
+    expect(parseGooglePlayRtdnWebhook(push(subRtdn(4)), { orderId: "GPA.1", priceAmountMicros: 0, priceCurrencyCode: "USD" }).kind).toBe("trial_started");
   });
 
   it("uses the offerId as a code and obfuscatedExternalProfileId=clk_... as the click id", () => {

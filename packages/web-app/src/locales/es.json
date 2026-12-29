@@ -3123,7 +3123,9 @@
     "rHousePromo": "Se usó tu propio código promocional y el programa no paga por esas ventas.",
     "rSku": "Este producto está excluido de las comisiones.",
     "rFraud": "Este cliente fue rechazado en la revisión de fraude.",
-    "rTestOnLive": "Es un evento de prueba, pero esta conexión solo acepta eventos reales."
+    "rTestOnLive": "Es un evento de prueba, pero esta conexión solo acepta eventos reales.",
+    "replayAll": "Procesar todos de nuevo",
+    "replayAllDone": "Atribuidos: {{credited}} de {{total}}"
   },
   "navDesc": {
     "home": "Termina la configuración y ve qué necesita tu atención y cómo va tu programa.",

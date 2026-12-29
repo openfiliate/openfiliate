@@ -1251,6 +1251,43 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           },
         },
       },
+      "/v1/billing-events/replay": {
+        post: {
+          tags: ["Conversions & Refunds"],
+          operationId: "replayBillingEvents",
+          summary: "Process every sale that wasn't credited again",
+          description:
+            "Oldest first, up to 20 per call: repeat with the returned `nextCursor` until it is null. For example after a paused plan or program is active again. Safe to repeat: a sale is never credited twice.",
+          security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["conversions:write"] }],
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { programId: { type: "string" }, provider: { type: "string" }, cursor: { type: "string", description: "`nextCursor` of the previous call" } } },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "`{ data: { processed, credited, nextCursor } }`",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["data"],
+                    properties: {
+                      data: {
+                        type: "object",
+                        required: ["processed", "credited", "nextCursor"],
+                        properties: { processed: { type: "integer" }, credited: { type: "integer" }, nextCursor: { type: ["string", "null"] } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       "/v1/billing-events/{id}/replay": {
         post: {
           tags: ["Conversions & Refunds"],

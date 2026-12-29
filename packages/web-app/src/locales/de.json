@@ -3123,7 +3123,9 @@
     "rHousePromo": "Dein eigener Promo-Code wurde verwendet, und das Programm zahlt dafür keine Provision.",
     "rSku": "Dieses Produkt ist von Provisionen ausgeschlossen.",
     "rFraud": "Dieser Kunde wurde bei der Betrugsprüfung abgelehnt.",
-    "rTestOnLive": "Ein Testereignis, aber diese Verbindung nimmt nur Live-Ereignisse an."
+    "rTestOnLive": "Ein Testereignis, aber diese Verbindung nimmt nur Live-Ereignisse an.",
+    "replayAll": "Alle erneut verarbeiten",
+    "replayAllDone": "Zugeordnet: {{credited}} von {{total}}"
   },
   "navDesc": {
     "home": "Einrichtung abschließen, sehen, was deine Aufmerksamkeit braucht und wie dein Programm läuft.",

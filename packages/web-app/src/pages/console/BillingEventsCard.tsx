@@ -76,15 +76,44 @@ export function BillingEventsCard({
       }
     });
 
+  const replayAll = () =>
+    void runLocked("billing-event-replay-all", async () => {
+      let cursor: string | null = null;
+      let total = 0;
+      let credited = 0;
+      try {
+        do {
+          const r: { data: { processed: number; credited: number; nextCursor: string | null } } = await apiFetch("/v1/billing-events/replay", {
+            method: "POST",
+            body: JSON.stringify({ programId: program.id, ...(provider ? { provider } : {}), ...(cursor ? { cursor } : {}) }),
+          });
+          total += r.data.processed;
+          credited += r.data.credited;
+          cursor = r.data.nextCursor;
+        } while (cursor);
+        notify(t("billingEvents.replayAllDone", { credited, total }, "Credited: {{credited}} of {{total}}"));
+      } catch (err) {
+        notify(err instanceof Error && err.message ? err.message : t("billingEvents.replayFailed", undefined, "Couldn't process it. Try again."), "error");
+      }
+      await qc.invalidateQueries({ queryKey: ["billing-events"] });
+    });
+
   return (
     <section className="of-card of-stack" style={{ gap: 10 }} aria-labelledby="of-billing-events-title" data-testid="billing-events">
       <div className="of-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <h3 className="of-card-title" id="of-billing-events-title" style={{ margin: 0 }}>
           {t("billingEvents.title", undefined, "Recent events")}
         </h3>
-        <button type="button" className="of-btn of-btn-sm" disabled={events.isFetching} onClick={() => void events.refetch()}>
-          <RefreshCw size={12} aria-hidden /> {t("billingEvents.refresh", undefined, "Refresh")}
-        </button>
+        <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {canWrite && rows.filter((e) => e.canReplay).length > 1 ? (
+            <button type="button" className="of-btn of-btn-sm" disabled={isLocked("billing-event-replay-all")} onClick={replayAll}>
+              {t("billingEvents.replayAll", undefined, "Process all again")}
+            </button>
+          ) : null}
+          <button type="button" className="of-btn of-btn-sm" disabled={events.isFetching} onClick={() => void events.refetch()}>
+            <RefreshCw size={12} aria-hidden /> {t("billingEvents.refresh", undefined, "Refresh")}
+          </button>
+        </div>
       </div>
       <p className="of-muted" style={{ margin: 0, fontSize: 13 }}>
         {t("billingEvents.intro", undefined, "What happened to each event from your payment provider, for the last 30 days.")}

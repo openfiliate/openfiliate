@@ -416,6 +416,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused_failing', 'disabled')),
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
     suspended_at INTEGER,
+    paused_at INTEGER,
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_lookup ON webhook_endpoints(org_id, program_id, env_mode, status)`,
@@ -435,6 +436,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_endpoint ON webhook_deliveries(org_id, endpoint_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_due ON webhook_deliveries(next_retry_at) WHERE next_retry_at IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS automation_triggers (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -1635,6 +1637,8 @@ export async function applyDataPlaneSchema(db: D1Database): Promise<void> {
     "ALTER TABLE affiliates ADD COLUMN sessions_valid_after INTEGER",
     "ALTER TABLE local_api_keys ADD COLUMN suspended_at INTEGER",
     "ALTER TABLE webhook_endpoints ADD COLUMN suspended_at INTEGER",
+    // When repeated failures paused the endpoint: events are kept for it for a limited time from then.
+    "ALTER TABLE webhook_endpoints ADD COLUMN paused_at INTEGER",
     // A withdrawal kept for review after a Slack approval couldn't confirm its ledger lock. Set only
     // by that flow ('needs_review'), cleared when the brand resolves or declines it; never derived
     // from the partner-writable note. review_reason is internal text, never shown to the partner.

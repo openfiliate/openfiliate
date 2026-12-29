@@ -3123,7 +3123,9 @@
     "rHousePromo": "Your own promo code was used, and the program doesn't pay on those.",
     "rSku": "This product is excluded from commissions.",
     "rFraud": "This customer was rejected in fraud review.",
-    "rTestOnLive": "A test event, but this connection only takes live ones."
+    "rTestOnLive": "A test event, but this connection only takes live ones.",
+    "replayAll": "Process all again",
+    "replayAllDone": "Credited: {{credited}} of {{total}}"
   },
   "navDesc": {
     "home": "Finish setup, see what needs your attention and how your program is doing.",

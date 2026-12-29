@@ -292,6 +292,11 @@ export interface EngineBindings {
 
 /** Failed deliveries in a row before an endpoint is paused (Dub uses 20; short outages survive). */
 export const WEBHOOK_PAUSE_AFTER_FAILURES = 20;
+/** Wait after each failed attempt; about 28 hours in all, so an endpoint can be down for a day and miss nothing. */
+export const WEBHOOK_RETRY_DELAYS_MS = [1, 5, 30, 120, 300, 600, 600].map((min) => min * 60_000);
+export const WEBHOOK_MAX_ATTEMPTS = WEBHOOK_RETRY_DELAYS_MS.length + 1;
+/** Events of an endpoint paused after failures are kept this long, then sent when it works again. */
+export const WEBHOOK_HOLD_MS = 7 * 86_400_000;
 
 /** Automation (`send_email` trigger) emails: at most this many per trigger per hour… */
 export const AUTOMATION_EMAILS_PER_TRIGGER_PER_HOUR = 100;
@@ -1018,10 +1023,11 @@ export class OpenFiliateService {
       .prepare(
         `UPDATE webhook_endpoints
          SET consecutive_failures = consecutive_failures + 1,
+             paused_at = CASE WHEN status = 'active' AND ? = 1 THEN ? ELSE paused_at END,
              status = CASE WHEN status = 'active' AND ? = 1 THEN 'paused_failing' ELSE status END
          WHERE id = ? AND org_id = ?`,
       )
-      .bind(pauseNow ? 1 : 0, endpointId, orgId)
+      .bind(pauseNow ? 1 : 0, Date.now(), pauseNow ? 1 : 0, endpointId, orgId)
       .run();
     if (pauseNow) {
       const to = await this.resolveMerchantAlertEmail(db, orgId).catch(() => null);
@@ -2565,12 +2571,13 @@ export class OpenFiliateService {
     const endpoints = await db
       .prepare(
         `SELECT * FROM webhook_endpoints
-         WHERE org_id = ? AND env_mode = ? AND status = 'active'
+         WHERE org_id = ? AND env_mode = ? AND (status = 'active' OR (status = 'paused_failing' AND paused_at >= ?))
            AND (program_id IS NULL OR program_id = ?)`,
       )
-      .bind(ctx.orgId, ctx.envMode, programId)
+      .bind(ctx.orgId, ctx.envMode, Date.now() - WEBHOOK_HOLD_MS, programId)
       .all<{
         id: string;
+        status: string;
         url: string;
         signing_secret_enc: string;
         previous_signing_secret_enc?: string | null;
@@ -2623,6 +2630,18 @@ export class OpenFiliateService {
       const subscribed = safeParseJsonStringArray(ep.subscribed_events_json);
       if (!subscribed.includes("*") && !subscribed.includes(eventType)) continue;
       const start = Date.now();
+      if (ep.status !== "active") {
+        // Paused after failures: kept in the log (no HTTP status yet) and sent by the sweep once the endpoint works.
+        await db
+          .prepare(
+            `INSERT INTO webhook_deliveries
+             (id, org_id, endpoint_id, event_id, event_type, payload_json, attempt_number, response_snippet, status, next_retry_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, 'Waiting: the endpoint is paused', 'retrying', ?, ?)`,
+          )
+          .bind(createId("wdl"), ctx.orgId, ep.id, eventId, eventType, rawBody, start, start)
+          .run();
+        continue;
+      }
       const tsSec = Math.floor(start / 1000);
       const plainSecret =
         (await this.decryptStoredSecret(
@@ -2695,7 +2714,7 @@ export class OpenFiliateService {
       }
 
       const nowDone = Date.now();
-      const nextRetryAt = status === "retrying" ? nowDone + 60_000 : null;
+      const nextRetryAt = status === "retrying" ? nowDone + WEBHOOK_RETRY_DELAYS_MS[0]! : null;
       await db
         .prepare(
           `INSERT INTO webhook_deliveries
@@ -2928,17 +2947,17 @@ export class OpenFiliateService {
         httpStatus = res.status;
         snippet = (await readBoundedText(res, 2048)).slice(0, 200);
         if (!res.ok) {
-          status = nextAttempt >= 5 ? "failed_permanent" : "retrying";
+          status = nextAttempt >= WEBHOOK_MAX_ATTEMPTS ? "failed_permanent" : "retrying";
         }
       }
     } catch (err) {
-      status = nextAttempt >= 5 ? "failed_permanent" : "retrying";
+      status = nextAttempt >= WEBHOOK_MAX_ATTEMPTS ? "failed_permanent" : "retrying";
       httpStatus = 0;
       snippet = err instanceof Error ? err.message : "network_error";
     }
 
     const nowDone = Date.now();
-    const nextRetryAt = status === "retrying" ? nowDone + Math.min(3_600_000, 60_000 * 2 ** (nextAttempt - 1)) : null;
+    const nextRetryAt = status === "retrying" ? nowDone + WEBHOOK_RETRY_DELAYS_MS[nextAttempt - 1]! : null;
     await db.batch([
       db
         .prepare(
@@ -2981,33 +3000,61 @@ export class OpenFiliateService {
 
   async retryDueWebhooks(db: D1Database, nowMs = Date.now()): Promise<{ retried: number; delivered: number }> {
     await retryDuePartnerPostbacks(db, (enc, orgId) => this.decryptSecretCompat(enc, { orgId, purpose: "partner_postbacks.secret_enc" }), nowMs).catch(() => 0);
+    // Waiting longer than events are kept (the endpoint stayed paused or off): no longer sent by itself.
+    await db
+      .prepare("UPDATE webhook_deliveries SET status = 'failed_permanent', next_retry_at = NULL WHERE next_retry_at IS NOT NULL AND next_retry_at < ? AND status = 'retrying' AND endpoint_id IN (SELECT id FROM webhook_endpoints WHERE status != 'active')")
+      .bind(nowMs - WEBHOOK_HOLD_MS)
+      .run();
+    // Oldest first with a share per endpoint, so one that is down doesn't hold up the others. A paused one
+    // gets a single event to see whether it works again (a success turns it back on), unless it said 410 Gone.
     const due = (
       await db
         .prepare(
-          `SELECT wd.id, wd.org_id
-           FROM webhook_deliveries wd
-           JOIN webhook_endpoints ep ON ep.id = wd.endpoint_id
-           WHERE wd.status = 'retrying' AND wd.next_retry_at IS NOT NULL AND wd.next_retry_at <= ?
-             AND ep.status = 'active'
-           ORDER BY wd.next_retry_at ASC LIMIT 25`,
+          `SELECT id, org_id, endpoint_id FROM (
+             SELECT wd.id, wd.org_id, wd.endpoint_id, wd.next_retry_at, ep.status AS endpoint_status,
+                    ROW_NUMBER() OVER (PARTITION BY wd.endpoint_id ORDER BY wd.next_retry_at, wd.id) AS n
+             FROM webhook_deliveries wd
+             JOIN webhook_endpoints ep ON ep.id = wd.endpoint_id
+             WHERE wd.status = 'retrying' AND wd.next_retry_at IS NOT NULL AND wd.next_retry_at <= ?
+               AND (ep.status = 'active' OR (ep.status = 'paused_failing' AND ep.paused_at >= ?
+                 AND COALESCE((SELECT last.http_status FROM webhook_deliveries last
+                               WHERE last.org_id = ep.org_id AND last.endpoint_id = ep.id AND last.http_status IS NOT NULL
+                               ORDER BY last.created_at DESC LIMIT 1), 0) != 410))
+           )
+           WHERE n <= CASE WHEN endpoint_status = 'active' THEN 50 ELSE 1 END
+           ORDER BY n, next_retry_at LIMIT 100`,
         )
-        .bind(nowMs)
-        .all<{ id: string; org_id: string }>()
+        .bind(nowMs, nowMs - WEBHOOK_HOLD_MS)
+        .all<{ id: string; org_id: string; endpoint_id: string }>()
     ).results;
+    const byEndpoint = new Map<string, typeof due>();
+    for (const row of due) byEndpoint.set(row.endpoint_id, [...(byEndpoint.get(row.endpoint_id) ?? []), row]);
     let retried = 0;
     let delivered = 0;
-    for (const row of due) {
-      const claim = await db
-        .prepare(
-          "UPDATE webhook_deliveries SET next_retry_at = ? WHERE id = ? AND status = 'retrying' AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
-        )
-        .bind(nowMs + 60_000, row.id, nowMs)
-        .run();
-      if ((claim.meta?.changes ?? 0) === 0) continue;
-      retried++;
-      const res = await this.replayWebhookDelivery(db, row.org_id, row.id).catch(() => null);
-      if (res?.status === "delivered") delivered++;
-    }
+    const queues = [...byEndpoint.values()];
+    const work = async () => {
+      for (let rows = queues.shift(); rows; rows = queues.shift()) {
+        let failedInARow = 0;
+        for (const row of rows) {
+          const claim = await db
+            .prepare(
+              "UPDATE webhook_deliveries SET next_retry_at = ? WHERE id = ? AND status = 'retrying' AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
+            )
+            .bind(nowMs + 60_000, row.id, nowMs)
+            .run();
+          if ((claim.meta?.changes ?? 0) === 0) continue;
+          retried++;
+          const res = await this.replayWebhookDelivery(db, row.org_id, row.id).catch(() => null);
+          if (res?.status === "delivered") {
+            delivered++;
+            failedInARow = 0;
+          } else if (++failedInARow === 2) {
+            break; // Still down: the rest keep their attempts for the next sweep.
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, queues.length) }, work));
     return { retried, delivered };
   }
 
@@ -3558,6 +3605,10 @@ export class OpenFiliateService {
               .run()
               .catch(() => {});
           }
+        }
+        // An earlier attempt may have stopped after saving the sale but before applying a waiting refund.
+        if (existingOrderConv.status !== "rejected") {
+          await this.applyStagedRefunds(db, ctx, program.id, existingOrderConv.id, candidateOrderIds);
         }
         return {
           duplicate: true,
@@ -4913,58 +4964,13 @@ export class OpenFiliateService {
       .bind(proposedConversionId)
       .first<ConversionRow>())!;
 
-    // Drain any out-of-order staged refunds/disputes (`pending_webhook_refunds`) that arrived BEFORE this conversion!
-    if (convStatus !== "rejected" && candidateOrderIds.length > 0) {
-      const ph = candidateOrderIds.map(() => "?").join(", ");
-      const stagedRefunds = (
-        await db
-          .prepare(
-            `SELECT * FROM pending_webhook_refunds
-             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND expires_at >= ?
-               AND (external_order_id IN (${ph}) OR (alternate_order_id IS NOT NULL AND alternate_order_id IN (${ph})))
-             ORDER BY created_at ASC`,
-          )
-          .bind(ctx.orgId, program.id, ctx.envMode, now, ...candidateOrderIds, ...candidateOrderIds)
-          .all<{
-            id: string;
-            external_event_id: string;
-            external_order_id: string;
-            alternate_order_id: string | null;
-            refund_amount_minor: number;
-            currency: string | null;
-            is_cumulative_refund: number;
-            is_net_of_tax: number;
-            is_dispute: number;
-            full_refund: number;
-            reason: string | null;
-          }>()
-          .catch(() => ({ results: [] }))
+    // Refunds and disputes that arrived before this sale apply to it now.
+    if (convStatus !== "rejected" && (await this.applyStagedRefunds(db, ctx, program.id, conversion.id, candidateOrderIds)) > 0) {
+      conversion = (await db.prepare("SELECT * FROM conversions WHERE id = ?").bind(proposedConversionId).first<ConversionRow>())!;
+      const refreshedComms = (
+        await db.prepare("SELECT * FROM commissions WHERE conversion_id = ? AND org_id = ?").bind(proposedConversionId, ctx.orgId).all<CommissionRow>()
       ).results;
-      if (stagedRefunds.length > 0) {
-        for (const staged of stagedRefunds) {
-          await this.processRefund(db, ctx, {
-            conversionId: conversion.id,
-            programId: program.id,
-            externalOrderId: staged.external_order_id,
-            alternateOrderId: staged.alternate_order_id,
-            refundAmountMinor: staged.refund_amount_minor,
-            refundCurrency: staged.currency ?? undefined,
-            isCumulativeRefund: staged.is_cumulative_refund === 1,
-            isNetOfTax: staged.is_net_of_tax === 1,
-            isDispute: staged.is_dispute === 1,
-            isOriginalCurrency: true,
-            fullRefund: staged.full_refund === 1,
-            reason: staged.reason ?? undefined,
-            idempotencyKey: `${staged.is_dispute === 1 ? "wh_dispute" : "wh_refund"}:${staged.external_event_id}`,
-          });
-          await db.prepare("DELETE FROM pending_webhook_refunds WHERE id = ?").bind(staged.id).run().catch(() => {});
-        }
-        conversion = (await db.prepare("SELECT * FROM conversions WHERE id = ?").bind(proposedConversionId).first<ConversionRow>())!;
-        const refreshedComms = (
-          await db.prepare("SELECT * FROM commissions WHERE conversion_id = ? AND org_id = ?").bind(proposedConversionId, ctx.orgId).all<CommissionRow>()
-        ).results;
-        createdCommissions.splice(0, createdCommissions.length, ...refreshedComms);
-      }
+      createdCommissions.splice(0, createdCommissions.length, ...refreshedComms);
     }
 
     // 10. Broadcast Real-Time WebSocket Event + Outbound Webhook + Creator Email
@@ -5333,6 +5339,71 @@ export class OpenFiliateService {
     return { reviewed: true, status: "rejected" };
   }
 
+  /** Moves a merged customer's journey, path to first sale and source records to the customer that remains. */
+  private moveCustomerHistory(db: D1Database, orgId: string, fromId: string, toId: string) {
+    return [
+      db.prepare("UPDATE customer_events SET customer_id = ? WHERE customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
+      db.prepare("UPDATE OR IGNORE customer_paths SET customer_id = ? WHERE customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
+      db.prepare("DELETE FROM customer_paths WHERE customer_id = ? AND org_id = ?").bind(fromId, orgId),
+      db.prepare("UPDATE deal_registrations SET converted_customer_id = ? WHERE converted_customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
+      db.prepare("UPDATE imported_commissions SET customer_id = ? WHERE customer_id = ? AND org_id = ?").bind(toId, fromId, orgId),
+    ];
+  }
+
+  /**
+   * Applies refunds and disputes that arrived before their sale was recorded (`pending_webhook_refunds`).
+   * Each is removed only once applied, and applying one twice changes nothing.
+   */
+  private async applyStagedRefunds(db: D1Database, ctx: TenantContext, programId: string, conversionId: string, orderIds: string[]): Promise<number> {
+    if (orderIds.length === 0) return 0;
+    const ph = orderIds.map(() => "?").join(", ");
+    const staged = (
+      await db
+        .prepare(
+          `SELECT * FROM pending_webhook_refunds
+           WHERE org_id = ? AND program_id = ? AND env_mode = ? AND expires_at >= ?
+             AND (external_order_id IN (${ph}) OR (alternate_order_id IS NOT NULL AND alternate_order_id IN (${ph})))
+           ORDER BY created_at ASC`,
+        )
+        .bind(ctx.orgId, programId, ctx.envMode, Date.now(), ...orderIds, ...orderIds)
+        .all<{
+          id: string;
+          external_event_id: string;
+          external_order_id: string;
+          alternate_order_id: string | null;
+          refund_amount_minor: number;
+          currency: string | null;
+          is_cumulative_refund: number;
+          is_net_of_tax: number;
+          is_dispute: number;
+          full_refund: number;
+          reason: string | null;
+          created_at: number;
+        }>()
+        .catch(() => ({ results: [] }))
+    ).results;
+    for (const r of staged) {
+      await this.processRefund(db, ctx, {
+        conversionId,
+        programId,
+        externalOrderId: r.external_order_id,
+        alternateOrderId: r.alternate_order_id,
+        refundAmountMinor: r.refund_amount_minor,
+        refundCurrency: r.currency ?? undefined,
+        isCumulativeRefund: r.is_cumulative_refund === 1,
+        isNetOfTax: r.is_net_of_tax === 1,
+        isDispute: r.is_dispute === 1,
+        isOriginalCurrency: true,
+        fullRefund: r.full_refund === 1,
+        reason: r.reason ?? undefined,
+        idempotencyKey: `${r.is_dispute === 1 ? "wh_dispute" : "wh_refund"}:${r.external_event_id}`,
+        refundedAtMs: r.created_at,
+      });
+      await db.prepare("DELETE FROM pending_webhook_refunds WHERE id = ?").bind(r.id).run().catch(() => {});
+    }
+    return staged.length;
+  }
+
   /**
    * Closed-Loop Refund / Chargeback Processor:
    * Handles Pending (reduces AFF_PENDING), Approved (claws back AFF_PAYABLE),
@@ -5355,6 +5426,8 @@ export class OpenFiliateService {
       fullRefund?: boolean;
       reason?: string;
       idempotencyKey?: string;
+      /** When the refund reached us, if it is applied later (it was waiting for its sale). Default: now. */
+      refundedAtMs?: number;
     },
   ): Promise<{
     conversion: ConversionRow;
@@ -5540,7 +5613,7 @@ export class OpenFiliateService {
           clawbackDays: comRefundPolicy.refundClawbackDays,
           commissionStatus: com.status,
           saleAtMs: conv.created_at,
-          refundAtMs: now,
+          refundAtMs: input.refundedAtMs ?? now,
           isChargeback: isChargebackRefund,
         })
       ) {
@@ -7074,7 +7147,9 @@ export class OpenFiliateService {
           )
           .run();
       } else {
-        return { handled: true, kind: "trial_started", attributed: false };
+        // Nothing was written: a retry, or "Process again" after fixing the code, must be judged afresh.
+        if (lcKey) await couponDO.releaseWebhookEvent(lcKey).catch(() => {});
+        return { handled: true, kind: "trial_started", attributed: false, reason: trialDecision.reason ?? "no_valid_attribution_touchpoint" };
       }
 
       if (isFirstTrialNotification) {
@@ -7246,6 +7321,12 @@ export class OpenFiliateService {
             )
             .run()
             .catch(() => {});
+          // The sale may have been saved between the lookup above and this insert; it won't look again.
+          const orderIds = [event.externalOrderId, event.alternateOrderId, ...(event.additionalOrderIds ?? [])].map((id) => id?.trim()).filter((id): id is string => Boolean(id));
+          const lateConv = await this.findConversionByOrderIds(db, ctx.orgId, programId, ctx.envMode, orderIds);
+          if (lateConv && lateConv.status !== "rejected" && (await this.applyStagedRefunds(db, ctx, programId, lateConv.id, orderIds)) > 0) {
+            return { handled: true, kind: "refund_or_dispute", attributed: true, envMode: ctx.envMode };
+          }
         }
         return {
           handled: true,
@@ -7399,6 +7480,7 @@ export class OpenFiliateService {
           db
             .prepare("UPDATE customer_aliases SET customer_id = ? WHERE customer_id = ? AND org_id = ?")
             .bind(targetCus.id, prevCus.id, ctx.orgId),
+          ...this.moveCustomerHistory(db, ctx.orgId, prevCus.id, targetCus.id),
           db
             .prepare("DELETE FROM customers WHERE id = ? AND org_id = ?")
             .bind(prevCus.id, ctx.orgId),
@@ -7523,10 +7605,12 @@ export class OpenFiliateService {
       const failEmailHash = failEv.buyerEmail ? await sha256Hex(normalizeEmail(failEv.buyerEmail)) : null;
       const failExtId = failEv.customerExternalId ?? "__none__";
       const failAppleTok = failEv.appleAppAccountToken ?? failExtId;
+      // Stores send "billing issue" and "expired" together, in any order: a late one doesn't revive an ended subscription.
       await db
         .prepare(
           `UPDATE customers SET subscription_status = 'past_due', updated_at = ?
            WHERE org_id = ? AND program_id = ? AND env_mode = ?
+             AND subscription_status != 'canceled'
              AND NOT EXISTS (
                SELECT 1 FROM conversions cv
                WHERE cv.customer_id = customers.id AND cv.org_id = customers.org_id
@@ -9894,9 +9978,7 @@ export class OpenFiliateService {
       db
         .prepare("UPDATE conversions SET customer_id = ? WHERE customer_id = ? AND org_id = ?")
         .bind(targetCus!.id, sourceCus!.id, ctx.orgId),
-      db
-        .prepare("UPDATE deal_registrations SET converted_customer_id = ? WHERE converted_customer_id = ? AND org_id = ?")
-        .bind(targetCus!.id, sourceCus!.id, ctx.orgId),
+      ...this.moveCustomerHistory(db, ctx.orgId, sourceCus!.id, targetCus!.id),
       db
         .prepare("UPDATE customer_aliases SET customer_id = ? WHERE customer_id = ? AND org_id = ?")
         .bind(targetCus!.id, sourceCus!.id, ctx.orgId),
