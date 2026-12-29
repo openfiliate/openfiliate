@@ -1,3 +1,4 @@
+import { billingEventOutcome } from "./billing-event-routes.js";
 import type { Hono } from "hono";
 import { createId, decryptStoredField, encryptField } from "@openfiliate/core";
 import {
@@ -79,6 +80,8 @@ function describeSource(row: SourceRow, origin: string) {
     createdAt: row.created_at,
   };
 }
+
+const REPLAYABLE_OUTCOMES: ReadonlySet<string> = new Set(["captured", "not_valid", "not_credited"]);
 
 export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
   const { initRequest } = helpers;
@@ -223,7 +226,8 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
       outcome,
       detail: result.reason,
       eventName: sniffedEvent ?? undefined,
-      keepPayload: false,
+      // Refused (plan or program paused) or named a partner nobody matched: it can be processed again.
+      keepPayload: billingEventOutcome(event as never, result).keepEvent,
       body: { received: true, attributed: Boolean(result.attributed), duplicate: Boolean(result.duplicate) },
     };
   }
@@ -482,7 +486,7 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
         outcome: r.outcome,
         detail: r.detail,
         payload: parseJson<unknown>(r.payload_json, null),
-        canReplay: Boolean(r.payload_json) && (r.outcome === "captured" || r.outcome === "not_valid"),
+        canReplay: Boolean(r.payload_json) && REPLAYABLE_OUTCOMES.has(r.outcome),
       })),
     });
   });
@@ -563,8 +567,8 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
       .prepare("SELECT id, signature_ok, payload_json, outcome, signature_strength FROM webhook_source_deliveries WHERE id = ? AND source_id = ? AND org_id = ?")
       .bind(String(body.deliveryId ?? ""), src.id, ctx.orgId)
       .first<{ id: string; signature_ok: number; payload_json: string | null; outcome: string; signature_strength: string | null }>();
-    if (!d || !d.payload_json || (d.outcome !== "captured" && d.outcome !== "not_valid")) {
-      return c.json({ error: { code: "not_replayable", message: "Only captured or not-valid deliveries with a stored payload can be replayed" } }, 409);
+    if (!d || !d.payload_json || !REPLAYABLE_OUTCOMES.has(d.outcome)) {
+      return c.json({ error: { code: "not_replayable", message: "Only captured, not-valid or uncredited deliveries with a stored payload can be replayed" } }, 409);
     }
     const scheme = parseJson<SignatureScheme>(src.signature_json, { kind: "none" });
     // The signature was checked when the delivery arrived; its strength decides review, as for live events.

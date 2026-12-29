@@ -158,6 +158,11 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
     storeFeeMinor = Math.round((grossMinor - taxMinor) * 0.15);
   }
 
+  // "Send test event" in RevenueCat: the address and authorization work; there is no purchase in it.
+  if (type === "TEST") {
+    return { kind: "noop", provider: "revenuecat", reason: "test_event_received" };
+  }
+
   // `PRODUCT_CHANGE` is a plan-selection notification (actual charges arrive via `RENEWAL` / `INITIAL_PURCHASE`)
   if (type === "PRODUCT_CHANGE") {
     return { kind: "noop", provider: "revenuecat", reason: "product_change_not_billed" };

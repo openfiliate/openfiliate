@@ -1,3 +1,4 @@
+import { BILLING_EVENT_RETENTION_MS } from "./billing-event-routes.js";
 import {
   parseEarningsAlertMinimum,
   partnerSenderName,
@@ -1524,6 +1525,7 @@ export class OpenFiliateService {
       .bind(now - 7 * 86_400_000)
       .run()
       .catch(() => null);
+    await db.prepare("DELETE FROM billing_events WHERE received_at < ?").bind(now - BILLING_EVENT_RETENTION_MS).run().catch(() => null);
     // Archived raw provider webhooks (they can hold customer details, e.g. Shopify orders): 30 days.
     // Workers can list at most 1,000 keys per call; a few pages per hourly run keep up with any volume.
     if (this.bindings.ASSETS_R2) {
@@ -3492,10 +3494,13 @@ export class OpenFiliateService {
     );
     const couponDO = this.getCouponDO(ctx.orgId, program.id, ctx.envMode);
     const claimKey = `${ctx.envMode}:${input.externalEventId}`;
+    // Claims age by the clock, never by the event's own time: a provider's retry carries the same event time,
+    // so a claim left by an attempt that died would otherwise never look old enough to take over.
+    const claimNow = Date.now();
     const claim = await couponDO.claimWebhookEvent(
       claimKey,
       proposedConversionId,
-      now,
+      claimNow,
     );
     if (!claim.claimed) {
       const existingConv = await db
@@ -3507,7 +3512,7 @@ export class OpenFiliateService {
       const resumedStaleClaim =
         !existingConv &&
         typeof (couponDO as { reclaimStaleWebhookEvent?: unknown }).reclaimStaleWebhookEvent === "function" &&
-        (await couponDO.reclaimStaleWebhookEvent(claimKey, now).catch(() => ({ reclaimed: false }))).reclaimed;
+        (await couponDO.reclaimStaleWebhookEvent(claimKey, claimNow).catch(() => ({ reclaimed: false }))).reclaimed;
       if (!resumedStaleClaim) {
         return {
           duplicate: true,
@@ -3526,6 +3531,9 @@ export class OpenFiliateService {
       if (typeof (couponDO as { releaseOrderClaims?: unknown }).releaseOrderClaims === "function") {
         await couponDO.releaseOrderClaims(proposedConversionId).catch(() => {});
       }
+      // Nor its event claim: nothing was written, so a retry after the cause was fixed (a mistyped code, a
+      // paused partner) must be judged again rather than answered "duplicate".
+      await couponDO.releaseWebhookEvent(claimKey).catch(() => {});
     };
     try {
     // 1B. Universal Order-Level Idempotency Guard (prevents double-commission across Web Pixel + Server Webhook, or Checkout Session + Invoice)
@@ -3563,7 +3571,7 @@ export class OpenFiliateService {
     // order arriving together both pass it. Claiming the order ids in the program's coordinator
     // (single-threaded) closes that window.
     if (candidateOrderIds.length > 0 && typeof (couponDO as { claimOrderIds?: unknown }).claimOrderIds === "function") {
-      let orderClaim = await couponDO.claimOrderIds(candidateOrderIds, proposedConversionId, now);
+      let orderClaim = await couponDO.claimOrderIds(candidateOrderIds, proposedConversionId, claimNow);
       // Another event for the same order may be mid-flight (e.g. Shopify's paid webhook and the storefront
       // pixel arrive together). If it ends without crediting anyone it releases its claim, and this event —
       // which may carry the click or code the other lacked — must then be evaluated, not dropped. Wait
@@ -3576,14 +3584,14 @@ export class OpenFiliateService {
           .catch(() => null);
         if (settled || Date.now() - orderClaim.claimedAt >= 120_000) break;
         await new Promise((r) => setTimeout(r, 500));
-        orderClaim = await couponDO.claimOrderIds(candidateOrderIds, proposedConversionId, now);
+        orderClaim = await couponDO.claimOrderIds(candidateOrderIds, proposedConversionId, claimNow);
       }
       if (!orderClaim.claimed) {
         const winner = await db
           .prepare("SELECT * FROM conversions WHERE id = ?")
           .bind(orderClaim.conversionId)
           .first<ConversionRow>();
-        if (winner || now - orderClaim.claimedAt < 120_000) {
+        if (winner || Date.now() - orderClaim.claimedAt < 120_000) {
           // Either the order is already recorded, or another event for it is being processed
           // right now. Release this event's claim so a retry is evaluated afresh, and report the
           // duplicate without creating a second commission.
@@ -3594,7 +3602,7 @@ export class OpenFiliateService {
           return { duplicate: true, attributed: Boolean(winner), conversion: winner ?? undefined };
         }
         // Stale claim from an attempt that died before writing anything: take it over.
-        await couponDO.takeOverOrderClaims(orderClaim.conversionId, proposedConversionId, now);
+        await couponDO.takeOverOrderClaims(orderClaim.conversionId, proposedConversionId, claimNow);
       }
     }
 
@@ -7206,7 +7214,7 @@ export class OpenFiliateService {
         ...(event.additionalOrderIds ?? []),
       ]);
       if (!matchedConv) {
-        // Stage out-of-order refund/dispute webhook (`pending_webhook_refunds`) for 7 days so if `payment_succeeded` arrives later,
+        // Stage out-of-order refund/dispute webhook (`pending_webhook_refunds`) for 35 days (longer than a refused sale can be replayed) so if `payment_succeeded` arrives later,
         // `processConversion` drains and claws back immediately!
         if (event.externalOrderId?.trim()) {
           const stageNow = Date.now();
@@ -7234,7 +7242,7 @@ export class OpenFiliateService {
               event.fullRefund ? 1 : 0,
               event.reason ?? null,
               stageNow,
-              stageNow + 7 * 86_400_000,
+              stageNow + 35 * 86_400_000,
             )
             .run()
             .catch(() => {});
@@ -7274,6 +7282,19 @@ export class OpenFiliateService {
             ...(event.additionalOrderIds ?? []),
           ])
         : null;
+      // The refund may still be waiting for its sale (it arrived first, or the sale was refused and can be
+      // processed again): it no longer applies. A won dispute cancels only the dispute, not a separate refund.
+      const heldIds = [event.externalOrderId, event.alternateOrderId, ...(event.additionalOrderIds ?? [])].filter((id): id is string => Boolean(id?.trim()));
+      if (heldIds.length > 0) {
+        const ph = heldIds.map(() => "?").join(", ");
+        await db
+          .prepare(
+            `DELETE FROM pending_webhook_refunds WHERE org_id = ? AND program_id = ? AND env_mode = ? AND (? = 1 OR is_dispute = 1)
+               AND (external_order_id IN (${ph}) OR alternate_order_id IN (${ph}))`,
+          )
+          .bind(ctx.orgId, programId, ctx.envMode, event.reason?.endsWith("refund_reversed") ? 1 : 0, ...heldIds, ...heldIds)
+          .run();
+      }
       const res = await this.processDisputeWon(db, ctx, {
         programId,
         ...(disputeConv ? { conversionId: disputeConv.id } : {}),
@@ -8140,6 +8161,13 @@ export class OpenFiliateService {
       db
         .prepare("DELETE FROM customer_aliases WHERE customer_id = ? AND org_id = ?")
         .bind(cust.id, ctx.orgId),
+      ...purgeIds.map((id) =>
+        db
+          .prepare(
+            "UPDATE billing_events SET event_json = NULL WHERE org_id = ? AND event_json IS NOT NULL AND (json_extract(event_json, '$.customerExternalId') = ? OR LOWER(json_extract(event_json, '$.buyerEmail')) = LOWER(?))",
+          )
+          .bind(ctx.orgId, id, id),
+      ),
       db
         .prepare(
           `UPDATE deal_registrations SET

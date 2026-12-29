@@ -230,6 +230,13 @@ const { org, tag, owner, viewer } = ident;
   ids.connector2 = idOf(conn2) || (sq.prepare("SELECT id FROM billing_connectors WHERE org_id = ? AND program_id = ?").get(org, ids.program2) as { id: string }).id;
   ids.webhookSource = idOf(await post("webhookSource", "/v1/webhook-sources", { programId: ids.program, preset: "creem", secret: `creem_${tag}_secret` }));
   ids.webhookSource2 = idOf(await post("webhookSource2", "/v1/webhook-sources", { programId: ids.program2, preset: "creem", secret: `creem_${tag}_secret2` }));
+  for (const [k, prg, con] of [["billingEvent", ids.program, ids.connector], ["billingEvent2", ids.program2, ids.connector2]] as const) {
+    ids[k] = `evt_${tag}_${k}`;
+    sq.prepare(
+      `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, received_at, updated_at)
+       VALUES (?, ?, ?, ?, 'live', 'revenuecat', 'payment_succeeded', ?, ?, 'refused', 'program_inactive', ?, ?, ?)`,
+    ).run(ids[k], org, prg, con!, `${tag}-${k}`, `${tag}-${k}-order`, JSON.stringify({ kind: "payment_succeeded", provider: "revenuecat", envMode: "live", externalEventId: `${tag}-${k}`, externalOrderId: `${tag}-${k}-order`, customerExternalId: `${tag}-buyer`, channel: "ios", eventKind: "initial", currency: "USD", grossAmountMinor: 500, timestampMs: now }), now, now);
+  }
   ids.rule = idOf(await post("rule", `/v1/programs/${ids.program}/commission-rules`, { scopeType: "program_default", calcType: "percentage", initialRateBps: 1500 }));
   ids.group = idOf(await post("group", `/v1/programs/${ids.program}/groups`, { name: `${tag} VIP`, rateBps: 2000 }));
   ids.bonus = idOf(await post("bonus", `/v1/programs/${ids.program}/bonuses`, { name: `${tag} bonus`, metric: "conversions_count", thresholdValue: 10, bonusAmountMinor: 1000 }));
@@ -480,6 +487,7 @@ export function fillPath(path: string, ids: Record<string, string>, variant: "" 
       deliveries: "delivery",
       connectors: "connector",
       "webhook-sources": "webhookSource",
+      "billing-events": "billingEvent",
       triggers: "trigger",
       announcements: "announcement",
       creatives: "creative",

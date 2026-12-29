@@ -43,6 +43,7 @@ import {
 import { DataTable } from "../../components/DataTable";
 import { ApiActivityPanel } from "./ApiActivityPanel";
 import { WebhookSourcesCard } from "./WebhookSourcesCard";
+import { BillingEventsCard } from "./BillingEventsCard";
 import { PlatformImportWizard } from "./PlatformImportWizard";
 import { DeveloperQuickstartCard } from "./DeveloperQuickstartCard";
 import { ChargebeeConnectorNote } from "./ChargebeeConnectorNote";
@@ -2025,6 +2026,10 @@ export function DevelopersCloudTab({
               </ul>
             )}
           </section>
+
+          {program && rbac.canReadPrograms && (connectorsQuery.data?.data ?? []).length > 0 ? (
+            <BillingEventsCard program={program} envMode={ctx.envMode === "test" ? "test" : "live"} canWrite={rbac.canWriteConversions} notify={notify} />
+          ) : null}
 
           {/* Any payment provider with no code: the provider's own webhooks, verified and field-mapped */}
           {program && rbac.canReadPrograms ? (

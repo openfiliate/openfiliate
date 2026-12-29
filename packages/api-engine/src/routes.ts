@@ -195,6 +195,7 @@ import {
 } from "./auth.js";
 import { assessApplicantRisk, registerExtendedRoutes, type ApplicantRiskFlag } from "./extended-routes.js";
 import { registerWebhookSourceRoutes } from "./webhook-source-routes.js";
+import { recordBillingEvent, registerBillingEventRoutes } from "./billing-event-routes.js";
 import { eventStreamPermissionsOf, registerEventStreamRoutes } from "./event-stream-routes.js";
 import { registerPartnerMessageRoutes } from "./partner-message-routes.js";
 import { registerPartnerPostbackRoutes } from "./partner-postback-routes.js";
@@ -1433,6 +1434,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     getAuthenticatedActor: (req) => requestActors.get(req),
   });
   registerWebhookSourceRoutes(app, { initRequest });
+  registerBillingEventRoutes(app, { initRequest });
   registerEventStreamRoutes(app, {
     initRequest,
     getAuthenticatedActor: (req) => requestActors.get(req),
@@ -8344,17 +8346,25 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     if (cfg.envMode === "test" || cfg.envMode === "live") {
       const evtEnv = (normalized as { envMode?: string }).envMode;
       if (cfg.envMode === "live" && evtEnv === "test") {
+        await recordBillingEvent(db, provider, connector, normalized, { attributed: false, reason: "test_event_on_live_connector" });
         return c.json({ received: true, ignored: "test_event_on_live_connector" });
       }
       if ("envMode" in normalized) (normalized as { envMode?: "live" | "test" }).envMode = cfg.envMode;
     }
 
-    const result = await service.ingestBillingEvent(
-      db,
-      await tenantContextForOrg(ports, c.req.raw, ctx, connector.org_id),
-      connector.program_id,
-      normalized,
-    );
+    let result: Record<string, unknown>;
+    try {
+      result = await service.ingestBillingEvent(
+        db,
+        await tenantContextForOrg(ports, c.req.raw, ctx, connector.org_id),
+        connector.program_id,
+        normalized,
+      );
+    } catch (err) {
+      await recordBillingEvent(db, provider, connector, normalized, null, err);
+      throw err;
+    }
+    await recordBillingEvent(db, provider, connector, normalized, result);
     const consumptionPayload =
       (result as { consumptionResponse?: Record<string, unknown>; consumptionResponsePayload?: Record<string, unknown> })
         .consumptionResponse ??

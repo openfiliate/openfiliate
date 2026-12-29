@@ -161,6 +161,13 @@ describe("Round 41: access-control matrix over every self-host route", () => {
       expect((await call(`/v1/webhook-sources/${id}/deliveries`, { headers })).status).toBe(404);
     }
     expect((await call(`/v1/webhook-sources?programId=${A.ids.program2}`, { headers: A.restrictedKey })).status).toBe(403);
+    // Provider events: another workspace, a key for another program and a viewer can't process them again.
+    for (const [headers, id, status] of [[B.owner, A.ids.billingEvent, 404], [A.restrictedKey, A.ids.billingEvent2, 404], [A.viewer, A.ids.billingEvent, 403]] as const) {
+      expect((await call(`/v1/billing-events/${id}/replay`, { headers, body: {} })).status).toBe(status);
+    }
+    expect((await call(`/v1/billing-events?programId=${A.ids.program2}`, { headers: A.restrictedKey })).status).toBe(403);
+    expect((await call("/v1/billing-events", { headers: A.restrictedKey })).text).not.toContain(A.ids.billingEvent2!);
+    expect((await call("/v1/billing-events", { headers: B.owner })).text).not.toContain(A.ids.billingEvent!);
     const ownList = await call("/v1/webhook-sources", { headers: A.restrictedKey });
     expect(ownList.text).not.toContain(A.ids.webhookSource2!);
     expect(sq.prepare("SELECT status FROM webhook_sources WHERE id = ?").get(A.ids.webhookSource2!)).toEqual({ status: "awaiting_sample" });

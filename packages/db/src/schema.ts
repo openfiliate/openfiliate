@@ -492,6 +492,28 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     payload_json TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_webhook_source_deliveries ON webhook_source_deliveries(source_id, received_at DESC)`,
+  // One row per event a connected billing provider sent, with what became of it (Integrations → Recent events).
+  // event_json is kept only while the event can still be credited; rows are deleted after 30 days.
+  `CREATE TABLE IF NOT EXISTS billing_events (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    program_id TEXT NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+    connector_id TEXT NOT NULL,
+    env_mode TEXT NOT NULL CHECK (env_mode IN ('live', 'test')),
+    provider TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    external_event_id TEXT NOT NULL,
+    external_order_id TEXT,
+    outcome TEXT NOT NULL,
+    reason TEXT,
+    event_json TEXT,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    received_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_events_event ON billing_events(connector_id, env_mode, kind, external_event_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_events_org ON billing_events(org_id, env_mode, received_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_billing_events_received ON billing_events(received_at)`,
   // Two-way messages between a brand and one partner membership. read_at = when the recipient read it.
   `CREATE TABLE IF NOT EXISTS partner_messages (
     id TEXT PRIMARY KEY,

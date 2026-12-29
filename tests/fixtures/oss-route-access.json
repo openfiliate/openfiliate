@@ -1127,6 +1127,12 @@
     "class": "public",
     "reason": "payment-provider webhook receiver: secret per-source address plus the provider's own signature"
   },
+  "GET /v1/billing-events": {
+    "class": "merchant"
+  },
+  "POST /v1/billing-events/:id/replay": {
+    "class": "merchant"
+  },
   "GET /v1/webhook-sources/presets": {
     "class": "merchant"
   },

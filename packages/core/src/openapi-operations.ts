@@ -2285,7 +2285,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getTrackingHealth",
     summary: "Tracking health: is click, sign-up and sale data arriving and complete (last 30 days vs the 30 before)",
     description:
-      "Checks: `clicks_arriving` (hours since the last click), `signups_identified` (sign-ups per click; 0 with traffic usually means identify isn't installed), `signups_without_click` (customers credited without a click: codes, manual, API), `clicks_without_referrer`, `bot_filtered` (share of clicks dropped as bots), `sales_by_method` (link, code, manual…), `custom_events` (milestone names seen). Each has `status` ok, warn or info.",
+      "Checks: `clicks_arriving` (hours since the last click), `signups_identified` (sign-ups per click; 0 with traffic usually means identify isn't installed), `signups_without_click` (customers credited without a click: codes, manual, API), `clicks_without_referrer`, `bot_filtered` (share of clicks dropped as bots), `sales_by_method` (link, code, manual…), `sales_not_recorded` (events a connected billing provider sent that were refused or failed; see `GET /v1/billing-events`), `custom_events` (milestone names seen). Each has `status` ok, warn or info.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery],

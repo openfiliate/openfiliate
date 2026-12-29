@@ -211,7 +211,7 @@ it("records a two-partner path end to end and erases it on request", async () =>
   expect(byChannel.groups.find((g: J) => g.key === "organic_video")).toMatchObject({ clicks: 1 });
   expect((await call("GET", `/v1/analytics/funnel?groupBy=planet`)).status).toBe(400);
   const health = (await call("GET", `/v1/analytics/tracking-health?programId=${pid}`)).json.data;
-  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "eu_consent", "sales_by_method", "custom_events"]);
+  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "eu_consent", "sales_by_method", "sales_not_recorded", "custom_events"]);
   expect(health.checks.find((h: J) => h.id === "custom_events").detail).toMatchObject({ "Onboarding completed": 1 });
 
   // Privacy by default: new programs ask EEA / UK / Swiss visitors for consent before storing a click id.

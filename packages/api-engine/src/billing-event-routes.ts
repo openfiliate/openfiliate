@@ -1,0 +1,198 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import type { Hono } from "hono";
+import { createId } from "@openfiliate/core";
+import type { NormalizedBillingEvent } from "@openfiliate/integrations";
+import type { ExtendedRouteHelpers } from "./extended-routes.js";
+
+/**
+ * What happened to each event a connected billing provider sent (Stripe, RevenueCat, Paddle…), so a sale that
+ * wasn't credited is visible in the console with its reason instead of only in the provider's own log. The
+ * provider got a 200 for it and won't send it again, so the ones that can still be credited can be processed
+ * again from here:
+ *   GET  /v1/billing-events             newest first, one row per provider event
+ *   POST /v1/billing-events/:id/replay  process a sale again after fixing its cause
+ *
+ * The event itself (it can hold customer details) is stored only while it can be replayed, for 30 days at most.
+ */
+export const BILLING_EVENT_RETENTION_MS = 30 * 86_400_000;
+
+export type BillingEventOutcome = "credited" | "not_credited" | "refused" | "applied" | "no_match" | "duplicate" | "error";
+
+type Connector = { id: string; org_id: string; program_id: string };
+type IngestResult = { attributed?: boolean; duplicate?: boolean; reason?: string; kind?: string; reinstated?: boolean; refusedReason?: string };
+
+const hasReferral = (e: Record<string, unknown>) =>
+  Boolean(
+    e.clickId ||
+      e.couponCode ||
+      e.referralHandle ||
+      e.appleOfferIdentifier ||
+      e.googlePlayOfferId ||
+      e.stripePromotionCodeId ||
+      (Array.isArray(e.candidateCouponCodes) && e.candidateCouponCodes.length > 0),
+  );
+
+/** Reasons that come from the workspace or program being switched off rather than from the sale. */
+const isRefusal = (reason: string | undefined) => Boolean(reason && (/^org_billing_/.test(reason) || reason === "quota_blocked" || reason === "program_inactive"));
+
+export function billingEventOutcome(event: NormalizedBillingEvent, result: IngestResult | null): { outcome: BillingEventOutcome; keepEvent: boolean } {
+  if (!result) return { outcome: "error", keepEvent: true };
+  if (result.duplicate) return { outcome: "duplicate", keepEvent: false };
+  if (result.reason === "test_event_on_live_connector") return { outcome: "not_credited", keepEvent: false };
+  if (event.kind === "payment_succeeded" || event.kind === "trial_started") {
+    if (result.attributed) return { outcome: "credited", keepEvent: false };
+    if (isRefusal(result.reason)) return { outcome: "refused", keepEvent: true };
+    // Most sales have no partner behind them; only one that named a partner, code or click is worth another try.
+    return { outcome: "not_credited", keepEvent: hasReferral(event as unknown as Record<string, unknown>) };
+  }
+  if (event.kind === "refund_or_dispute" && !result.attributed) return { outcome: "no_match", keepEvent: false };
+  if (event.kind === "dispute_won" && !result.reinstated && !result.refusedReason) return { outcome: "no_match", keepEvent: false };
+  return { outcome: "applied", keepEvent: false };
+}
+
+/** Never throws: the log must not change how a provider's event is answered. */
+export async function recordBillingEvent(
+  db: D1Database,
+  provider: string,
+  connector: Connector,
+  event: NormalizedBillingEvent,
+  result: IngestResult | null,
+  error?: unknown,
+): Promise<void> {
+  if (event.kind === "noop") return;
+  const e = event as unknown as { envMode?: string; externalEventId?: string; externalOrderId?: string };
+  const now = Date.now();
+  const { outcome, keepEvent } = billingEventOutcome(event, result);
+  const reason = result ? result.reason : error instanceof Error ? error.message : error ? String(error) : null;
+  await db
+    .prepare(
+      `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, attempts, received_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+       ON CONFLICT (connector_id, env_mode, kind, external_event_id) DO UPDATE SET
+         attempts = attempts + 1,
+         updated_at = excluded.updated_at,
+         reason = CASE WHEN excluded.outcome = 'duplicate' THEN reason ELSE excluded.reason END,
+         event_json = CASE WHEN excluded.outcome = 'duplicate' THEN event_json ELSE excluded.event_json END,
+         outcome = CASE WHEN excluded.outcome = 'duplicate' THEN outcome ELSE excluded.outcome END`,
+    )
+    .bind(
+      createId("evt", now),
+      connector.org_id,
+      connector.program_id,
+      connector.id,
+      e.envMode === "test" ? "test" : "live",
+      provider,
+      event.kind,
+      e.externalEventId || createId("evt", now),
+      e.externalOrderId ?? null,
+      outcome,
+      reason ? String(reason).slice(0, 300) : null,
+      keepEvent ? JSON.stringify(event) : null,
+      now,
+      now,
+    )
+    .run()
+    .catch((err: unknown) => {
+      console.error(JSON.stringify({ event: "billing_event_log_failed", error: err instanceof Error ? err.message : String(err) }));
+    });
+  if (outcome === "credited" && e.externalOrderId) {
+    // Stores send several events for one order: the ones still waiting for this sale have nothing left to do.
+    await db
+      .prepare(
+        `UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL
+         WHERE org_id = ? AND program_id = ? AND env_mode = ? AND kind = ? AND external_order_id = ? AND event_json IS NOT NULL`,
+      )
+      .bind(connector.org_id, connector.program_id, e.envMode === "test" ? "test" : "live", event.kind, e.externalOrderId)
+      .run()
+      .catch(() => null);
+  }
+}
+
+type Row = {
+  id: string;
+  program_id: string;
+  connector_id: string;
+  env_mode: "live" | "test";
+  provider: string;
+  kind: string;
+  external_event_id: string;
+  external_order_id: string | null;
+  outcome: BillingEventOutcome;
+  reason: string | null;
+  event_json: string | null;
+  attempts: number;
+  received_at: number;
+  updated_at: number;
+};
+
+export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
+  const { initRequest } = helpers;
+
+  app.get("/v1/billing-events", async (c) => {
+    const { ctx, db } = await initRequest(c.req.raw);
+    const restricted = ctx.restrictedProgramId ?? "";
+    const requested = c.req.query("programId") ?? "";
+    if (restricted && requested && requested !== restricted) {
+      return c.json({ error: { code: "forbidden_program_scope", message: "Credential is restricted to another program" } }, 403);
+    }
+    const programId = restricted || requested;
+    const provider = c.req.query("provider") ?? "";
+    const outcome = c.req.query("outcome") ?? "";
+    const limit = Math.min(100, Math.max(1, Math.trunc(Number(c.req.query("limit") ?? 30)) || 30));
+    const rows = (
+      await db
+        .prepare(
+          `SELECT * FROM billing_events
+           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND (? = '' OR outcome = ?)
+           ORDER BY received_at DESC, id DESC LIMIT ?`,
+        )
+        .bind(ctx.orgId, ctx.envMode, programId, programId, provider, provider, outcome, outcome, limit)
+        .all<Row>()
+    ).results;
+    return c.json({
+      data: rows.map((r) => ({
+        id: r.id,
+        programId: r.program_id,
+        provider: r.provider,
+        kind: r.kind,
+        eventId: r.external_event_id,
+        orderId: r.external_order_id,
+        outcome: r.outcome,
+        reason: r.reason,
+        attempts: r.attempts,
+        receivedAt: r.received_at,
+        updatedAt: r.updated_at,
+        canReplay: Boolean(r.event_json),
+      })),
+    });
+  });
+
+  app.post("/v1/billing-events/:id/replay", async (c) => {
+    const { ctx, db, service } = await initRequest(c.req.raw);
+    const restricted = ctx.restrictedProgramId ?? "";
+    const row = await db
+      .prepare("SELECT * FROM billing_events WHERE id = ? AND org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?)")
+      .bind(c.req.param("id"), ctx.orgId, ctx.envMode, restricted, restricted)
+      .first<Row>();
+    if (!row) return c.json({ error: { code: "not_found", message: "Event not found" } }, 404);
+    if (!row.event_json) {
+      return c.json({ error: { code: "not_replayable", message: "This event was already handled, or there is nothing to credit it to" } }, 409);
+    }
+    const event = JSON.parse(row.event_json) as NormalizedBillingEvent;
+    const connector = { id: row.connector_id, org_id: ctx.orgId, program_id: row.program_id };
+    let result: IngestResult;
+    try {
+      result = (await service.ingestBillingEvent(db, ctx, row.program_id, event)) as IngestResult;
+    } catch (err) {
+      await recordBillingEvent(db, row.provider, connector, event, null, err);
+      throw err;
+    }
+    await recordBillingEvent(db, row.provider, connector, event, result);
+    const { outcome } = billingEventOutcome(event, result);
+    if (outcome === "duplicate") {
+      // The sale was recorded some other way (the provider's retry, or by hand): nothing left to replay.
+      await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
+    }
+    return c.json({ data: { outcome, reason: result.reason ?? null } });
+  });
+}

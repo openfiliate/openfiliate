@@ -1199,6 +1199,85 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           responses: { "200": { description: "`{ data: { outcome } }`" }, "409": { description: "`source_not_active` / `not_replayable`" } },
         },
       },
+      "/v1/billing-events": {
+        get: {
+          tags: ["Conversions & Refunds"],
+          operationId: "listBillingEvents",
+          summary: "What happened to each event a connected billing provider sent",
+          description:
+            "Newest first, one row per provider event, kept for 30 days. Use it to find out why a sale wasn't credited. `outcome` is `credited`, `not_credited` (no active partner link or code), `refused` (the workspace's billing or the program is paused), `applied` (refund, cancellation…), `no_match` (a refund for a sale no partner was credited for), `duplicate` or `error`; `reason` says why. `canReplay` is true while the sale can be processed again. Holds no customer details. Covers providers connected with a webhook secret; for custom webhook sources see `GET /v1/webhook-sources/{id}/deliveries`.",
+          security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
+          parameters: [
+            { name: "programId", in: "query", required: false, schema: { type: "string" } },
+            { name: "provider", in: "query", required: false, schema: { type: "string" }, description: "For example `revenuecat` or `stripe`." },
+            { name: "outcome", in: "query", required: false, schema: { type: "string", enum: ["credited", "not_credited", "refused", "applied", "no_match", "duplicate", "error"] } },
+            { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 30 } },
+          ],
+          responses: {
+            "200": {
+              description: "`{ data: BillingEvent[] }`",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["data"],
+                    properties: {
+                      data: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          required: ["id", "programId", "provider", "kind", "eventId", "orderId", "outcome", "reason", "attempts", "receivedAt", "updatedAt", "canReplay"],
+                          properties: {
+                            id: { type: "string" },
+                            programId: { type: "string" },
+                            provider: { type: "string" },
+                            kind: { type: "string", description: "`payment_succeeded`, `trial_started`, `refund_or_dispute`, `dispute_won`, `subscription_canceled`, `payment_failed`, `customer_alias` or `consumption_request`" },
+                            eventId: { type: "string", description: "The provider's event id" },
+                            orderId: { type: ["string", "null"] },
+                            outcome: { type: "string", enum: ["credited", "not_credited", "refused", "applied", "no_match", "duplicate", "error"] },
+                            reason: { type: ["string", "null"] },
+                            attempts: { type: "integer", description: "How often the event was received or processed again" },
+                            receivedAt: { type: "integer", description: "Unix ms" },
+                            updatedAt: { type: "integer", description: "Unix ms" },
+                            canReplay: { type: "boolean" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/v1/billing-events/{id}/replay": {
+        post: {
+          tags: ["Conversions & Refunds"],
+          operationId: "replayBillingEvent",
+          summary: "Process a sale again after fixing why it wasn't credited",
+          description:
+            "The provider counts the event as delivered and won't send it again. The sale is judged as of its own time (link and code validity, attribution window), and a refund that arrived in the meantime is applied to it. Safe to repeat: a sale is never credited twice.",
+          security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["conversions:write"] }],
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": {
+              description: "`{ data: { outcome, reason } }`",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["data"],
+                    properties: { data: { type: "object", required: ["outcome", "reason"], properties: { outcome: { type: "string" }, reason: { type: ["string", "null"] } } } },
+                  },
+                },
+              },
+            },
+            "404": { description: "`not_found`" },
+            "409": { description: "`not_replayable`" },
+          },
+        },
+      },
       "/v1/ingest/source/{token}": {
         post: {
           tags: ["Conversions & Refunds"],

@@ -319,6 +319,10 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       .bind(scope.orgId, opts.programId, opts.programId)
       .all<{ mode: string | null; at: number | null; policy: string | null }>(),
   ]);
+  const lost = await db
+    .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('refused', 'error') THEN 1 ELSE 0 END) AS n FROM billing_events WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND received_at >= ?")
+    .bind(...P, from)
+    .first<{ total: number; n: number | null }>();
   const clicks = Number(roll?.clicks ?? 0);
   const prevClicks = Number(rollPrev?.clicks ?? 0);
   const bots = Number(roll?.bots ?? 0);
@@ -392,6 +396,13 @@ export async function loadTrackingHealth(db: D1Database, scope: Scope, opts: { p
       value: sales,
       status: "info",
       detail: { ...methodCounts, hoursSinceLastSale: hoursSince(last?.sale_at) },
+    },
+    {
+      // Sales a connected provider sent that were turned away or failed; they can be processed again.
+      id: "sales_not_recorded",
+      unit: "count",
+      value: Number(lost?.n ?? 0),
+      status: Number(lost?.n ?? 0) > 0 ? "warn" : Number(lost?.total ?? 0) > 0 ? "ok" : "info",
     },
     {
       id: "custom_events",

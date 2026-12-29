@@ -951,7 +951,8 @@ export const PROVIDER_GUIDES = [
         "steps": [
           "Console → Integrations → **RevenueCat**: copy the receiving address and choose an authorization value.",
           "In RevenueCat → Project → Integrations → Webhooks, add the address and set the **Authorization header** to the same value. Requests without it are refused.",
-          "Events from RevenueCat's `SANDBOX` environment are only recorded by a test-mode connection."
+          "One connection covers both environments: `SANDBOX` purchases appear in test mode and `PRODUCTION` purchases in live mode. Partners and promo codes are separate in each mode, so create the live ones before you launch.",
+          "Make a sandbox purchase, then check **Recent events** on the same page: it shows what happened to each event and why a sale wasn't credited. After fixing the cause, choose **Process again**; RevenueCat won't resend an event it delivered."
         ]
       },
       {

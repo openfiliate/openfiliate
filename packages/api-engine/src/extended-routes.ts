@@ -443,6 +443,10 @@ export function resolveRequiredPermission(method: string, path: string): RbacPer
     // data: every webhook-source route needs developer rights.
     return "developers:write";
   }
+  // Which events the connected billing providers sent and what became of them (no customer details).
+  if (path === "/v1/billing-events" || path.startsWith("/v1/billing-events/")) {
+    return method === "GET" ? "programs:read" : "conversions:write";
+  }
   if (path.startsWith("/v1/api-keys") || path.startsWith("/v1/webhooks") || path.startsWith("/v1/connectors") || path.startsWith("/v1/export-bundle")) {
     return method === "GET" && !path.startsWith("/v1/export-bundle") ? "programs:read" : "developers:write";
   }

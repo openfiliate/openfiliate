@@ -4,6 +4,7 @@ export * from "./routes.js";
 export * from "./mcp.js";
 export * from "./partner-mcp.js";
 export { runRetainerPayments } from "./retainer-routes.js";
+export { recordBillingEvent } from "./billing-event-routes.js";
 export { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
 export { DUPLICATE_CLICK_WINDOW_MS, findRecentDuplicateClick } from "./click-dedupe.js";
 export {

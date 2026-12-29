@@ -359,6 +359,12 @@ const HEALTH_TEXT: Record<string, { title: string; ok: string; warn: string; inf
     warn: "More than 30% of clicks were bots or link previews. Check partners' links for automated traffic.",
   },
   sales_by_method: { title: "How sales were credited", ok: "{{value}} first sales and renewals in 30 days.", warn: "" },
+  sales_not_recorded: {
+    title: "Sales from your payment provider",
+    ok: "No event from your payment provider was turned away.",
+    info: "No events from a connected payment provider in the last 30 days.",
+    warn: "Some events from your payment provider weren't recorded ({{value}}). Find them in the Recent events list where you connected the provider, fix the reason shown, then process them again.",
+  },
   custom_events: { title: "Milestones received", ok: "{{value}} milestone events in 30 days.", warn: "" },
 };
 
