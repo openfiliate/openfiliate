@@ -141,7 +141,7 @@ export async function doctor(c) {
             "Program setup",
             "warn",
             `${steps.length - open.length}/${steps.length} steps done; next: ${open.map((s) => s.title || s.label || s.id).slice(0, 3).join(", ")}`,
-            open[0].nextAction || open[0].action || open[0].hint || "See the setup checklist in the console.",
+            open[0].next || open[0].nextAction || open[0].action || open[0].hint || "See the setup checklist in the console.",
           );
       } catch (err) {
         add("Program setup", "warn", err.message);

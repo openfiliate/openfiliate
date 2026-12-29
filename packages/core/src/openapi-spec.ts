@@ -874,7 +874,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           tags: ["Programs"],
           operationId: "getSetupStatus",
           summary: "How far program setup has got, with the next action for each unfinished step",
-          description: "Steps: create_program, install_tracking, first_partner, test_conversion, billing_and_payouts. Each has `done` and a plain-language `next`.",
+          description: "Steps: create_program, install_tracking, test_conversion, first_partner, billing_and_payouts, first_live_sale. Each has `done` and a plain-language `next`. Partners and sales count in live mode only; a connected app store or subscription service, or a live sale, also completes install_tracking.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
           parameters: [{ name: "programId", in: "query", required: false, schema: { type: "string" } }],
           responses: { "200": { description: "`{ data: { programId, steps[], doneCount, totalSteps } }`" } },

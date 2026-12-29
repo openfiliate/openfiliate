@@ -2093,6 +2093,8 @@
     "nodeExample": "Node.js 示例"
   },
   "partnerFlows": {
+    "filterNoClicks": "还没有点击",
+    "filterNoSales": "有点击，还没有销售",
     "copyFailed": "无法自动复制。请手动选中并复制：{{text}}",
     "advanced": "高级设置",
     "optionalSuffix": "（可选）",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "邀请第一位合作伙伴",
     "stepPartnerDesc": "通过邮件邀请，或分享你的注册链接。",
     "stepPartnerBtn": "邀请合作伙伴",
+    "stepSaleTitle": "获得第一笔真实销售",
+    "stepSaleDesc": "当客户通过合作伙伴的链接或优惠码购买时，会显示在这里。测试订单不计入。",
+    "stepSaleBtn": "查看真实订单",
     "stepPayoutsTitle": "设置付款",
     "stepPayoutsDesc": "选择向合作伙伴付款的方式：Stripe、PayPal、Wise 或 CSV 文件。",
     "stepPayoutsBtn": "设置付款",

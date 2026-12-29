@@ -889,6 +889,15 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     recovery_json TEXT,
     updated_at INTEGER NOT NULL
   )`,
+  // Devices a brand user has signed in from (keyed hashes only), so a sign-in from a new one can be reported.
+  `CREATE TABLE IF NOT EXISTS brand_known_devices (
+    email TEXT NOT NULL,
+    device_hash TEXT NOT NULL,
+    network_hash TEXT,
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    PRIMARY KEY (email, device_hash)
+  )`,
   `CREATE TABLE IF NOT EXISTS brand_workspace_security (
     org_id TEXT PRIMARY KEY,
     require_two_factor INTEGER NOT NULL DEFAULT 0,
@@ -1635,7 +1644,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2026-12-29.3";
+export const DATA_PLANE_SCHEMA_REVISION = "2026-12-30.1";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**

@@ -3,6 +3,7 @@
  * second sign-in step, signed-in devices, password change and the workspace rule "require two-factor
  * sign-in for all members". Storage and Better Auth glue live in @openfiliate/auth (brand-security).
  */
+import { afterBrandSignIn } from "./brand-sign-in-alert.js";
 import type { Context, Hono } from "hono";
 import {
   beginBrandTwoFactorSetup,
@@ -13,6 +14,7 @@ import {
   disableBrandTwoFactor,
   enableBrandTwoFactor,
   getWorkspaceRequiresTwoFactor,
+  forgetOtherBrandDevices,
   issueBetterAuthSession,
   listBrandSessions,
   readBrandMfaPending,
@@ -111,6 +113,7 @@ export function registerBrandAccountSecurityRoutes(app: Hono, deps: BrandAccount
   /** Signs out the person's other devices: other Better Auth sessions and every older session token. */
   const signOutOtherDevices = async (c: Context, a: Account, opts: { passwordChanged?: boolean } = {}) => {
     const removed = a.baUserId ? await revokeOtherBrandSessions(a.db, a.baUserId, a.currentSessionId) : 0;
+    await forgetOtherBrandDevices({ db: a.db, signingSecret: a.secret, email: a.email, request: c.req.raw });
     return { removed, token: await endAdminSessionTokens(c, a, opts) };
   };
 
@@ -170,6 +173,8 @@ export function registerBrandAccountSecurityRoutes(app: Hono, deps: BrandAccount
     }
     await db.prepare("UPDATE admin_users SET last_login_at = ? WHERE org_id = ? AND LOWER(email) = ?").bind(Date.now(), ctx.orgId, pending.email).run().catch(() => {});
     c.header("Set-Cookie", clearBrandMfaPendingCookie(c.req.url), { append: true });
+    const deviceCookie = await afterBrandSignIn(c, { db, service, orgId: ctx.orgId, signingSecret: secretRes.secret, email: pending.email }).catch(() => null);
+    if (deviceCookie) c.header("Set-Cookie", deviceCookie, { append: true });
     await service.writeAuditLog(db, ctx.orgId, "merchant_user", pending.userId, "admin.two_factor_sign_in", "admin_user", pending.userId, { via: check.via }).catch(() => {});
     return c.json({ ok: true, usedRecoveryCode: check.via === "recovery", ...(token ? { token } : {}) });
   });

@@ -226,7 +226,7 @@ describe("Round 34: agent-friendly API and MCP behaviour (end to end through the
     const setup = (await (await call(`/v1/setup-status?programId=${programId}`, { headers: H })).json()) as {
       data: { steps: Array<{ id: string; done: boolean; next: string | null }>; doneCount: number; totalSteps: number };
     };
-    expect(setup.data.totalSteps).toBe(5);
+    expect(setup.data.totalSteps).toBe(6);
     const stepOf = (id: string) => setup.data.steps.find((s) => s.id === id)!;
     expect(stepOf("create_program").done).toBe(true);
     expect(stepOf("first_partner").done).toBe(true);

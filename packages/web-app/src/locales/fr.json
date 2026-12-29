@@ -2093,6 +2093,8 @@
     "nodeExample": "Exemple Node.js"
   },
   "partnerFlows": {
+    "filterNoClicks": "Aucun clic pour l'instant",
+    "filterNoSales": "Des clics, pas encore de vente",
     "copyFailed": "Impossible de copier automatiquement. Sélectionnez et copiez le texte vous-même : {{text}}",
     "advanced": "Avancé",
     "optionalSuffix": "(facultatif)",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "Invitez votre premier partenaire",
     "stepPartnerDesc": "Invitez quelqu'un par e-mail ou partagez votre lien d'inscription.",
     "stepPartnerBtn": "Inviter un partenaire",
+    "stepSaleTitle": "Obtenez votre première vraie vente",
+    "stepSaleDesc": "Elle apparaît ici dès qu'un client achète via le lien ou le code d'un partenaire. Les commandes de test ne comptent pas.",
+    "stepSaleBtn": "Voir les commandes réelles",
     "stepPayoutsTitle": "Configurez les versements",
     "stepPayoutsDesc": "Choisissez comment les partenaires sont payés : Stripe, PayPal, Wise ou un fichier CSV.",
     "stepPayoutsBtn": "Configurer les versements",

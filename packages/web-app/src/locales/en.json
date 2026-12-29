@@ -2093,6 +2093,8 @@
     "nodeExample": "Node.js example"
   },
   "partnerFlows": {
+    "filterNoClicks": "No clicks yet",
+    "filterNoSales": "Clicks, no sales yet",
     "copyFailed": "Couldn't copy automatically. Select and copy it yourself: {{text}}",
     "advanced": "Advanced",
     "optionalSuffix": "(optional)",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "Invite your first partner",
     "stepPartnerDesc": "Invite someone by email or share your signup link.",
     "stepPartnerBtn": "Invite a partner",
+    "stepSaleTitle": "Get your first real sale",
+    "stepSaleDesc": "It appears here when a customer buys through a partner's link or code. Test orders don't count.",
+    "stepSaleBtn": "View live orders",
     "stepPayoutsTitle": "Set up payouts",
     "stepPayoutsDesc": "Choose how partners get paid: Stripe, PayPal, Wise or a CSV file.",
     "stepPayoutsBtn": "Set up payouts",

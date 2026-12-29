@@ -707,13 +707,27 @@ export function OverviewTab({
     {
       id: "payouts",
       title: t("home.stepPayoutsTitle", undefined, "Set up payouts"),
-      desc: payoutsNote ?? t("home.stepPayoutsDesc", undefined, "Choose how partners get paid: Stripe, PayPal, Wise or a CSV file."),
+      // The server's note is English only.
+      desc: (locale === "en" && payoutsNote) || t("home.stepPayoutsDesc", undefined, "Choose how partners get paid: Stripe, PayPal, Wise or a CSV file."),
       done: payoutsConfigured,
       skipped: !rbac.canExecutePayouts,
       checking: checklistPayoutQuery.isLoading,
       action: rbac.canExecutePayouts
         ? stepLink({ section: "ledger" }, t("home.stepPayoutsBtn", undefined, "Set up payouts"))
         : askText(t("home.askFinance", undefined, "Ask an owner or finance teammate")),
+    },
+    {
+      // Setup isn't over while everything so far happened in test mode: the launch ends with a real sale.
+      id: "sale",
+      title: t("home.stepSaleTitle", undefined, "Get your first real sale"),
+      desc: t(
+        "home.stepSaleDesc",
+        undefined,
+        "It appears here when a customer buys through a partner's link or code. Test orders don't count.",
+      ),
+      done: (liveAllTimeQuery.data?.conversionsTotal ?? 0) > 0,
+      checking: liveAllTimeQuery.isLoading,
+      action: stepLink({ section: "conversions" }, t("home.stepSaleBtn", undefined, "View live orders"), { search: { env: "live" } }),
     },
   ];
   const counted = steps.filter((s) => !s.skipped);

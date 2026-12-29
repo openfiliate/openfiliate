@@ -68,7 +68,7 @@ import {
   type ConversionItem,
 } from "./OrderReview";
 
-const PARTNER_STATUS_FILTERS = ["all", "pending", "active", "suspended", "left"] as const;
+const PARTNER_STATUS_FILTERS = ["all", "pending", "active", "no_clicks", "no_sales", "suspended", "left"] as const;
 type PartnerStatusFilter = (typeof PARTNER_STATUS_FILTERS)[number];
 const COMMISSION_STATUS_FILTERS = ["all", "pending", "payable", "processing", "paid", "refunded"] as const;
 const ORDERS_VIEWS = ["orders", "commissions", "customers"] as const;
@@ -87,10 +87,13 @@ interface CustomerItem {
   gdpr_redacted_at?: number | null;
 }
 
-function partnerMatchesStatus(aff: { status: string; rejection_reason?: string | null }, filter: PartnerStatusFilter): boolean {
+function partnerMatchesStatus(aff: Pick<AffiliateItem, "status" | "rejection_reason" | "activity">, filter: PartnerStatusFilter): boolean {
   const status = aff.status;
   if (filter === "left") return isPartnerWhoLeft(aff);
   if (filter === "all") return true;
+  // Active partners who need a nudge: nobody has opened their link, or people did and nobody bought.
+  if (filter === "no_clicks") return status === "active" && aff.activity === "none";
+  if (filter === "no_sales") return status === "active" && aff.activity === "clicks";
   if (filter === "pending") return status === "pending";
   if (filter === "active") return status === "active";
   return status !== "active" && status !== "pending";
@@ -515,6 +518,13 @@ export function PartnersTab({
         return (
           <div className="of-stack" style={{ gap: 3 }}>
             <Status status={String(i.getValue())} />
+            {(partnerMatchesStatus(aff, "no_clicks") || partnerMatchesStatus(aff, "no_sales")) && (
+              <span className="of-muted" style={{ fontSize: 11.5 }}>
+                {aff.activity === "none"
+                  ? t("partnerFlows.filterNoClicks", undefined, "No clicks yet")
+                  : t("partnerFlows.filterNoSales", undefined, "Clicks, no sales yet")}
+              </span>
+            )}
             {aff.group_id && groupNameById.get(aff.group_id) && (
               <span className="of-muted" style={{ fontSize: 11.5 }}>
                 {groupNameById.get(aff.group_id)}
@@ -707,6 +717,8 @@ export function PartnersTab({
     { id: "all", label: t("partnerFlows.filterAll", undefined, "All"), count: affiliates.length },
     { id: "pending", label: t("partnerFlows.filterPending", undefined, "Waiting for approval"), count: statusCount("pending") },
     { id: "active", label: t("partnerFlows.filterActive", undefined, "Active"), count: statusCount("active") },
+    { id: "no_clicks", label: t("partnerFlows.filterNoClicks", undefined, "No clicks yet"), count: statusCount("no_clicks") },
+    { id: "no_sales", label: t("partnerFlows.filterNoSales", undefined, "Clicks, no sales yet"), count: statusCount("no_sales") },
     { id: "suspended", label: t("console.filterPausedBlocked", undefined, "Paused or blocked"), count: statusCount("suspended") },
     { id: "left", label: t("partnerReview.filterLeft", undefined, "Left the program"), count: statusCount("left") },
   ];

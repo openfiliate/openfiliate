@@ -294,6 +294,14 @@ export interface CreateEngineOptions {
 }
 
 const schemaInitialized = new WeakSet<D1Database>();
+/**
+ * How far a partner (`a`) got: "none" (no visit through their link yet), "clicks" (visits, no sale) or "sales".
+ * A sale by promo code needs no visit, so sales are looked at first. Both lookups stop at the first match.
+ */
+const PARTNER_ACTIVITY_SQL = `CASE
+                  WHEN EXISTS (SELECT 1 FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.org_id = a.org_id AND cv.status NOT IN ('rejected', 'voided')) THEN 'sales'
+                  WHEN EXISTS (SELECT 1 FROM click_daily_rollups cr WHERE cr.affiliate_id = a.id AND cr.org_id = a.org_id AND cr.clicks_total > 0) THEN 'clicks'
+                  ELSE 'none' END AS activity`;
 
 export interface PortalAuthClaims extends Record<string, unknown> {
   sub: string;
@@ -4361,7 +4369,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(b.payable_minor,0) as payable_minor,
                 COALESCE(b.locked_minor,0) as locked_minor,
                 COALESCE(b.lifetime_paid_minor,0) as lifetime_paid_minor,
-                (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at
+                (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at,
+                ${PARTNER_ACTIVITY_SQL}
          FROM affiliates a
          LEFT JOIN affiliate_balances_projection b
            ON b.affiliate_id = a.id AND COALESCE(b.env_mode, 'live') = COALESCE(a.env_mode, 'live')
@@ -4402,7 +4411,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(b.payable_minor,0) as payable_minor,
                 COALESCE(b.locked_minor,0) as locked_minor,
                 COALESCE(b.lifetime_paid_minor,0) as lifetime_paid_minor,
-                (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at
+                (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at,
+                ${PARTNER_ACTIVITY_SQL}
          FROM affiliates a
          LEFT JOIN affiliate_balances_projection b
            ON b.affiliate_id = a.id AND COALESCE(b.env_mode, 'live') = COALESCE(a.env_mode, 'live')
@@ -4582,40 +4592,47 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           programId: null,
           steps: [{ id: "create_program", done: false, next: "Create a program (name, landing page URL, commission rate)." }],
           doneCount: 0,
-          totalSteps: 5,
+          totalSteps: 6,
         },
       });
     }
     const pid = program.id;
+    // Partners and sales count in live mode only: a test partner or a test order never finishes the launch.
+    // A sale by promo code (apps, stores) needs no tracking script, so a recorded live sale proves tracking too.
     const row = await db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM click_daily_rollups WHERE org_id = ? AND program_id = ?) AS clicks,
-           (SELECT COUNT(*) FROM affiliates WHERE org_id = ? AND program_id = ? AND status IN ('active', 'pending')) AS partners,
-           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND env_mode = 'test') AS test_conversions,
-           (SELECT COUNT(*) FROM conversions WHERE org_id = ? AND program_id = ? AND env_mode = 'live') AS live_conversions,
-           (SELECT COUNT(*) FROM billing_connectors WHERE org_id = ? AND program_id = ? AND status = 'active') AS connectors`,
+           EXISTS(SELECT 1 FROM click_daily_rollups WHERE org_id = ? AND program_id = ? AND clicks_total > 0) AS clicks,
+           EXISTS(SELECT 1 FROM affiliates WHERE program_id = ? AND org_id = ? AND env_mode = 'live' AND status IN ('active', 'pending')) AS partners,
+           EXISTS(SELECT 1 FROM conversions WHERE program_id = ? AND org_id = ? AND env_mode = 'test') AS test_conversions,
+           EXISTS(SELECT 1 FROM conversions WHERE program_id = ? AND org_id = ? AND env_mode = 'live' AND status NOT IN ('rejected', 'voided')) AS live_sales,
+           EXISTS(SELECT 1 FROM billing_connectors WHERE org_id = ? AND program_id = ? AND status = 'active') AS connectors,
+           EXISTS(SELECT 1 FROM billing_connectors WHERE org_id = ? AND program_id = ? AND status = 'active'
+                    AND provider IN ('revenuecat', 'adapty', 'apple_app_store', 'google_play')) AS app_connectors`,
       )
-      .bind(ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, pid)
-      .first<{ clicks: number; partners: number; test_conversions: number; live_conversions: number; connectors: number }>();
+      .bind(ctx.orgId, pid, pid, ctx.orgId, pid, ctx.orgId, pid, ctx.orgId, ctx.orgId, pid, ctx.orgId, pid)
+      .first<{ clicks: number; partners: number; test_conversions: number; live_sales: number; connectors: number; app_connectors: number }>();
+    const liveSale = Boolean(row?.live_sales);
+    const trackingDone = Boolean(row?.clicks) || Boolean(row?.app_connectors) || liveSale;
+    const testDone = Boolean(row?.test_conversions) || liveSale;
     const setupStripeApp = await service.resolveProgramStripeApp(db, ctx.orgId, pid, ctx.envMode === "test" ? "test" : "live", false);
     const payouts = await describePayoutSetup(db, ctx.orgId, pid, { stripeApp: setupStripeApp?.status === "active" });
     const steps = [
       { id: "create_program", done: true, next: null },
       {
         id: "install_tracking",
-        done: (row?.clicks ?? 0) > 0,
-        next: (row?.clicks ?? 0) > 0 ? null : "Add the tracking script to your site, then open your site through a partner link.",
-      },
-      {
-        id: "first_partner",
-        done: (row?.partners ?? 0) > 0,
-        next: (row?.partners ?? 0) > 0 ? null : "Invite or add your first partner.",
+        done: trackingDone,
+        next: trackingDone ? null : "Add the tracking script to your site, then open your site through a partner link. Selling in a mobile app? Connect your app store or subscription service instead.",
       },
       {
         id: "test_conversion",
-        done: (row?.test_conversions ?? 0) + (row?.live_conversions ?? 0) > 0,
-        next: (row?.test_conversions ?? 0) + (row?.live_conversions ?? 0) > 0 ? null : "Record a test sale in test mode to see a commission end to end.",
+        done: testDone,
+        next: testDone ? null : "Record a test sale in test mode to see a commission end to end.",
+      },
+      {
+        id: "first_partner",
+        done: Boolean(row?.partners),
+        next: row?.partners ? null : "Switch to live mode and invite or add your first partner.",
       },
       {
         id: "billing_and_payouts",
@@ -4628,6 +4645,13 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
               : null,
         billingConnected: (row?.connectors ?? 0) > 0,
         payoutsConfigured: payouts.configured,
+      },
+      {
+        id: "first_live_sale",
+        done: liveSale,
+        next: liveSale
+          ? null
+          : "Ask a partner to share their link or promo code. The first real sale through it completes setup. If one already happened and is missing, check that your billing connection is in live mode.",
       },
     ];
     return c.json({

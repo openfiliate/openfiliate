@@ -2093,6 +2093,8 @@
     "nodeExample": "Node.js 範例"
   },
   "partnerFlows": {
+    "filterNoClicks": "尚無點擊",
+    "filterNoSales": "有點擊，尚無銷售",
     "copyFailed": "無法自動複製。請自行選取並複製：{{text}}",
     "advanced": "進階",
     "optionalSuffix": "（選填）",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "邀請第一位合作夥伴",
     "stepPartnerDesc": "透過電子郵件邀請，或分享你的註冊連結。",
     "stepPartnerBtn": "邀請合作夥伴",
+    "stepSaleTitle": "取得第一筆真實銷售",
+    "stepSaleDesc": "當客戶透過合作夥伴的連結或優惠碼購買時，會顯示在這裡。測試訂單不計入。",
+    "stepSaleBtn": "查看真實訂單",
     "stepPayoutsTitle": "設定撥款",
     "stepPayoutsDesc": "選擇支付合作夥伴的方式：Stripe、PayPal、Wise 或 CSV 檔案。",
     "stepPayoutsBtn": "設定撥款",

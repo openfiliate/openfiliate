@@ -73,6 +73,14 @@ export const SCOPES_GUIDE: DocGuideEntry = {
       },
     },
     {
+      id: "account-security",
+      heading: "Account security",
+      paragraphs: [
+        "Open **Security** in the console's account menu to turn on two-factor sign-in, change your password and see the devices you're signed in on. A workspace owner can require two-factor sign-in for every teammate.",
+        "When someone signs in to your account from a device it hasn't been used on before, you get an email with the browser, the country (when known) and the time. If it wasn't you, change your password and sign out your other devices.",
+      ],
+    },
+    {
       id: "oauth-scopes",
       heading: "OAuth scopes",
       paragraphs: [

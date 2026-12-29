@@ -2093,6 +2093,8 @@
     "nodeExample": "Exemplo com Node.js"
   },
   "partnerFlows": {
+    "filterNoClicks": "Ainda sem cliques",
+    "filterNoSales": "Com cliques, ainda sem vendas",
     "copyFailed": "Não foi possível copiar automaticamente. Selecione e copie você mesmo: {{text}}",
     "advanced": "Avançado",
     "optionalSuffix": "(opcional)",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "Convide seu primeiro parceiro",
     "stepPartnerDesc": "Convide alguém por e-mail ou compartilhe seu link de cadastro.",
     "stepPartnerBtn": "Convidar um parceiro",
+    "stepSaleTitle": "Faça sua primeira venda real",
+    "stepSaleDesc": "Ela aparece aqui quando um cliente compra pelo link ou código de um parceiro. Pedidos de teste não contam.",
+    "stepSaleBtn": "Ver pedidos reais",
     "stepPayoutsTitle": "Configure os pagamentos",
     "stepPayoutsDesc": "Escolha como os parceiros recebem: Stripe, PayPal, Wise ou um arquivo CSV.",
     "stepPayoutsBtn": "Configurar pagamentos",

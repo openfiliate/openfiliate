@@ -49,6 +49,8 @@ export interface PartnerDrawerAffiliateItem {
   risk_flags_json?: string | null;
   last_seen_at?: number | null;
   terms_accepted_at?: number | null;
+  /** "none": nobody opened their link yet; "clicks": visits but no sale; "sales". */
+  activity?: "none" | "clicks" | "sales";
   pending_minor?: number;
   payable_minor?: number;
   locked_minor?: number;

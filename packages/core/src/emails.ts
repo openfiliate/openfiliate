@@ -1,5 +1,6 @@
 import {
   formatLocalizedMoney,
+  getLocaleDefinition,
   getLocaleDirection,
   normalizeLocale,
   tForLocale,
@@ -7,6 +8,7 @@ import {
   type CustomI18nOverrides,
 } from "./i18n.js";
 import { generateBrandThemeTokens } from "./oklch.js";
+import type { PartnerCommissionTerms } from "./partner-terms.js";
 
 export interface EmailBrandConfig {
   brandName: string;
@@ -64,12 +66,14 @@ function wrapWhiteLabelHtml(brand: EmailBrandConfig, title: string, bodyHtml: st
   const dir = getLocaleDirection(loc);
   const safeBrand = escapeHtml(brand.brandName);
   const safeTitle = escapeHtml(title);
-  const partnersSuffix = escapeHtml(et(brand, "partnersSuffix"));
+  // Our own account emails (sign-in links, security notices) aren't from a partner program.
+  const isPlatform = brand.brandName.trim() === "OpenFiliate";
+  const sender = isPlatform ? safeBrand : `${safeBrand} ${escapeHtml(et(brand, "partnersSuffix"))}`;
   const isOpenFiliateBrand = /^openfiliate(\b|\s|$)/i.test(brand.brandName.trim());
   const headerBadge = isOpenFiliateBrand
     ? `<img src="https://openfiliate.com/icon-192.png" width="24" height="24" alt="" style="vertical-align:middle;border-radius:6px;margin-inline-end:8px;" />`
     : `<span style="display:inline-block;padding:2px 7px;border-radius:6px;background:${tokens.primaryHex};color:${tokens.onPrimaryHex};font-size:12px;font-weight:700;vertical-align:middle;margin-inline-end:8px;">${escapeHtml(brand.brandName.trim().slice(0, 2).toUpperCase())}</span>`;
-  const footer = brand.hidePoweredBy
+  const footer = brand.hidePoweredBy || isPlatform
     ? `<p style="color:#686862;font-size:12px;">${escapeHtml(et(brand, "sentByWhiteLabel", { brand: brand.brandName }))}</p>`
     : `<p style="color:#686862;font-size:12px;">${escapeHtml(et(brand, "sentByPowered", { brand: brand.brandName }))} <a href="https://openfiliate.com" style="color:${tokens.primaryHex};font-weight:600;text-decoration:none;">OpenFiliate</a></p>`;
 
@@ -77,7 +81,7 @@ function wrapWhiteLabelHtml(brand: EmailBrandConfig, title: string, bodyHtml: st
 <html lang="${loc}" dir="${dir}">
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fcfcf8;padding:24px;color:#292929;direction:${dir};">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e5de;border-radius:14px;padding:28px;">
-    <div style="font-weight:700;font-size:17px;margin-bottom:16px;color:${tokens.primaryHex};">${headerBadge}<span style="vertical-align:middle;">${safeBrand} ${partnersSuffix}</span></div>
+    <div style="font-weight:700;font-size:17px;margin-bottom:16px;color:${tokens.primaryHex};">${headerBadge}<span style="vertical-align:middle;">${sender}</span></div>
     <h2 style="margin:0 0 12px;font-size:20px;color:#292929;">${safeTitle}</h2>
     <div style="font-size:15px;line-height:1.6;color:#3d3d3a;">${bodyHtml}</div>
     <hr style="border:none;border-top:1px solid #e5e5de;margin:24px 0;" />
@@ -838,4 +842,144 @@ export function partnerSenderName(name: string | null | undefined): string {
   const clean = (name ?? "").replace(/[\r\n]+/g, " ").trim();
   if (!clean) return "Partners";
   return /\b(partners?|affiliates?|ambassadors?|creators?|referrals?|program(me)?s?)\s*$/i.test(clean) ? clean : `${clean} Partners`;
+}
+
+/**
+ * What an invited partner would earn, in one sentence, or null when the program's terms don't fit one
+ * (the invitation then says nothing about pay rather than something incomplete).
+ */
+export function describeInviteOffer(brand: EmailBrandConfig, terms: PartnerCommissionTerms | null, currency: string): string | null {
+  if (!terms) return null;
+  const locale = normalizeLocale(brand.locale);
+  const percent = (bps: number) =>
+    new Intl.NumberFormat(getLocaleDefinition(locale).intlLocale, { style: "percent", maximumFractionDigits: 2 }).format(bps / 10_000);
+  if (terms.calcType === "flat") {
+    if (terms.flatAmountMinor <= 0 || terms.recurrenceMode === "recurring_capped") return null;
+    const vars = { amount: formatLocalizedMoney(terms.flatAmountMinor, currency, locale) };
+    return et(brand, terms.recurrenceMode === "one_time" ? "inviteOfferPerCustomer" : "inviteOfferPerSale", vars);
+  }
+  if (terms.calcType !== "percentage" || terms.initialRateBps <= 0) return null;
+  const rate = percent(terms.initialRateBps);
+  if (terms.recurrenceMode === "one_time") return et(brand, "inviteOfferFirst", { rate });
+  const sameRate = terms.renewalRateBps === terms.initialRateBps;
+  if (terms.recurrenceMode === "recurring_capped") return sameRate ? et(brand, "inviteOfferLimited", { rate }) : null;
+  if (sameRate) return et(brand, "inviteOfferEach", { rate });
+  return terms.renewalRateBps > 0 ? et(brand, "inviteOfferThen", { rate, renewal: percent(terms.renewalRateBps) }) : null;
+}
+
+/** A brand invited someone to its partner program. The person never asked for this email. */
+export function renderPartnerInvitationEmail(
+  brand: EmailBrandConfig,
+  data: { displayName?: string | null; acceptUrl: string; offer?: string | null; personalMessage?: string | null },
+): RenderedEmail {
+  const vars = { brand: brand.brandName, name: data.displayName?.trim() ?? "" };
+  const subject = sanitizeSubject(et(brand, "inviteSubject", vars));
+  const title = et(brand, vars.name ? "inviteTitleName" : "inviteTitle", vars);
+  const body = et(brand, "inviteBody");
+  const expiry = et(brand, "inviteExpiry");
+  const note = data.personalMessage?.trim() ?? "";
+  const html = wrapWhiteLabelHtml(
+    brand,
+    title,
+    `${data.offer ? `<p><strong>${escapeHtml(data.offer)}</strong></p>` : ""}${note ? `<p style="white-space:pre-line;">${escapeHtml(note)}</p>` : ""}<p>${escapeHtml(body)}</p>
+     ${primaryBtnHtml(brand, et(brand, "inviteCta"), data.acceptUrl)}
+     <p style="font-size:13px;color:#686862;">${escapeHtml(expiry)}</p>`,
+  );
+  const text = [title, data.offer, note, body, sanitizeEmailHref(data.acceptUrl), expiry].filter(Boolean).join("\n\n");
+  return { subject, html, text };
+}
+
+/** Asks a partner to prove that the address they signed up with is theirs. */
+export function renderPartnerEmailVerificationEmail(brand: EmailBrandConfig, data: { verifyUrl: string }): RenderedEmail {
+  const vars = { brand: brand.brandName };
+  const subject = sanitizeSubject(et(brand, "verifySubject", vars));
+  const title = et(brand, "verifyTitle");
+  const body = et(brand, "verifyBody", vars);
+  const ignore = et(brand, "verifyIgnore");
+  const html = wrapWhiteLabelHtml(
+    brand,
+    title,
+    `<p>${escapeHtml(body)}</p>
+     ${primaryBtnHtml(brand, et(brand, "verifyCta"), data.verifyUrl)}
+     <p style="font-size:13px;color:#686862;">${escapeHtml(ignore)}</p>`,
+  );
+  return { subject, html, text: `${body}\n\n${sanitizeEmailHref(data.verifyUrl)}\n\n${ignore}` };
+}
+
+/** The brand declined a partner's withdrawal request; the balance is untouched. */
+export function renderWithdrawalDeclinedEmail(
+  brand: EmailBrandConfig,
+  data: { amountMinor: number; currency: string; note?: string | null },
+): RenderedEmail {
+  const vars = { brand: brand.brandName, amount: formatLocalizedMoney(data.amountMinor, data.currency, normalizeLocale(brand.locale)) };
+  const subject = sanitizeSubject(et(brand, "withdrawalDeclinedSubject", vars));
+  const title = et(brand, "withdrawalDeclinedTitle");
+  const body = et(brand, "withdrawalDeclinedBody", vars);
+  const balance = et(brand, "withdrawalDeclinedBalance");
+  const note = data.note?.trim() ?? "";
+  const noteLabel = et(brand, "teamNoteLabel");
+  const html = wrapWhiteLabelHtml(
+    brand,
+    title,
+    `<p>${escapeHtml(body)}</p>${note ? `<p><strong>${escapeHtml(noteLabel)}:</strong> <span style="white-space:pre-line;">${escapeHtml(note)}</span></p>` : ""}<p>${escapeHtml(balance)}</p>${primaryBtnHtml(brand, et(brand, "openPortalCta"))}`,
+  );
+  const text = [body, note ? `${noteLabel}: ${note}` : "", balance, sanitizeEmailHref(brand.portalUrl)].filter(Boolean).join("\n\n");
+  return { subject, html, text };
+}
+
+/**
+ * A brand's announcement. Without `announcement` it is only a notice in our own words that one was posted:
+ * for addresses nobody has proven, so announcements can't be used to write to strangers.
+ */
+export function renderPartnerAnnouncementEmail(
+  brand: EmailBrandConfig,
+  data: { announcement?: { title: string; body: string } | null },
+): RenderedEmail {
+  const vars = { brand: brand.brandName };
+  const title = data.announcement?.title.trim() || et(brand, "announcementSubject", vars);
+  const body = data.announcement?.body ?? et(brand, "announcementBody", vars);
+  const html = wrapWhiteLabelHtml(
+    brand,
+    title,
+    `<div style="white-space:pre-line;">${escapeHtml(body)}</div>${primaryBtnHtml(brand, et(brand, "openPortalCta"))}`,
+  );
+  return { subject: sanitizeSubject(title), html, text: `${body}\n\n${sanitizeEmailHref(brand.portalUrl)}` };
+}
+
+/** Tells an account's owner that someone signed in from a device the account hasn't used before. */
+export function renderNewSignInEmail(
+  brand: EmailBrandConfig,
+  data: { browser: string | null; os: string | null; country: string | null; atMs: number; securityUrl: string },
+): RenderedEmail {
+  const locale = normalizeLocale(brand.locale);
+  const intlLocale = getLocaleDefinition(locale).intlLocale;
+  let place: string | null = null;
+  try {
+    place = data.country ? (new Intl.DisplayNames([intlLocale], { type: "region" }).of(data.country) ?? data.country) : null;
+  } catch {
+    place = data.country;
+  }
+  const when = `${new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(data.atMs)} UTC`;
+  const facts: Array<[string, string]> = [
+    [et(brand, "newSignInDevice"), [data.browser, data.os].filter(Boolean).join(", ") || et(brand, "newSignInUnknownDevice")],
+    ...(place ? ([[et(brand, "newSignInPlace"), place]] as Array<[string, string]>) : []),
+    [et(brand, "newSignInTime"), when],
+  ];
+  const vars = { brand: brand.brandName };
+  const subject = sanitizeSubject(et(brand, "newSignInSubject", vars));
+  const title = et(brand, "newSignInTitle");
+  const body = et(brand, "newSignInBody", vars);
+  const ok = et(brand, "newSignInOk");
+  const notYou = et(brand, "newSignInNotYou");
+  const html = wrapWhiteLabelHtml(
+    brand,
+    title,
+    `<p>${escapeHtml(body)}</p>
+     <p>${facts.map(([label, value]) => `${escapeHtml(label)}: <strong>${escapeHtml(value)}</strong>`).join("<br>")}</p>
+     <p>${escapeHtml(ok)}</p>
+     <p>${escapeHtml(notYou)}</p>
+     ${primaryBtnHtml(brand, et(brand, "newSignInCta"), data.securityUrl)}`,
+  );
+  const text = [body, facts.map(([label, value]) => `${label}: ${value}`).join("\n"), ok, notYou, sanitizeEmailHref(data.securityUrl)].join("\n\n");
+  return { subject, html, text };
 }

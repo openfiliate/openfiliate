@@ -2093,6 +2093,8 @@
     "nodeExample": "مثال Node.js"
   },
   "partnerFlows": {
+    "filterNoClicks": "لا نقرات بعد",
+    "filterNoSales": "نقرات بلا مبيعات بعد",
     "copyFailed": "تعذّر النسخ تلقائيًا. حدّده وانسخه بنفسك: {{text}}",
     "advanced": "متقدم",
     "optionalSuffix": "(اختياري)",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "ادعُ شريكك الأول",
     "stepPartnerDesc": "ادعُ شخصًا عبر البريد الإلكتروني أو شارك رابط التسجيل الخاص بك.",
     "stepPartnerBtn": "دعوة شريك",
+    "stepSaleTitle": "احصل على أول عملية بيع حقيقية",
+    "stepSaleDesc": "تظهر هنا عندما يشتري عميل عبر رابط أحد الشركاء أو رمزه. لا تُحتسب الطلبات التجريبية.",
+    "stepSaleBtn": "عرض الطلبات الحقيقية",
     "stepPayoutsTitle": "إعداد المدفوعات",
     "stepPayoutsDesc": "اختر طريقة الدفع للشركاء: Stripe أو PayPal أو Wise أو ملف CSV.",
     "stepPayoutsBtn": "إعداد المدفوعات",

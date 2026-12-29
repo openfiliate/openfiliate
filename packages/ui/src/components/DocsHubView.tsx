@@ -151,7 +151,7 @@ function renderInlineFormatted(text: string): React.ReactNode {
       );
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
-      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+      return <strong key={idx}>{renderInlineFormatted(part.slice(2, -2))}</strong>;
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });

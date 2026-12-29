@@ -2093,6 +2093,8 @@
     "nodeExample": "Node.js 예시"
   },
   "partnerFlows": {
+    "filterNoClicks": "아직 클릭 없음",
+    "filterNoSales": "클릭 있음, 아직 판매 없음",
     "copyFailed": "자동으로 복사하지 못했어요. 직접 선택해서 복사하세요: {{text}}",
     "advanced": "고급 설정",
     "optionalSuffix": "(선택 사항)",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "첫 파트너 초대하기",
     "stepPartnerDesc": "이메일로 초대하거나 가입 링크를 공유하세요.",
     "stepPartnerBtn": "파트너 초대",
+    "stepSaleTitle": "첫 실제 판매 달성하기",
+    "stepSaleDesc": "고객이 파트너의 링크나 코드로 구매하면 여기에 표시됩니다. 테스트 주문은 포함되지 않습니다.",
+    "stepSaleBtn": "실제 주문 보기",
     "stepPayoutsTitle": "지급 설정하기",
     "stepPayoutsDesc": "파트너에게 지급할 방법을 선택하세요: Stripe, PayPal, Wise 또는 CSV 파일.",
     "stepPayoutsBtn": "지급 설정",

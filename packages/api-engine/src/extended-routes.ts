@@ -11,6 +11,8 @@ import {
   proveBetterAuthEmail,
   signBrandMfaPending,
 } from "@openfiliate/auth";
+import { afterBrandSignIn } from "./brand-sign-in-alert.js";
+import { loadInviteTerms, loadPartnerEmailBrand } from "./partner-email-brand.js";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
 import { isReservedPartnerHandle, insertDefaultReferralLink } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
@@ -23,6 +25,12 @@ import {
   merchantPartnerDisplayNameError,
   sanitizePartnerDisplayName,
   describeCommissionTerms,
+  describeInviteOffer,
+  renderPartnerAnnouncementEmail,
+  renderPartnerEmailVerificationEmail,
+  renderPartnerInvitationEmail,
+  renderPasswordResetEmail,
+  renderWithdrawalDeclinedEmail,
   type PartnerCommissionTerms,
   taxYearBoundsMs,
   taxYearOf,
@@ -564,10 +572,10 @@ const SETUP_TOKEN_ERROR = {
  */
 async function sendPartnerEmailVerification(
   db: D1Database,
-  service: { dispatchAndLogEmail: (db: D1Database, mail: never) => Promise<unknown> },
+  service: OpenFiliateService,
   signingSecret: string,
   origin: string,
-  input: { affiliateId: string; orgId: string; email: string; displayName: string; programName: string },
+  input: { affiliateId: string; orgId: string; programId: string; email: string; locale?: string | null },
 ): Promise<void> {
   const token = await signPayloadToken(
     {
@@ -580,15 +588,14 @@ async function sendPartnerEmailVerification(
     signingSecret,
   );
   const verifyUrl = `${origin}/portal?verify_email=${encodeURIComponent(token)}`;
+  const brand = await loadPartnerEmailBrand(db, service, { orgId: input.orgId, programId: input.programId, origin, locale: input.locale });
   await service.dispatchAndLogEmail(db, {
     orgId: input.orgId,
     template: "partner.email_verification",
     to: input.email.trim(),
-    fromName: partnerSenderName(input.programName),
-    subject: `Confirm your email for ${input.programName}`,
-    html: `<p>Hi ${escapeHtml(input.displayName)},</p><p>Confirm that this address belongs to you to finish setting up your ${escapeHtml(input.programName)} partner account. The link is valid for 3 days.</p><p><a href="${escapeHtml(verifyUrl)}">Confirm email address</a></p><p style="font-size:13px;color:#686862;">If you did not apply to this partner program, ignore this email and nothing will change.</p>`,
-    text: `Confirm your email for ${input.programName}: ${verifyUrl}`,
-  } as never);
+    fromName: partnerSenderName(brand.brandName),
+    ...renderPartnerEmailVerificationEmail(brand, { verifyUrl }),
+  });
 }
 
 // Shared with Cloud sign-up routes (WordPress registration form), so it lives in core.
@@ -1092,7 +1099,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // 1. BETTER AUTH (`/api/auth/*`) + MERCHANT ADMIN AUTH, TEAM INVITES & RECOVERY
   // =========================================================================
   app.all("/api/auth/*", async (c) => {
-    const { ctx, db, bindings } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
     const url = new URL(c.req.url);
     if (
       !externalAuthVerifier &&
@@ -1495,7 +1502,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     }
 
     // Accounts with two-factor sign-in on never get a session from the first step alone.
-    return interceptBetterAuthSignInForTwoFactor({ db, signingSecret: secret, request: c.req.raw, response: res });
+    return interceptBetterAuthSignInForTwoFactor({
+      db,
+      signingSecret: secret,
+      request: c.req.raw,
+      response: res,
+      ...(externalAuthVerifier ? {} : { onSignedIn: ({ email }) => afterBrandSignIn(c, { db, service, orgId: ctx.orgId, signingSecret: secret, email }) }),
+    });
   });
 
   registerBrandAccountSecurityRoutes(app, { initRequest, externalAuthVerifier, isSharedDefaultOrg });
@@ -1654,7 +1667,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   });
 
   app.post("/auth/login", async (c) => {
-    const { ctx, db, bindings } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) {
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -1693,6 +1706,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       "Set-Cookie",
       `of_admin_sess=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${isHttpsLogin ? "; Secure" : ""}`,
     );
+    const deviceCookie = await afterBrandSignIn(c, { db, service, orgId: ctx.orgId, signingSecret: secretRes.secret, email: user.email }).catch(() => null);
+    if (deviceCookie) c.header("Set-Cookie", deviceCookie, { append: true });
     return c.json({ userId: user.id, email: user.email, fullName: user.full_name, role: user.role, token });
   });
 
@@ -2214,6 +2229,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         await db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(baU.id).run();
         await db.prepare("DELETE FROM ba_user WHERE id = ?").bind(baU.id).run();
       }
+      await db.prepare("DELETE FROM brand_known_devices WHERE email = ?").bind(target.email.trim().toLowerCase()).run();
     }
     return c.json({ removed: true });
   });
@@ -3781,37 +3797,28 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         await db
           // Only partners of the same environment: a test-mode announcement never emails live partners.
           .prepare(
-            "SELECT email, display_name, group_id, email_verified_at FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
+            "SELECT email, group_id, email_verified_at, preferred_locale FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
           )
           .bind(ctx.orgId, body.programId, ctx.envMode)
-          .all<{ email: string; display_name: string; group_id: string | null; email_verified_at: number | null }>()
+          .all<{ email: string; group_id: string | null; email_verified_at: number | null; preferred_locale: string | null }>()
       ).results.filter((p) => targetIds.length === 0 || (p.group_id != null && targetIds.includes(p.group_id)));
-      const portalUrl = `${new URL(c.req.url).origin}/portal`;
+      const brand = await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId: progOwned.id, origin: new URL(c.req.url).origin });
       for (const p of partners) {
-        if (!p.email_verified_at) {
-          // Nobody has shown that this address belongs to the partner (added by hand, imported): it gets a
+        const mail = renderPartnerAnnouncementEmail(
+          { ...brand, locale: p.preferred_locale ?? brand.locale },
+          // Nobody has shown that an unproven address belongs to the partner (added by hand, imported): it gets a
           // notice with our own words only, so an announcement can't be used to write to strangers.
-          const notice = `${progOwned.name} posted an announcement for its partners. Sign in to your partner portal to read it:`;
-          count(await service.dispatchAndLogEmail(db, {
+          { announcement: p.email_verified_at ? { title: body.title, body: body.bodyMarkdown } : null },
+        );
+        count(
+          await service.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
             template: "partner.announcement",
             to: p.email,
             fromName: partnerSenderName(progOwned.name),
-            subject: `New announcement in your ${progOwned.name} partner portal`.replace(/[\r\n]+/g, " "),
-            html: `<p>${escapeHtml(notice)}</p><p><a href="${escapeHtml(portalUrl)}">Open the partner portal</a></p>`,
-            text: `${notice}\n${portalUrl}`,
-          }));
-          continue;
-        }
-        count(await service.dispatchAndLogEmail(db, {
-          orgId: ctx.orgId,
-          template: "partner.announcement",
-          to: p.email,
-          fromName: "Partner Announcements",
-          subject: body.title.trim(),
-          html: `<p>Hi ${escapeHtml(p.display_name)},</p><div style="white-space:pre-line;">${escapeHtml(body.bodyMarkdown)}</div>`,
-          text: `Hi ${p.display_name},\n\n${body.bodyMarkdown}`,
-        }));
+            ...mail,
+          }),
+        );
       }
     }
 
@@ -5771,9 +5778,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     await sendPartnerEmailVerification(db, service, secretRes.secret, new URL(c.req.url).origin, {
       affiliateId: id,
       orgId: targetCtx.orgId,
+      programId: program.id,
       email: body.email.trim(),
-      displayName: body.displayName.trim(),
-      programName: program.name,
+      locale: partnerLocale,
     }).catch(() => {});
 
     const token = await signPayloadToken(
@@ -7967,9 +7974,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
     const progOwned = await db
-      .prepare("SELECT id, name, status FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, name, status, currency FROM programs WHERE id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
-      .first<{ id: string; name: string; status: string }>();
+      .first<{ id: string; name: string; status: string; currency: string }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
     if (progOwned.status !== "active") {
       return c.json({ error: { code: "program_not_active", message: "Resume this program before inviting partners to it." } }, 409);
@@ -8037,18 +8044,26 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const now = Date.now();
     const expiresAt = now + 14 * 86_400_000;
     const inviteOrigin = new URL(c.req.url).origin;
-    const sendInviteEmail = async (inviteToken: string, displayName: string | null, personalMessage: string | null) => {
+    const sendInviteEmail = async (
+      inviteToken: string,
+      displayName: string | null,
+      personalMessage: string | null,
+      offered: { groupId: string | null; customRateBps: number | null },
+    ) => {
       const inviteUrl = `${inviteOrigin}/portal/join?invite=${inviteToken}`;
-      const greeting = escapeHtml(displayName || "there");
-      const note = personalMessage?.trim() ? `<p style="white-space:pre-line;">${escapeHtml(personalMessage.trim())}</p>` : "";
+      const brand = await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId, origin: inviteOrigin });
+      const terms = await loadInviteTerms(db, { orgId: ctx.orgId, programId, ...offered });
       const sent = await service.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
         template: "partner.direct_invitation",
         to: inviteEmail,
         fromName: partnerSenderName(progOwned.name),
-        subject: `You're invited to join the ${progOwned.name} partner program`.replace(/[\r\n]+/g, " "),
-        html: `<p>Hi ${greeting},</p><p>${escapeHtml(progOwned.name)} invited you to join their partner program. You're pre-approved: accept to get your referral link right away.</p>${note}<p><a href="${escapeHtml(inviteUrl)}">Accept your invitation</a></p><p style="font-size:13px;color:#686862;">This invitation expires in 14 days.</p>`,
-        text: `${progOwned.name} invited you to join their partner program.${personalMessage?.trim() ? `\n\n${personalMessage.trim()}` : ""}\n\nAccept your invitation: ${inviteUrl}`,
+        ...renderPartnerInvitationEmail(brand, {
+          displayName,
+          acceptUrl: inviteUrl,
+          offer: describeInviteOffer(brand, terms, progOwned.currency),
+          personalMessage,
+        }),
       });
       // The invitation counts either way; when its email was refused (a daily limit, a blocked address), the
       // brand is told to share the link itself.
@@ -8059,7 +8074,14 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const pendingInvite = await db
       .prepare("SELECT * FROM affiliate_invitations WHERE org_id = ? AND program_id = ? AND email = ? AND status = 'pending' LIMIT 1")
       .bind(ctx.orgId, programId, inviteEmail)
-      .first<{ id: string; invite_token: string; display_name: string | null; personal_message: string | null }>();
+      .first<{
+        id: string;
+        invite_token: string;
+        display_name: string | null;
+        personal_message: string | null;
+        group_id: string | null;
+        custom_rate_bps: number | null;
+      }>();
     if (pendingInvite) {
       await db.prepare("UPDATE affiliate_invitations SET expires_at = ? WHERE id = ?").bind(expiresAt, pendingInvite.id).run();
       const invite = await sendInviteEmail(
@@ -8067,6 +8089,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         body.displayName?.trim() || pendingInvite.display_name,
         // A message saved before links were refused goes out without it.
         body.personalMessage ?? (containsLink(pendingInvite.personal_message ?? "") ? null : pendingInvite.personal_message),
+        // A resend keeps the invitation's own tier and rate: those are what accepting it gives.
+        { groupId: pendingInvite.group_id, customRateBps: pendingInvite.custom_rate_bps },
       );
       await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "invitation.resent", "invitation", pendingInvite.id, {
         email: inviteEmail,
@@ -8098,7 +8122,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       )
       .run();
 
-    const invite = await sendInviteEmail(token, body.displayName?.trim() || null, body.personalMessage ?? null);
+    const invite = await sendInviteEmail(token, body.displayName?.trim() || null, body.personalMessage ?? null, {
+      groupId: body.groupId ?? null,
+      customRateBps: body.customRateBps ?? null,
+    });
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "invitation.created", "invitation", id, {
       email: inviteEmail,
       ...(body.groupId ? { groupId: body.groupId } : {}),
@@ -9016,11 +9043,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const aff = portalAuth.affiliate;
     const row = await db
       .prepare(
-        "SELECT a.email_verified_at, p.name as program_name FROM affiliates a JOIN programs p ON p.id = a.program_id WHERE a.id = ? AND a.org_id = ? LIMIT 1",
+        "SELECT email_verified_at, program_id, preferred_locale FROM affiliates WHERE id = ? AND org_id = ? LIMIT 1",
       )
       .bind(aff.id, aff.org_id)
-      .first<{ email_verified_at: number | null; program_name: string }>();
-    if (row?.email_verified_at) return c.json({ ok: true, alreadyVerified: true });
+      .first<{ email_verified_at: number | null; program_id: string; preferred_locale: string | null }>();
+    if (!row) return c.json({ error: { code: "not_found", message: "Partner account not found" } }, 404);
+    if (row.email_verified_at) return c.json({ ok: true, alreadyVerified: true });
     if (!(await checkAuthRateLimit(db, `portal_email_verify:${aff.org_id}:${aff.id}`, 3, 900_000))) {
       return c.json(
         { error: { code: "rate_limit_exceeded", message: "A verification email was sent recently. Check your inbox or try again in a few minutes." } },
@@ -9030,9 +9058,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     await sendPartnerEmailVerification(db, service, secretRes.secret, new URL(c.req.url).origin, {
       affiliateId: aff.id,
       orgId: aff.org_id,
+      programId: row.program_id,
       email: aff.email,
-      displayName: aff.display_name,
-      programName: row?.program_name ?? "Partner Program",
+      locale: row.preferred_locale,
     });
     return c.json({ ok: true, sent: true });
   });
@@ -9085,15 +9113,15 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       (await resolveProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId }))?.id ?? (body.programId?.trim() || null);
     let aff = await db
       .prepare(
-        "SELECT id, org_id, display_name, email, password_hash FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
+        "SELECT id, org_id, program_id, email, password_hash, preferred_locale FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
       )
       .bind(ctx.orgId, cleanEmail, resetProgramId, resetProgramId)
-      .first<{ id: string; org_id: string; display_name: string; email: string; password_hash: string | null }>();
+      .first<{ id: string; org_id: string; program_id: string; email: string; password_hash: string | null; preferred_locale: string | null }>();
     if (!aff && !hasScopedOrg) {
       aff = await db
-        .prepare("SELECT id, org_id, display_name, email, password_hash FROM affiliates WHERE LOWER(email) = LOWER(?) ORDER BY created_at DESC LIMIT 1")
+        .prepare("SELECT id, org_id, program_id, email, password_hash, preferred_locale FROM affiliates WHERE LOWER(email) = LOWER(?) ORDER BY created_at DESC LIMIT 1")
         .bind(cleanEmail)
-        .first<{ id: string; org_id: string; display_name: string; email: string; password_hash: string | null }>();
+        .first<{ id: string; org_id: string; program_id: string; email: string; password_hash: string | null; preferred_locale: string | null }>();
     }
     if (!aff) {
       // Never leak email existence
@@ -9105,14 +9133,18 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       secretRes.secret,
     );
     const resetUrl = `${new URL(c.req.url).origin}/portal?reset=${encodeURIComponent(resetToken)}`;
+    const brand = await loadPartnerEmailBrand(db, service, {
+      orgId: aff.org_id,
+      programId: aff.program_id,
+      origin: new URL(c.req.url).origin,
+      locale: aff.preferred_locale,
+    });
     await service.dispatchAndLogEmail(db, {
       orgId: aff.org_id || ctx.orgId,
       template: "partner.password_reset",
       to: aff.email,
-      fromName: "OpenFiliate Security",
-      subject: "Reset your Partner Portal password",
-      html: `<p>Hi ${escapeHtml(aff.display_name)},</p><p>Click below to reset your Partner Portal password (valid for 30 minutes, single use):</p><p><a href="${escapeHtml(resetUrl)}">Reset Password</a></p>`,
-      text: `Reset your Partner Portal password: ${resetUrl}`,
+      fromName: partnerSenderName(brand.brandName),
+      ...renderPasswordResetEmail(brand, { resetUrl, audienceLabel: brand.brandName }),
     });
     return c.json({ ok: true, message: "If an account exists, a password reset link has been sent." });
   });
@@ -11733,12 +11765,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     email: string;
     display_name: string;
     program_name: string;
+    preferred_locale: string | null;
     affiliate_env_mode: string | null;
   };
   const loadReviewableWithdrawal = (db: D1Database, orgId: string, reqId: string) =>
     db
       .prepare(
-        `SELECT pr.*, a.email, a.display_name, a.env_mode AS affiliate_env_mode, p.name as program_name
+        `SELECT pr.*, a.email, a.display_name, a.preferred_locale, a.env_mode AS affiliate_env_mode, p.name as program_name
          FROM payout_requests pr
          JOIN affiliates a ON a.id = pr.affiliate_id
          JOIN programs p ON p.id = pr.program_id
@@ -11901,7 +11934,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       );
     }
     const body = (await c.req.json().catch(() => ({}))) as { note?: string };
-    const out = await declineWithdrawalRequest(db, service, ctx, existing, typeof body.note === "string" ? body.note : undefined);
+    const out = await declineWithdrawalRequest(db, service, ctx, existing, new URL(c.req.url).origin, typeof body.note === "string" ? body.note : undefined);
     return c.json(out.body, out.status);
   });
 
@@ -11911,6 +11944,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     service: OpenFiliateService,
     ctx: Pick<TenantContext, "orgId" | "actorType" | "actorId">,
     existing: ReviewableWithdrawal,
+    origin: string,
     rawNote: string | undefined,
   ): Promise<{ status: 200 | 409 | 503; body: Record<string, unknown> }> => {
     const reqId = existing.id;
@@ -11942,14 +11976,18 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         return { status: 409, body: { error: { code: "invalid_status", message: "This withdrawal request was already resolved." } } };
       }
     }
+    const brand = await loadPartnerEmailBrand(db, service, {
+      orgId: ctx.orgId,
+      programId: existing.program_id,
+      origin,
+      locale: existing.preferred_locale,
+    });
     await service.dispatchAndLogEmail(db, {
       orgId: ctx.orgId,
       template: "partner.withdrawal_rejected",
       to: existing.email,
-      fromName: `${existing.program_name} Payouts`,
-      subject: `Update on your withdrawal request (${formatMinorCurrency(existing.requested_amount_minor, existing.currency)})`,
-      html: `<p>Hi ${escapeHtml(existing.display_name)},</p><p>Your withdrawal request for <strong>${escapeHtml(formatMinorCurrency(existing.requested_amount_minor, existing.currency))}</strong> was not approved: ${escapeHtml(note)}</p><p>Your payable balance remains intact in your partner portal.</p>`,
-      text: `Your withdrawal request (${formatMinorCurrency(existing.requested_amount_minor, existing.currency)}) was declined: ${note}`,
+      fromName: partnerSenderName(existing.program_name),
+      ...renderWithdrawalDeclinedEmail(brand, { amountMinor: existing.requested_amount_minor, currency: existing.currency, note: rawNote }),
     });
     await service.writeAuditLog(
       db,
@@ -11988,7 +12026,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       );
     }
     if (body.action === "decline") {
-      const out = await declineWithdrawalRequest(db, service, ctx, existing, typeof body.note === "string" ? body.note : undefined);
+      const out = await declineWithdrawalRequest(db, service, ctx, existing, new URL(c.req.url).origin, typeof body.note === "string" ? body.note : undefined);
       return c.json(out.body, out.status);
     }
     const rel = await releaseNeedsReviewWithdrawalLocks(db, service, ctx.orgId, existing);

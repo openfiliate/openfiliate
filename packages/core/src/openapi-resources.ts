@@ -64,6 +64,7 @@ export const OPENAPI_RESOURCE_SCHEMAS: Record<string, Schema> = {
       approved_at: nullable(ms("Approved")),
       has_payout_details: bool("The partner saved where to be paid (details themselves are never returned)."),
       has_2fa: bool("The partner turned on two-factor sign-in."),
+      activity: str("How far the partner got: `none` (nobody has opened their link yet), `clicks` (visits but no sale) or `sales`. In list and single-partner reads.", { enum: ["none", "clicks", "sales"] }),
       pending_minor: minor("Balance still in its hold window (list responses)"),
       payable_minor: minor("Balance ready to pay (list responses)"),
       locked_minor: minor("Balance in a payout that is running (list responses)"),

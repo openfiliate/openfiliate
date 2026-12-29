@@ -18,6 +18,7 @@ import {
   decryptField,
   decryptStoredField,
   encryptField,
+  extractIpSubnet,
   generateRecoveryCodes,
   generateTotpSecret,
   nullIfMissingSchema,
@@ -363,6 +364,8 @@ export async function interceptBetterAuthSignInForTwoFactor(opts: {
   signingSecret: string;
   request: Request;
   response: Response;
+  /** Runs once the sign-in is complete (no second step pending); returns a cookie to add to the answer. */
+  onSignedIn?: (user: { userId: string; email: string }) => Promise<string | null>;
 }): Promise<Response> {
   const { db, request, response } = opts;
   const url = new URL(request.url);
@@ -383,7 +386,14 @@ export async function interceptBetterAuthSignInForTwoFactor(opts: {
     .prepare("SELECT s.id AS session_id, s.user_id AS user_id, u.email AS email FROM ba_session s JOIN ba_user u ON u.id = s.user_id WHERE s.token = ? LIMIT 1")
     .bind(token)
     .first<{ session_id: string; user_id: string; email: string }>();
-  if (!row?.email || !(await brandTwoFactorEnabled(db, row.email))) return response;
+  if (!row?.email) return response;
+  if (!(await brandTwoFactorEnabled(db, row.email))) {
+    const extra = await opts.onSignedIn?.({ userId: row.user_id, email: row.email }).catch(() => null);
+    if (!extra) return response;
+    const signedIn = new Response(response.body, response);
+    signedIn.headers.append("Set-Cookie", extra);
+    return signedIn;
+  }
 
   await db.prepare("DELETE FROM ba_session WHERE id = ?").bind(row.session_id).run();
   const pending = await signBrandMfaPending({ email: row.email, kind: "ba", userId: row.user_id }, opts.signingSecret);
@@ -477,4 +487,97 @@ export async function revokeOtherBrandSessions(db: D1Database, userId: string, k
     .bind(userId, keepSessionId, keepSessionId)
     .run();
   return Number(res.meta?.changes ?? 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Known devices: a sign-in from a device the account hasn't used before is worth telling its owner about.
+// ---------------------------------------------------------------------------------------------
+
+export const BRAND_DEVICE_COOKIE = "of_brand_device";
+const DEVICE_TTL_MS = 400 * 86_400_000;
+
+export interface NewBrandDevice {
+  browser: string | null;
+  os: string | null;
+  /** ISO country of the request, when the host's network reports it. */
+  country: string | null;
+}
+
+/** Only keyed hashes are stored: neither the cookie's id nor the network can be read back from the table. */
+async function deviceKeys(signingSecret: string, email: string, request: Request) {
+  const cookieId = readCookie(request, BRAND_DEVICE_COOKIE);
+  const deviceId = cookieId && /^[A-Za-z0-9]{32}$/.test(cookieId) ? cookieId : null;
+  const agent = describeUserAgent(request.headers.get("user-agent"));
+  const subnet = extractIpSubnet(requestIpAddress(request));
+  const hash = (kind: string, value: string) => hmacBase64(signingSecret, `brand_device:${kind}:${email}:${value}`);
+  return {
+    deviceId,
+    agent,
+    hashOf: (id: string) => hash("id", id),
+    networkHash: subnet ? await hash("network", `${agent.browser}|${agent.os}|${subnet}`) : null,
+  };
+}
+
+/**
+ * Remembers the device of a finished sign-in. `newDevice` is set when the account has signed in before, but
+ * not from here: neither this browser's cookie nor the same browser on the same network (cookies get
+ * cleared) is known. The first sign-in only starts the list. Never throws: a sign-in must not fail over this.
+ */
+export async function recordBrandSignInDevice(opts: {
+  db: D1Database;
+  signingSecret: string;
+  email: string;
+  request: Request;
+  now?: number;
+}): Promise<{ setCookie: string | null; newDevice: NewBrandDevice | null }> {
+  try {
+    const { db, request } = opts;
+    const email = cleanEmail(opts.email);
+    const now = opts.now ?? Date.now();
+    const keys = await deviceKeys(opts.signingSecret, email, request);
+    const id = keys.deviceId ?? randomAlnum(32);
+    const deviceHash = await keys.hashOf(id);
+    const known = (
+      await db
+        .prepare("SELECT device_hash, network_hash FROM brand_known_devices WHERE email = ? AND last_seen_at > ? ORDER BY last_seen_at DESC LIMIT 200")
+        .bind(email, now - DEVICE_TTL_MS)
+        .all<{ device_hash: string; network_hash: string | null }>()
+    ).results;
+    const isKnown = known.some((d) => d.device_hash === deviceHash || (keys.networkHash !== null && d.network_hash === keys.networkHash));
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO brand_known_devices (email, device_hash, network_hash, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(email, device_hash) DO UPDATE SET network_hash = excluded.network_hash, last_seen_at = excluded.last_seen_at`,
+        )
+        .bind(email, deviceHash, keys.networkHash, now, now),
+      db.prepare("DELETE FROM brand_known_devices WHERE email = ? AND last_seen_at <= ?").bind(email, now - DEVICE_TTL_MS),
+    ]);
+    const country = (request.headers.get("cf-ipcountry") ?? "").toUpperCase();
+    return {
+      setCookie: `${BRAND_DEVICE_COOKIE}=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DEVICE_TTL_MS / 1000}${isHttpsUrl(request.url) ? "; Secure" : ""}`,
+      newDevice: known.length > 0 && !isKnown ? { ...keys.agent, country: /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : null } : null,
+    };
+  } catch {
+    return { setCookie: null, newDevice: null };
+  }
+}
+
+/** After "sign out other devices": those devices count as new again. Does nothing when this one isn't known. */
+export async function forgetOtherBrandDevices(opts: { db: D1Database; signingSecret: string; email: string; request: Request }): Promise<void> {
+  try {
+    const email = cleanEmail(opts.email);
+    const keys = await deviceKeys(opts.signingSecret, email, opts.request);
+    const deviceHash = keys.deviceId ? await keys.hashOf(keys.deviceId) : null;
+    if (!deviceHash) return;
+    await opts.db
+      .prepare(
+        `DELETE FROM brand_known_devices WHERE email = ? AND device_hash != ?
+           AND EXISTS (SELECT 1 FROM brand_known_devices k WHERE k.email = ? AND k.device_hash = ?)`,
+      )
+      .bind(email, deviceHash, email, deviceHash)
+      .run();
+  } catch {
+    // The sign-out itself already happened.
+  }
 }

@@ -2093,6 +2093,8 @@
     "nodeExample": "Node.js の例"
   },
   "partnerFlows": {
+    "filterNoClicks": "クリックなし",
+    "filterNoSales": "クリックあり・販売なし",
     "copyFailed": "自動でコピーできませんでした。選択して手動でコピーしてください：{{text}}",
     "advanced": "詳細設定",
     "optionalSuffix": "（任意）",
@@ -2437,6 +2439,9 @@
     "stepPartnerTitle": "最初のパートナーを招待",
     "stepPartnerDesc": "メールで招待するか、登録リンクを共有します。",
     "stepPartnerBtn": "パートナーを招待",
+    "stepSaleTitle": "最初の実際の販売を獲得",
+    "stepSaleDesc": "お客様がパートナーのリンクまたはコードから購入すると、ここに表示されます。テスト注文は対象外です。",
+    "stepSaleBtn": "本番の注文を見る",
     "stepPayoutsTitle": "支払いを設定",
     "stepPayoutsDesc": "パートナーへの支払い方法を選びます：Stripe、PayPal、Wise、または CSV ファイル。",
     "stepPayoutsBtn": "支払いを設定",
