@@ -88,6 +88,11 @@ export function markTrustedInternalRequest(request: Request, actor: Authenticate
   trustedInternalActors.set(request, actor);
 }
 
+/** True for a request this worker made itself (marked above); it never came over the network. */
+export function isTrustedInternalRequest(request: Request): boolean {
+  return trustedInternalActors.has(request);
+}
+
 export function isLocalDevRequestHost(request: Request): boolean {
   // Real Cloudflare Edge requests always attach `CF-Ray`; local `cf dev` (`workerd` Miniflare) sets `request.cf` without `CF-Ray`.
   if (request.headers.get("CF-Ray")) {

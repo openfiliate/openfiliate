@@ -235,6 +235,8 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     subscriptionStatus?: "lead" | "trialing" | "active";
     /** HMAC-SHA256 of `externalId` with the program's identify secret, computed on your server (required when the program turns on signed identify). */
     identitySignature?: string;
+    /** HMAC-SHA256 of the lowercase `email` with the same secret; a program with signed identify stores the email only with it. */
+    emailSignature?: string;
   }): Promise<{ customerId: string | null; attributed: boolean }> {
     const res = await fetch(`${baseUrl}/v1/sdk/customers/identify`, {
       method: "POST",

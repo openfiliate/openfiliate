@@ -1448,7 +1448,7 @@ export default {
         }
       }
       await env.DB.batch([
-        env.DB.prepare("DELETE FROM auth_rate_limits WHERE attempted_at < ?").bind(now - 3_600_000),
+        env.DB.prepare("DELETE FROM auth_rate_limits WHERE attempted_at < ?").bind(now - 25 * 3_600_000), // the longest limit looks back 24 hours
         env.DB.prepare("DELETE FROM portal_sso_jti_consumed WHERE expires_at < ?").bind(now),
         env.DB.prepare("DELETE FROM operation_idempotency WHERE expires_at < ?").bind(now),
       ]).catch(() => {});

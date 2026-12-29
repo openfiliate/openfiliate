@@ -109,6 +109,7 @@ import {
   classifyDevice,
   classifyTrafficChannel,
   extractUtmTags,
+  nullIfMissingSchema,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -183,7 +184,7 @@ import {
 } from "./mcp-protocol.js";
 import { validateProgramSettings, validationErrorBody } from "./validation.js";
 import { createProgram, type CreateProgramInput } from "./program-create.js";
-import { isSafeOutboundWebhookUrl, OpenFiliateService, renderPayoutReceiptHelper, type EngineBindings } from "./service.js";
+import { CUSTOMER_BY_EXTERNAL_ID_SQL, customerIdBinds, isSafeOutboundWebhookUrl, OpenFiliateService, renderPayoutReceiptHelper, type EngineBindings } from "./service.js";
 import {
   authenticateMerchantRequest,
   checkAuthRateLimit,
@@ -194,6 +195,7 @@ import {
   verifyCookieCsrfOrigin,
   type AuthenticatedActor,
   type ExternalAuthResult,
+  isTrustedInternalRequest,
 } from "./auth.js";
 import { assessApplicantRisk, isTestOnlyConnector, registerExtendedRoutes, TEST_KEY_LIVE_CONNECTOR_ERROR, type ApplicantRiskFlag } from "./extended-routes.js";
 import { registerWebhookSourceRoutes } from "./webhook-source-routes.js";
@@ -344,6 +346,62 @@ const TEAM_MEMBER_WRITE_ALLOW =
  * Signed identify: when any of the given programs requires it, the customer id must come with
  * HMAC-SHA256(identify secret, customer id) made by the brand's server. Returns the error body, or null.
  */
+const affiliateSnapshotOf = (aff: AffiliateRow): AffiliateSnapshot => ({
+  id: aff.id,
+  status: aff.status,
+  groupId: aff.group_id,
+  parentAffiliateId: aff.parent_affiliate_id,
+  referralHandle: aff.referral_handle,
+  normalizedEmail: aff.normalized_email,
+  lastPortalIpSubnet: aff.last_portal_ip_subnet,
+  pausedAt: aff.paused_at ?? null,
+});
+
+const attributionPolicyOf = (program: ProgramRow) => ({
+  attributionModel: program.attribution_model,
+  couponVsClickPriority: program.coupon_vs_click_priority,
+  commissionBasis: program.commission_basis,
+  allowHousePromoStacking: program.allow_house_promo_stacking === 1,
+  allowReattributionAfterChurnDays: program.allow_reattribution_after_churn_days ?? null,
+  postTerminationSunsetDays: program.post_termination_sunset_days ?? 0,
+});
+
+/** How many different customers one click may bring with an email attached, when a browser says so. */
+const BROWSER_EMAILS_PER_CLICK = 3;
+
+/**
+ * Whether the email a browser sent with identify may be stored. Later orders are matched to a customer by
+ * email when nothing better is known, so an email anyone can type is a claim on that person's purchases.
+ * With signed identify the brand's server has to vouch for it: the signed customer id is that email, or
+ * `emailSignature` signs it. Without, one click may attach emails to a few customers only.
+ */
+async function browserEmailUsable(
+  db: D1Database,
+  bindings: { SIGNING_SECRET?: string },
+  req: Request,
+  orgId: string,
+  programId: string,
+  input: { email: string; externalId: string; emailSignature: unknown; clickId: string | null },
+): Promise<boolean> {
+  const email = normalizeEmail(input.email);
+  const guard = await db
+    .prepare("SELECT require_signed_identify FROM program_guardrails WHERE program_id = ? AND org_id = ?")
+    .bind(programId, orgId)
+    .first<{ require_signed_identify: number | null }>();
+  if (guard?.require_signed_identify === 1) {
+    if (normalizeEmail(input.externalId) === email) return true;
+    return (
+      (await signedIdentifyProblem(db, bindings, req, orgId, [programId], input.email.trim().toLowerCase(), input.emailSignature)) === null
+    );
+  }
+  if (!input.clickId) return true;
+  const used = await db
+    .prepare("SELECT COUNT(*) AS n FROM customers WHERE click_id = ? AND +org_id = ? AND external_id != ? AND normalized_email_hash IS NOT NULL")
+    .bind(input.clickId, orgId, input.externalId)
+    .first<{ n: number }>();
+  return (used?.n ?? 0) < BROWSER_EMAILS_PER_CLICK;
+}
+
 async function signedIdentifyProblem(
   db: D1Database,
   bindings: { SIGNING_SECRET?: string },
@@ -460,6 +518,7 @@ const ASSIGNMENT_USER_ERRORS = [
   /^Target partner must be active \(current status: '[a-z_]+'\)$/,
   /^externalId is required when creating a new customer attribution$/,
   /^Environment mismatch: cannot assign '[a-z]+' customer to '[a-z]+' partner$/,
+  /^Cannot reassign customer: it was just changed by someone else\. Refresh and try again\.$/,
 ];
 function assignmentErrorMessage(req: Request, err: unknown): string {
   const msg = err instanceof Error ? err.message : "";
@@ -813,7 +872,7 @@ export async function runIdempotentWorkflowStart(
       .prepare("SELECT response_json FROM operation_idempotency WHERE scope_key = ? AND org_id = ? LIMIT 1")
       .bind(scopeKey, opts.orgId)
       .first<{ response_json: string }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     let saved: { __state?: string; bodyHash?: string; status?: number; body?: Record<string, unknown> } | null = null;
     try {
       saved = existing ? JSON.parse(existing.response_json) : null;
@@ -972,7 +1031,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.json({ error: { code: "not_found", message: message.slice(0, 200) } }, 404);
     }
     // State conflicts: the object exists but is not in a state (or balance) that allows the action.
-    if (/^Cannot (settle|fail-unlock|grant commission)\b|^Insufficient sub-ledger balance\b|must be active \(current status/i.test(message)) {
+    if (/^Cannot (settle|fail-unlock|grant commission|reassign customer)\b|^Insufficient sub-ledger balance\b|must be active \(current status/i.test(message)) {
       return c.json(
         {
           error: {
@@ -1033,7 +1092,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .prepare("SELECT response_json FROM operation_idempotency WHERE scope_key = ? LIMIT 1")
         .bind(scopeKey)
         .first<{ response_json: string }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       const saved = existing ? (JSON.parse(existing.response_json) as { __state?: string; bodyHash?: string; status?: number; body?: unknown }) : null;
       if (saved?.bodyHash && saved.bodyHash !== bodyHash) {
         return c.json(
@@ -1176,6 +1235,31 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const maxBytes = pathname === "/v1/creatives/upload" ? 36 * 1024 * 1024 : 2 * 1024 * 1024;
       if (Number.isFinite(contentLen) && contentLen > maxBytes) {
         return c.json({ error: { code: "payload_too_large", message: "Request payload exceeds maximum allowed size" } }, 413);
+      }
+      // A body sent in chunks states no length, so it is counted while it is read.
+      // (Requests this worker makes itself are trusted by identity and must not be rebuilt.)
+      if (!c.req.header("content-length") && c.req.raw.body && !isTrustedInternalRequest(c.req.raw)) {
+        const reader = c.req.raw.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) {
+            await reader.cancel().catch(() => {});
+            return c.json({ error: { code: "payload_too_large", message: "Request payload exceeds maximum allowed size" } }, 413);
+          }
+          chunks.push(value);
+        }
+        const body = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) {
+          body.set(chunk, at);
+          at += chunk.byteLength;
+        }
+        const raw = c.req.raw as Request & { cf?: unknown };
+        c.req.raw = new Request(raw.url, { method: raw.method, headers: raw.headers, body, ...(raw.cf ? { cf: raw.cf } : {}) } as RequestInit);
       }
     }
     return next();
@@ -1604,7 +1688,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .prepare("SELECT org_id, response_json, expires_at FROM operation_idempotency WHERE scope_key = ? LIMIT 1")
         .bind(ticketKey)
         .first<{ org_id: string; response_json: string; expires_at: number }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       // Single use: only the request that deletes the row may open the feed.
       const used = row
         ? await db
@@ -2857,9 +2941,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const existingCus = coupon
       ? await db
           .prepare(
-            "SELECT id, affiliate_id, secondary_affiliate_id, attribution_method, paid_invoice_count, subscription_status, churned_at, attribution_blocked FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?",
+            `SELECT id, affiliate_id, secondary_affiliate_id, attribution_method, paid_invoice_count, subscription_status, churned_at, attribution_blocked, click_id, coupon_id, total_commission_minor, first_paid_at FROM customers WHERE ${CUSTOMER_BY_EXTERNAL_ID_SQL}`,
           )
-          .bind(ctx.orgId, coupon.program_id, ctx.envMode, resolvedCustomerExternalId)
+          .bind(...customerIdBinds(ctx.orgId, coupon.program_id, ctx.envMode, resolvedCustomerExternalId))
           .first<{
             id: string;
             affiliate_id: string;
@@ -2869,6 +2953,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             subscription_status: string;
             churned_at: number | null;
             attribution_blocked?: number;
+            click_id: string | null;
+            coupon_id: string | null;
+            total_commission_minor: number;
+            first_paid_at: number | null;
           }>()
       : null;
 
@@ -2980,6 +3068,54 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       deriveClientAppleAppAccountToken(resolvedCustomerExternalId),
       deriveGoogleObfuscatedAccountId(resolvedCustomerExternalId),
     ]);
+    // A lead another partner referred: the program's rules (click or code first, first touch, 50/50) say who
+    // keeps it, exactly as when the order arrives. The discount applies either way.
+    let codeTakesLead = true;
+    let clickPartnerOfSplit: string | null = null;
+    if (existingCus && isUnpaidLeadEligible && !isWinBackEligible && existingCus.affiliate_id !== coupon.affiliate_id) {
+      const program = await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(coupon.program_id, ctx.orgId).first<ProgramRow>();
+      const affiliatesById: Record<string, AffiliateSnapshot> = {};
+      for (const affId of [existingCus.affiliate_id, existingCus.secondary_affiliate_id, coupon.affiliate_id]) {
+        const aff = affId && !affiliatesById[affId] ? await db.prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?").bind(affId, ctx.orgId).first<AffiliateRow>() : null;
+        if (aff) affiliatesById[aff.id] = affiliateSnapshotOf(aff);
+      }
+      const decision = program
+        ? resolveAttribution({
+            nowMs: now,
+            policy: attributionPolicyOf(program),
+            existingCustomer: {
+              customerId: existingCus.id,
+              affiliateId: existingCus.affiliate_id,
+              secondaryAffiliateId: existingCus.secondary_affiliate_id,
+              attributionMethod: (existingCus.attribution_method ?? "link_click") as AttributionMethod,
+              subscriptionStatus: "lead",
+              paidInvoiceCount: 0,
+              totalCommissionMinor: existingCus.total_commission_minor,
+              firstPaidAt: existingCus.first_paid_at,
+              churnedAt: existingCus.churned_at,
+              clickId: existingCus.click_id,
+              couponId: existingCus.coupon_id,
+              attributionBlocked: false,
+            },
+            click: null,
+            coupon: {
+              couponId: coupon.id,
+              code: coupon.code,
+              affiliateId: coupon.affiliate_id,
+              status: coupon.status,
+              expiresAt: coupon.expires_at,
+              maxRedemptions: coupon.max_redemptions,
+              redeemedCount: coupon.redeemed_count,
+              commissionOverrideBps: coupon.commission_override_bps,
+              isMobile: resolvedPlatform !== "web",
+              quotaVerifiedByCoordinator: true,
+            },
+            affiliatesById,
+          })
+        : null;
+      codeTakesLead = decision?.winners.some((w) => w.affiliateId === coupon.affiliate_id) ?? false;
+      if (codeTakesLead && decision!.winners[0]!.affiliateId !== coupon.affiliate_id) clickPartnerOfSplit = decision!.winners[0]!.affiliateId;
+    }
     let customerId = existingCus?.id;
     const method = resolvedPlatform === "web" ? "web_coupon" : "mobile_coupon";
     if (!customerId) {
@@ -3007,14 +3143,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           now,
         )
         .run();
-    } else if (!existingCus?.attribution_blocked && (isWinBackEligible || isUnpaidLeadEligible)) {
+    } else if (!existingCus?.attribution_blocked && (isWinBackEligible || (isUnpaidLeadEligible && codeTakesLead))) {
       // `attribution_blocked` is set deliberately (merchant unassign, fraud ban). A public SDK
       // redemption must never lift it; only `PATCH /v1/customers/:id/assign` can re-attribute.
       await db
         .prepare(
           `UPDATE customers SET
              affiliate_id = ?,
-             secondary_affiliate_id = NULL,
+             secondary_affiliate_id = ?,
              attribution_method = ?,
              coupon_id = ?,
              apple_app_account_token = COALESCE(apple_app_account_token, ?),
@@ -3031,8 +3167,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
            WHERE id = ?`,
         )
         .bind(
-          coupon.affiliate_id,
-          method,
+          clickPartnerOfSplit ?? coupon.affiliate_id,
+          clickPartnerOfSplit ? coupon.affiliate_id : null,
+          clickPartnerOfSplit ? "link_click" : method,
           coupon.id,
           appleUuid,
           clientAppleUuid,
@@ -3134,6 +3271,8 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       sub4?: string | null;
       sub5?: string | null;
       identitySignature?: string;
+      /** HMAC of the lowercase email with the identify secret; lets a signed program trust the email too. */
+      emailSignature?: string;
       /** Name of the step shown on the customer's journey ("Sign up", "Demo booked"…). */
       eventName?: string;
       /** of.js data-consent ("none", "opt-in", "gcm", "tcf"): which consent mode the site runs. */
@@ -3327,7 +3466,18 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       deriveClientAppleAppAccountToken(resolvedExternalId),
       deriveGoogleObfuscatedAccountId(resolvedExternalId),
     ]);
-    const emailHash = body.email ? await sha256Hex(normalizeEmail(body.email)) : null;
+    const emailHash =
+      typeof body.email === "string" &&
+      body.email.trim() &&
+      (sdkAuth.keyType === "secret" ||
+        (await browserEmailUsable(db, bindings, c.req.raw, ctx.orgId, programId, {
+          email: body.email,
+          externalId: resolvedExternalId,
+          emailSignature: body.emailSignature,
+          clickId: clk?.id ?? null,
+        })))
+        ? await sha256Hex(normalizeEmail(body.email))
+        : null;
 
     const existing = await db
       .prepare(
@@ -3335,9 +3485,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 paid_invoice_count, total_commission_minor, first_paid_at, churned_at, click_id, coupon_id,
                 attribution_blocked, apple_app_account_token, client_apple_token_uuid, google_obfuscated_account_id
          FROM customers
-         WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?`,
+         WHERE ${CUSTOMER_BY_EXTERNAL_ID_SQL}`,
       )
-      .bind(ctx.orgId, programId, ctx.envMode, resolvedExternalId)
+      .bind(...customerIdBinds(ctx.orgId, programId, ctx.envMode, resolvedExternalId))
       .first<{
         id: string;
         affiliate_id: string;
@@ -3369,29 +3519,13 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .bind(candId, ctx.orgId)
         .first<AffiliateRow>();
       if (aff) {
-        snapshots[aff.id] = {
-          id: aff.id,
-          status: aff.status,
-          groupId: aff.group_id,
-          parentAffiliateId: aff.parent_affiliate_id,
-          referralHandle: aff.referral_handle,
-          normalizedEmail: aff.normalized_email,
-          lastPortalIpSubnet: aff.last_portal_ip_subnet,
-          pausedAt: aff.paused_at ?? null,
-        };
+        snapshots[aff.id] = affiliateSnapshotOf(aff);
       }
     }
 
     const decision = resolveAttribution({
       nowMs: now,
-      policy: {
-        attributionModel: progRow.attribution_model,
-        couponVsClickPriority: progRow.coupon_vs_click_priority,
-        commissionBasis: progRow.commission_basis,
-        allowHousePromoStacking: progRow.allow_house_promo_stacking === 1,
-        allowReattributionAfterChurnDays: progRow.allow_reattribution_after_churn_days ?? null,
-        postTerminationSunsetDays: progRow.post_termination_sunset_days ?? 0,
-      },
+      policy: attributionPolicyOf(progRow),
       existingCustomer: existing
         ? {
             customerId: existing.id,
@@ -4849,7 +4983,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           .prepare("SELECT reapply_cooldown_days FROM program_guardrails WHERE program_id = ? AND org_id = ?")
           .bind(existing.program_id, ctx.orgId)
           .first<{ reapply_cooldown_days: number | null }>()
-          .catch(() => null);
+          .catch(nullIfMissingSchema);
         const reapplyDays = reapplyRow?.reapply_cooldown_days ?? 30;
         const reapplyAfterDate = reapplyDays < 0 ? null : new Date(Date.now() + reapplyDays * 86_400_000).toISOString().slice(0, 10);
         const mail = renderPartnerRejectedEmail(
@@ -4909,7 +5043,6 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           .prepare("SELECT id, payout_rail FROM payout_items WHERE org_id = ? AND affiliate_id = ? AND status = 'locked' AND external_transfer_id IS NULL")
           .bind(ctx.orgId, id)
           .all<{ id: string; payout_rail: string | null }>()
-          .catch(() => ({ results: [] as Array<{ id: string; payout_rail: string | null }> }))
       ).results;
       // A store-credit payout can be issued in the store (gift card, store balance) without a
       // transfer id coming back here, so "unsent" is not provable: leave those locked for a
@@ -6296,14 +6429,14 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         refundCurrency: explicitCurrency,
         isNetOfTax: body.isNetOfTax !== undefined ? body.isNetOfTax : !isGrossSupplied,
         isOriginalCurrency: body.isOriginalCurrency ?? Boolean(explicitCurrency),
-        fullRefund: body.fullRefund,
+        fullRefund: body.fullRefund === true,
         reason: body.reason,
         idempotencyKey: readIdempotencyKey(c.req.raw) ?? body.externalRefundId ?? body.idempotencyKey ?? undefined,
       });
       // Manual reversals are money movement: who did it and why goes in the audit log.
       await service
         .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "conversion.refunded", "conversion", convId, {
-          fullRefund: Boolean(body.fullRefund),
+          fullRefund: body.fullRefund === true,
           refundAmountMinor: effectiveRefundMinor,
           ...(explicitCurrency ? { currency: explicitCurrency } : {}),
           ...(body.reason ? { reason: String(body.reason).slice(0, 500) } : {}),
@@ -6563,7 +6696,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .prepare("SELECT response_json FROM operation_idempotency WHERE scope_key = ? AND expires_at > ? LIMIT 1")
         .bind(idemScopeKey, Date.now())
         .first<{ response_json: string }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       if (cached) {
         if (cached.response_json === '{"__state":"in_progress"}') {
           return c.json(
@@ -6719,21 +6852,20 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             .prepare("SELECT status, country_code, expires_at FROM affiliate_tax_profiles WHERE affiliate_id = ?")
             .bind(aff.id)
             .first<{ status: string; country_code: string | null; expires_at: number | null }>()
-            .catch(() => null),
+            .catch(nullIfMissingSchema),
           db
             .prepare(
               "SELECT currency, COALESCE(SUM(amount_minor), 0) as ytd FROM payout_items WHERE org_id = ? AND affiliate_id = ? AND status = 'settled' AND settled_at >= ? GROUP BY currency",
             )
             .bind(ctx.orgId, aff.id, curYearStartMs)
-            .all<{ currency: string; ytd: number }>()
-            .catch(() => ({ results: [] as Array<{ currency: string; ytd: number }> })),
+            .all<{ currency: string; ytd: number }>(),
           db
             .prepare(
               "SELECT id, requested_amount_minor FROM payout_requests WHERE org_id = ? AND program_id = ? AND affiliate_id = ? AND status = 'requested' ORDER BY requested_at DESC LIMIT 1",
             )
             .bind(ctx.orgId, program.id, aff.id)
             .first<{ id: string; requested_amount_minor: number }>()
-            .catch(() => null),
+            .catch(nullIfMissingSchema),
         ]);
         const itemAmountMinor = openReq
           ? Math.min(bal.payableMinor, Math.max(0, openReq.requested_amount_minor))
@@ -10316,7 +10448,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           default_locale?: string | null;
           i18n_overrides_json?: string | null;
         }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       // The language the partner picked on the join page (else their browser's, else the program's).
       const partnerLocale = resolveApplicantLocale(c.req.raw, body.locale, joinGuard?.default_locale);
       if (joinGuard?.custom_signup_fields_json) {
@@ -10843,7 +10975,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
             .prepare("SELECT reapply_cooldown_days FROM program_guardrails WHERE program_id = ? AND org_id = ?")
             .bind(aff.program_id, aff.org_id)
             .first<{ reapply_cooldown_days: number | null }>()
-            .catch(() => null)
+            .catch(nullIfMissingSchema)
         )?.reapply_cooldown_days ?? 30)
       : 30;
     const campaigns = campaignRows.map(({ applicationDecidedAt, ...r }) =>

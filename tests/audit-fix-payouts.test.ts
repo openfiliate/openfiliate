@@ -701,7 +701,7 @@ describe("audit fixes: payout pipeline (OSS engine)", () => {
     const comId = t.row<{ id: string }>("SELECT id FROM commissions WHERE conversion_id = ?", conversionId).id;
     expect((await t.send("POST", `/v1/conversions/${conversionId}/reinstate`, {}, t.H)).status).toBe(200);
     const key = t.txLog.find((x) => x.idempotencyKey.startsWith("dispute_won"))!.idempotencyKey;
-    expect(key).toBe(`dispute_won_pend:${comId}:order:${orderId}:0->2000`);
+    expect(key.replace(/@\d+$/, "")).toBe(`dispute_won_pend:${comId}:order:${orderId}:0->2000`);
     // A repeat reinstatement finds nothing left to restore and posts nothing new.
     const before = t.txLog.length;
     await t.send("POST", `/v1/conversions/${conversionId}/reinstate`, {}, t.H);

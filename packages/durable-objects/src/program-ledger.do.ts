@@ -177,6 +177,9 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
           input.referenceId,
         )
         .one().cnt;
+      if (input.requireOpenEntry && priorLocks === 0) {
+        throw new Error(`Payout ${input.referenceType} ${input.referenceId} has no recorded lock to close`);
+      }
       const priorTerminals = this.ctx.storage.sql
         .exec<{ seq: number; tx_id: string; tx_type: string }>(
           "SELECT seq, tx_id, tx_type FROM journal_transactions WHERE reference_type = ? AND reference_id = ? AND tx_type IN ('payout_settle', 'payout_unlock') ORDER BY seq DESC",
@@ -207,6 +210,9 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
           input.referenceId,
         )
         .one().cnt;
+      if (input.requireOpenEntry && settles === 0) {
+        throw new Error(`Payout ${input.referenceType} ${input.referenceId} has no recorded settlement to return`);
+      }
       const priorReturns = this.ctx.storage.sql
         .exec<{ seq: number; tx_id: string }>(
           "SELECT seq, tx_id FROM journal_transactions WHERE reference_type = ? AND reference_id = ? AND tx_type = 'payout_return' ORDER BY seq DESC",

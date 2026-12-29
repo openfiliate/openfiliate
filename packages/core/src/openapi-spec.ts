@@ -568,6 +568,11 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                 "Required on browser calls (publishable key) when the program requires signed identify: hex HMAC-SHA256(identify secret, externalId), computed on your server. Not needed with a secret key.",
               examples: ["5f2b0c4e9a…"],
             },
+            emailSignature: {
+              type: "string",
+              description:
+                "Browser calls (publishable key) to a program that requires signed identify: hex HMAC-SHA256(identify secret, lowercase email), computed on your server. Without it the email is not stored, unless the email is the customer id itself.",
+            },
           },
         },
         IdentifyResponse: {

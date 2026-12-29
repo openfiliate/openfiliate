@@ -92,6 +92,8 @@ import {
   isNonOrganisationEmailDomain,
   redactCustomerMentions,
   systemTenantContext,
+  isMissingSchemaError,
+  nullIfMissingSchema,
 } from "@openfiliate/core";
 import {
   deliverPartnerPostback,
@@ -379,9 +381,9 @@ export const STRIPE_PROMO_API_VERSION = "2024-06-20";
  */
 const MATCHING_CUSTOMERS_SQL = `
   SELECT id, rank FROM (
-    SELECT id, 0 AS rank FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
+    SELECT id, 1 AS rank FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
     UNION ALL
-    SELECT customer_id, 1 FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
+    SELECT customer_id, 0 FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ?
     UNION ALL
     SELECT id, 2 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND stripe_customer_id = ?
     UNION ALL
@@ -398,8 +400,25 @@ const MATCHING_CUSTOMERS_SQL = `
     SELECT id, 7 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND normalized_email_hash = ?
   )`;
 
-/** The customer an event is about (extra bind: org_id). An exact customer id wins over a shared email. */
-export const FIND_CUSTOMER_SQL = `SELECT c.* FROM (${MATCHING_CUSTOMERS_SQL}) m CROSS JOIN customers c ON c.id = m.id AND c.org_id = ? ORDER BY m.rank LIMIT 1`;
+/**
+ * The customer an event is about (extra bind: org_id). An id the brand merged away points at the customer it
+ * was merged into, even if someone registers that old id again. A customer who has paid wins over a sign-up
+ * that merely carries their provider id (a browser can send any id). A shared email comes last whatever else
+ * is known, since an exact id is stronger; among equals the oldest wins.
+ */
+export const FIND_CUSTOMER_SQL = `SELECT c.* FROM (${MATCHING_CUSTOMERS_SQL}) m CROSS JOIN customers c ON c.id = m.id AND c.org_id = ? ORDER BY (m.rank = 7), (c.paid_invoice_count = 0), m.rank, c.created_at, c.id LIMIT 1`;
+
+/**
+ * Condition for "the customer with this id of the brand's", following merged ids first: without it a public
+ * call could register an id the brand had already merged into another customer. Bind with
+ * {@link customerIdBinds}.
+ */
+export const CUSTOMER_BY_EXTERNAL_ID_SQL = `id = COALESCE(
+  (SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1),
+  (SELECT id FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id = ? LIMIT 1))`;
+export const customerIdBinds = (orgId: string, programId: string, envMode: string, externalId: string): string[] => [
+  orgId, programId, envMode, externalId, orgId, programId, envMode, externalId,
+];
 
 export function customerIdentityBinds(
   orgId: string,
@@ -976,7 +995,8 @@ export class OpenFiliateService {
 
   private getSigningMasterSecret(): string {
     return resolveVerifiedSigningSecret(this.bindings.SIGNING_SECRET, {
-      allowDevFallback: !this.bindings.SIGNING_SECRET || this.bindings.OF_LOCAL_DEV === "1",
+      // Never the public development constant on a deployment that forgot its secret: anyone could sign with it.
+      allowDevFallback: this.bindings.OF_LOCAL_DEV === "1",
     });
   }
 
@@ -1851,7 +1871,12 @@ export class OpenFiliateService {
         .prepare("SELECT 1 AS ok FROM email_optouts WHERE org_id = ? AND email = ? AND category = ? LIMIT 1")
         .bind(msg.orgId, recipient, category)
         .first()
-        .catch(() => null);
+        .catch((err: unknown) => {
+          // Without the opt-out list an optional email stays unsent, rather than reach someone who said no.
+          if (isMissingSchemaError(err)) return null;
+          console.warn(JSON.stringify({ message: "email_optout_unreadable", orgId: msg.orgId, template: msg.template }));
+          return { ok: 1 };
+        });
       if (optedOut) return { delivered: false, emailId: "", suppressed: true };
       // Verified memberships first, then oldest, so the same rows are read every time.
       const prefRows = (
@@ -2026,13 +2051,13 @@ export class OpenFiliateService {
           .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND template = ? AND created_at > ?")
           .bind(ctx.orgId, `trigger.${trig.id}`, now - 3_600_000)
           .first<{ cnt: number }>()
-          .catch(() => null);
+          .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER })); // not countable: hold the email
         const sentByWorkspace = await db
           // Platform-import invitations share this daily workspace quota.
           .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND (template LIKE 'trigger.%' OR template = 'partner.imported_welcome') AND created_at > ?")
           .bind(ctx.orgId, now - 86_400_000)
           .first<{ cnt: number }>()
-          .catch(() => null);
+          .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER }));
         if ((sentByTrigger?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_TRIGGER_PER_HOUR || (sentByWorkspace?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_WORKSPACE_PER_DAY) {
           console.warn(JSON.stringify({ message: "automation_email_rate_capped", orgId: ctx.orgId, triggerId: trig.id }));
           continue;
@@ -2267,29 +2292,14 @@ export class OpenFiliateService {
       }
 
       if (metricVal >= bonus.threshold_value && bonus.bonus_amount_minor > 0) {
-        const comId = createId("com", nowMs);
-        const jtxId = createId("jtx", nowMs);
+        // One id per bonus, partner and period, and the rows before the ledger: a run cut off in between is
+        // finished by the next one (or at maturation) instead of leaving money no commission row accounts for.
+        const bonusKey = `bonus:${bonus.id}:${affiliate.id}:${periodKey}`;
+        const comId = await deriveDeterministicId("com", `${ctx.orgId}:${bonusKey}`);
+        const jtxId = await deriveDeterministicId("jtx", `${ctx.orgId}:${bonusKey}`);
         const maturesAt = nowMs + (await this.holdDaysFor(db, ctx.orgId, program.hold_window_days, affiliate.id)) * 86_400_000;
 
-        const postBonus = await ledgerDO.postTransaction(
-          ctx.orgId,
-          program.id,
-          {
-            txId: jtxId,
-            idempotencyKey: `bonus:${bonus.id}:${affiliate.id}:${periodKey}`,
-            txType: "accrual",
-            currency: program.currency,
-            referenceType: "milestone_bonus",
-            referenceId: bonus.id,
-            memo: `Milestone Bonus: ${bonus.name}${periodKey !== "lifetime" ? ` (${periodKey})` : ""}`,
-            lines: buildAccrualLines(affiliate.id, bonus.bonus_amount_minor),
-          },
-          nowMs,
-          ctx.envMode,
-        );
-        if (postBonus.duplicate) continue;
-
-        await db.batch([
+        const [, awarded] = await db.batch([
           db
             .prepare(
               `INSERT OR IGNORE INTO commissions (
@@ -2316,10 +2326,37 @@ export class OpenFiliateService {
           db
             .prepare(
               `INSERT OR IGNORE INTO milestone_bonus_awards (id, org_id, program_id, bonus_id, affiliate_id, commission_id, award_period_key, awarded_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+               SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM commissions WHERE id = ? AND status = 'pending')`,
             )
-            .bind(createId("bns", nowMs), ctx.orgId, program.id, bonus.id, affiliate.id, comId, periodKey, nowMs),
+            .bind(createId("bns", nowMs), ctx.orgId, program.id, bonus.id, affiliate.id, comId, periodKey, nowMs, comId),
         ]);
+        // Awarded by another request at the same moment (which also books and announces it), or voided after
+        // refunds: a bonus is paid once per period.
+        if ((awarded?.meta?.changes ?? 0) === 0) continue;
+        const booked = await ledgerDO.postTransaction(
+          ctx.orgId,
+          program.id,
+          {
+            txId: jtxId,
+            idempotencyKey: bonusKey,
+            txType: "accrual",
+            currency: program.currency,
+            referenceType: "milestone_bonus",
+            referenceId: bonus.id,
+            memo: `Milestone Bonus: ${bonus.name}${periodKey !== "lifetime" ? ` (${periodKey})` : ""}`,
+            lines: buildAccrualLines(affiliate.id, bonus.bonus_amount_minor),
+          },
+          nowMs,
+          ctx.envMode,
+        );
+        if (booked.duplicate) {
+          // Booked before under an earlier commission row (and voided since): no second bonus for this period.
+          await db.batch([
+            db.prepare("DELETE FROM milestone_bonus_awards WHERE commission_id = ? AND EXISTS (SELECT 1 FROM commissions WHERE id = ? AND status = 'pending')").bind(comId, comId),
+            db.prepare("DELETE FROM commissions WHERE id = ? AND status = 'pending'").bind(comId),
+          ]);
+          continue;
+        }
 
         await ledgerDO.flushOutboxToD1();
         bonusesAwarded++;
@@ -3710,7 +3747,7 @@ export class OpenFiliateService {
           .prepare("SELECT id FROM conversions WHERE id = ?")
           .bind(orderClaim.conversionId)
           .first<{ id: string }>()
-          .catch(() => null);
+          .catch(nullIfMissingSchema);
         if (settled || Date.now() - orderClaim.claimedAt >= 120_000) break;
         await new Promise((r) => setTimeout(r, 500));
         orderClaim = await couponDO.claimOrderIds(candidateOrderIds, proposedConversionId, claimNow);
@@ -3888,7 +3925,6 @@ export class OpenFiliateService {
             .prepare("SELECT external_id FROM customer_aliases WHERE org_id = ? AND customer_id = ? LIMIT 20")
             .bind(ctx.orgId, existingCustomer.id)
             .all<{ external_id: string }>()
-            .catch(() => ({ results: [] as Array<{ external_id: string }> }))
         ).results.map((r) => r.external_id)
       : [];
     const candidateCustomerIds = Array.from(
@@ -4040,8 +4076,7 @@ export class OpenFiliateService {
         excluded_skus_json?: string | null;
         auto_rotate_leaked_coupons?: number | null;
         prohibit_paid_social_ads?: number | null;
-      }>()
-      .catch(() => null);
+      }>();
     const customBlockedReferrers = safeParseJsonStringArray(guardrail?.blocked_referrers_json ?? null);
     const brandTerms = safeParseJsonStringArray(guardrail?.blocked_utm_terms_json ?? null);
     const nonCommissionableHousePromos = safeParseJsonStringArray(guardrail?.non_commissionable_promos_json ?? null);
@@ -4477,7 +4512,6 @@ export class OpenFiliateService {
           )
           .bind(ctx.orgId, program.id, ctx.envMode, targetAffId)
           .all<{ id: string; payout_details_encrypted: string }>()
-          .catch(() => ({ results: [] as Array<{ id: string; payout_details_encrypted: string }> }))
       ).results;
       if (peers.length === 0) return [];
       const matches = await Promise.all(
@@ -4570,8 +4604,7 @@ export class OpenFiliateService {
                  WHERE org_id = ? AND customer_id = ? AND status = 'flagged_hold' LIMIT 1`,
               )
               .bind(ctx.orgId, existingCustomer.id)
-              .first()
-              .catch(() => null),
+              .first(),
           )
         : false;
     // The program can ask to approve commissions itself: every sale, or each new customer's first sale.
@@ -4615,6 +4648,23 @@ export class OpenFiliateService {
             .first<Record<string, unknown>>()
             .catch(() => null)
         : null);
+
+    // Whether this customer's sign-up already earned a lead bounty (pay it once, and not again as a rule's
+    // one-time amount on the first payment). Read before anything is written, so a failed read stops here.
+    const leadAlreadyCredited =
+      input.eventKind === "lead" || existingCustomer.paid_invoice_count === 0
+        ? Boolean(
+            await db
+              .prepare(
+                `SELECT 1 as hit FROM conversions cv
+                 JOIN commissions cm ON cm.conversion_id = cv.id AND cm.status NOT IN ('voided', 'rejected')
+                 WHERE cv.org_id = ? AND cv.customer_id = ? AND cv.event_kind = 'lead' AND cv.status NOT IN ('voided', 'rejected')
+                 LIMIT 1`,
+              )
+              .bind(ctx.orgId, existingCustomer.id)
+              .first(),
+          )
+        : false;
 
     // 8. Persist Conversion row
     await db
@@ -4785,12 +4835,14 @@ export class OpenFiliateService {
 
     const createdCommissions: CommissionRow[] = [];
     let totalCommissionPosted = 0;
-    let tier1CommissionPosted = 0;
-    // Snapshot pre-order customer Tier-1 total OUTSIDE the winner loop so `split_50_50` co-winners share an identical cap basis!
-    const priorCustomerTier1MinorBeforeOrder = existingCustomer.total_commission_minor;
     const ledgerDO = this.getLedgerDO(ctx.orgId, program.id, ctx.envMode);
 
-    if (convStatus !== "rejected" && (netBasisMinor > 0 || input.eventKind === "lead")) {
+    // Everything the calculation needs, read once per winner. What it earns also depends on which order of
+    // the customer this is, so the lines are computed below from one snapshot of the customer's counters.
+    type CustomerCounters = Pick<CustomerRow, "paid_invoice_count" | "total_commission_minor" | "first_paid_at">;
+    const winnerCalcs: Array<(counters: CustomerCounters) => ReturnType<typeof calculateCommissions>["lines"]> = [];
+    const creditable = convStatus !== "rejected" && (netBasisMinor > 0 || input.eventKind === "lead");
+    if (creditable) {
       for (const winner of decision.winners) {
         const aff = affiliatesMap[winner.affiliateId]!;
         let parentActive = false;
@@ -4813,8 +4865,7 @@ export class OpenFiliateService {
                AND (c.deadline_at IS NULL OR c.deadline_at >= ?)`,
           )
           .bind(ctx.orgId, program.id, aff.id, now)
-          .first<{ boost_bps: number }>()
-          .catch(() => ({ boost_bps: 0 }));
+          .first<{ boost_bps: number }>();
         const campaignBoostBps = Math.max(0, Number(campBoostRow?.boost_bps ?? 0));
         // The partner's tier can override the program's one-time-purchase and first-payment rules.
         const winnerPolicy = resolveCommissionPolicy(program, await this.tierPolicyColumns(db, ctx.orgId, aff.group_id));
@@ -4830,26 +4881,6 @@ export class OpenFiliateService {
           shareBps: winner.shareBps,
           couponCommissionOverrideBps: winner.couponCommissionOverrideBps,
           campaignBoostBps,
-          priorPaidInvoiceCount: existingCustomer.paid_invoice_count,
-          // Checked for leads (pay the bounty once) and for a customer's first payment (a credited
-          // lead bounty already paid a rule's one-time flat amount).
-          priorLeadCredited:
-            input.eventKind === "lead" || existingCustomer.paid_invoice_count === 0
-              ? Boolean(
-                  await db
-                    .prepare(
-                      `SELECT 1 as hit FROM conversions cv
-                       JOIN commissions cm ON cm.conversion_id = cv.id AND cm.status NOT IN ('voided', 'rejected')
-                       WHERE cv.org_id = ? AND cv.customer_id = ? AND cv.event_kind = 'lead' AND cv.status NOT IN ('voided', 'rejected')
-                       LIMIT 1`,
-                    )
-                    .bind(ctx.orgId, existingCustomer.id)
-                    .first()
-                    .catch(() => null),
-                )
-              : false,
-          priorCustomerCommissionMinor: priorCustomerTier1MinorBeforeOrder,
-          firstPaidAtMs: existingCustomer.first_paid_at,
           nowMs: now,
           rules,
           mlm: {
@@ -4864,120 +4895,151 @@ export class OpenFiliateService {
           },
         };
 
-        const calc = normalizedLineItems
-          ? calculateMultiItemCommissions(baseCalcInput, normalizedLineItems, excludedSkus)
-          : calculateCommissions({
-              ...baseCalcInput,
-              netBasisAmountMinor: netBasisMinor,
-              skuCode: input.skuCode,
-            });
-
-        for (const line of calc.lines) {
-          const lineAmountMinor = line.amountMinor;
-          const lineMemo = `${line.reason} for order ${input.externalOrderId}`;
-          const comId = await deriveDeterministicId(
-            "com",
-            `${ctx.orgId}:${program.id}:${proposedConversionId}:${line.affiliateId}:${line.tier}`,
-          );
-          const jtxId = await deriveDeterministicId("jtx", `accrual:${comId}`);
-          const comStatus: CommissionRow["status"] = convStatus === "flagged_hold" ? "flagged_hold" : "pending";
-
-          // Write the commission row FIRST, then the ledger accrual. If the accrual fails or the
-          // isolate dies in between, the row still exists and maturation re-posts the (idempotent)
-          // accrual before releasing it. The reverse order left money accrued in the ledger with no
-          // commission row to ever mature or claw it back.
-          await db
-            .prepare(
-              `INSERT OR IGNORE INTO commissions (
-                 id, org_id, program_id, env_mode, conversion_id, affiliate_id,
-                 commission_tier, currency, amount_minor, original_amount_minor,
-                 status, ledger_tx_id, matures_at, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(
-              comId,
-              ctx.orgId,
-              program.id,
-              ctx.envMode,
-              proposedConversionId,
-              line.affiliateId,
-              line.tier,
-              line.currency,
-              lineAmountMinor,
-              lineAmountMinor,
-              comStatus,
-              jtxId,
-              maturesAt,
-              now,
-              now,
-            )
-            .run();
-
-          // Only accrue into ProgramLedgerDO when NOT held in fraud review!
-          if (comStatus === "pending") {
-            await ledgerDO.postTransaction(
-              ctx.orgId,
-              program.id,
-              {
-                txId: jtxId,
-                idempotencyKey: `accrual:${comId}`,
-                txType: "accrual",
-                currency: line.currency,
-                referenceType: "commission",
-                referenceId: comId,
-                memo: lineMemo,
-                lines: buildAccrualLines(line.affiliateId, lineAmountMinor),
-              },
-              now,
-              ctx.envMode,
-            );
-            totalCommissionPosted += lineAmountMinor;
-            if (line.tier === 1) {
-              tier1CommissionPosted += lineAmountMinor;
-            }
-          }
-
-
-          const inserted = await db
-            .prepare("SELECT * FROM commissions WHERE id = ?")
-            .bind(comId)
-            .first<CommissionRow>();
-          if (inserted) createdCommissions.push(inserted);
-        }
+        winnerCalcs.push((counters) => {
+          const calcInput = {
+            ...baseCalcInput,
+            priorPaidInvoiceCount: counters.paid_invoice_count,
+            priorLeadCredited: (input.eventKind === "lead" || counters.paid_invoice_count === 0) && leadAlreadyCredited,
+            // The same total for every winner of a 50/50 split, so co-winners share one cap basis.
+            priorCustomerCommissionMinor: counters.total_commission_minor,
+            firstPaidAtMs: counters.first_paid_at,
+          };
+          return (
+            normalizedLineItems
+              ? calculateMultiItemCommissions(calcInput, normalizedLineItems, excludedSkus)
+              : calculateCommissions({ ...calcInput, netBasisAmountMinor: netBasisMinor, skuCode: input.skuCode })
+          ).lines;
+        });
       }
+    }
 
-      // Flush D1 ledger projections immediately for crisp dashboard consistency. The projection is
-      // derived data and is flushed again by later operations; a transient failure here must not
-      // abort the pipeline before the customer's paid-invoice counters are updated.
-      if (totalCommissionPosted > 0) {
-        await ledgerDO.flushOutboxToD1().catch(() => {});
-      }
-
-      // Increment customer lifetime counters only once order clears fraud hold (pending)!
-      // Track ONLY Tier-1 commissions in total_commission_minor so Tier-2 MLM overrides never shrink Tier-1 customer caps!
-      if (convStatus === "pending") {
-        const invoiceIncrement =
-          input.eventKind === "upgrade" || input.eventKind === "downgrade" || input.eventKind === "lead" ? 0 : 1;
-        await db
+    // Take this order's place in the customer's history BEFORE paying for it: the counters move with a
+    // compare-and-set on the values the commission was computed from. Several orders of one customer
+    // arriving together would otherwise all count as the first one, and all fit under one cap.
+    // Counters move only once the order clears a fraud hold (pending), and `total_commission_minor` tracks
+    // ONLY Tier-1 commissions, so Tier-2 MLM overrides never shrink Tier-1 customer caps.
+    let counters: CustomerCounters = existingCustomer;
+    let lines = winnerCalcs.flatMap((calc) => calc(counters));
+    if (creditable && convStatus === "pending") {
+      const invoiceIncrement =
+        input.eventKind === "upgrade" || input.eventKind === "downgrade" || input.eventKind === "lead" ? 0 : 1;
+      for (let attempt = 0; ; attempt++) {
+        const tier1Minor = lines.reduce((sum, l) => sum + (l.tier === 1 ? l.amountMinor : 0), 0);
+        // After many lost rounds the order is counted without the comparison, never dropped.
+        const reserved = await db
           .prepare(
             `UPDATE customers SET
                paid_invoice_count = paid_invoice_count + ?,
                total_net_revenue_minor = total_net_revenue_minor + ?,
                total_commission_minor = total_commission_minor + ?,
                updated_at = ?
-             WHERE id = ?`,
+             WHERE id = ? AND (? = 1 OR (paid_invoice_count = ? AND total_commission_minor = ?))`,
           )
-          .bind(invoiceIncrement, netBasisMinor, tier1CommissionPosted, now, existingCustomer.id)
+          .bind(
+            invoiceIncrement,
+            netBasisMinor,
+            tier1Minor,
+            now,
+            existingCustomer.id,
+            attempt >= 25 ? 1 : 0,
+            counters.paid_invoice_count,
+            counters.total_commission_minor,
+          )
+          .run();
+        if ((reserved.meta?.changes ?? 0) > 0 || attempt >= 25) break;
+        const fresh = await db
+          .prepare("SELECT paid_invoice_count, total_commission_minor, first_paid_at FROM customers WHERE id = ?")
+          .bind(existingCustomer.id)
+          .first<CustomerCounters>();
+        if (!fresh) break;
+        counters = fresh;
+        lines = winnerCalcs.flatMap((calc) => calc(counters));
+      }
+    }
+    if (creditable) {
+      for (const line of lines) {
+        const lineAmountMinor = line.amountMinor;
+        const lineMemo = `${line.reason} for order ${input.externalOrderId}`;
+        const comId = await deriveDeterministicId(
+          "com",
+          `${ctx.orgId}:${program.id}:${proposedConversionId}:${line.affiliateId}:${line.tier}`,
+        );
+        const jtxId = await deriveDeterministicId("jtx", `accrual:${comId}`);
+        const comStatus: CommissionRow["status"] = convStatus === "flagged_hold" ? "flagged_hold" : "pending";
+
+        // Write the commission row FIRST, then the ledger accrual. If the accrual fails or the
+        // isolate dies in between, the row still exists and maturation re-posts the (idempotent)
+        // accrual before releasing it. The reverse order left money accrued in the ledger with no
+        // commission row to ever mature or claw it back.
+        await db
+          .prepare(
+            `INSERT OR IGNORE INTO commissions (
+               id, org_id, program_id, env_mode, conversion_id, affiliate_id,
+               commission_tier, currency, amount_minor, original_amount_minor,
+               status, ledger_tx_id, matures_at, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            comId,
+            ctx.orgId,
+            program.id,
+            ctx.envMode,
+            proposedConversionId,
+            line.affiliateId,
+            line.tier,
+            line.currency,
+            lineAmountMinor,
+            lineAmountMinor,
+            comStatus,
+            jtxId,
+            maturesAt,
+            now,
+            now,
+          )
           .run();
 
-        if (this.ports.quota.recordAttributedConversion && ctx.envMode === "live") {
-          const progCcy = (program.currency || "USD").toUpperCase();
-          const revUsdMinor =
-            progCcy === "USD"
-              ? netBasisMinor
-              : convertCurrencyMinor(netBasisMinor, progCcy, "USD", resolveFxRateMicros(progCcy, "USD"));
-          await this.ports.quota.recordAttributedConversion(ctx, revUsdMinor).catch(() => {});
+        // Only accrue into ProgramLedgerDO when NOT held in fraud review!
+        if (comStatus === "pending") {
+          await ledgerDO.postTransaction(
+            ctx.orgId,
+            program.id,
+            {
+              txId: jtxId,
+              idempotencyKey: `accrual:${comId}`,
+              txType: "accrual",
+              currency: line.currency,
+              referenceType: "commission",
+              referenceId: comId,
+              memo: lineMemo,
+              lines: buildAccrualLines(line.affiliateId, lineAmountMinor),
+            },
+            now,
+            ctx.envMode,
+          );
+          totalCommissionPosted += lineAmountMinor;
         }
+
+        const inserted = await db
+          .prepare("SELECT * FROM commissions WHERE id = ?")
+          .bind(comId)
+          .first<CommissionRow>();
+        if (inserted) createdCommissions.push(inserted);
+      }
+
+      // Flush D1 ledger projections immediately for crisp dashboard consistency. The projection is
+      // derived data and is flushed again by later operations; a transient failure here must not
+      // abort the pipeline before the sale is announced.
+      if (totalCommissionPosted > 0) {
+        await ledgerDO.flushOutboxToD1().catch(() => {});
+      }
+
+      if (convStatus === "pending" && this.ports.quota.recordAttributedConversion && ctx.envMode === "live") {
+        const progCcy = (program.currency || "USD").toUpperCase();
+        const revUsdMinor =
+          progCcy === "USD"
+            ? netBasisMinor
+            : convertCurrencyMinor(netBasisMinor, progCcy, "USD", resolveFxRateMicros(progCcy, "USD"));
+        await this.ports.quota.recordAttributedConversion(ctx, revUsdMinor).catch(() => {});
       }
 
       // Idempotently record coupon redemption on first paid order (covers direct checkout, split_50_50, AND pre-bound trials/identified leads!)
@@ -5144,7 +5206,7 @@ export class OpenFiliateService {
           .prepare("SELECT id FROM conversions WHERE id = ?")
           .bind(proposedConversionId)
           .first<{ id: string }>()
-          .catch(() => null);
+          .catch(() => ({ id: proposedConversionId })); // unknown: keep the claim, it goes stale and is resumed
         if (!hasPersistedConv) {
           await couponDO.releaseWebhookEvent(claimKey).catch(() => {});
           if (typeof (couponDO as { releaseOrderClaims?: unknown }).releaseOrderClaims === "function") {
@@ -5197,8 +5259,7 @@ export class OpenFiliateService {
     const openFlagCount = await db
       .prepare("SELECT COUNT(*) as cnt FROM fraud_flags WHERE conversion_id = ?")
       .bind(convId)
-      .first<{ cnt: number }>()
-      .catch(() => ({ cnt: 0 }));
+      .first<{ cnt: number }>();
     if ((openFlagCount?.cnt ?? 0) > 0 && reviewClaim && (reviewClaim.meta?.changes ?? 1) === 0) {
       const latest = await db.prepare("SELECT status FROM conversions WHERE id = ?").bind(convId).first<{ status: string }>();
       // Another request is reviewing (or just reviewed) this sale; this one changed nothing.
@@ -5438,7 +5499,6 @@ export class OpenFiliateService {
           reason: string | null;
           created_at: number;
         }>()
-        .catch(() => ({ results: [] }))
     ).results;
     for (const r of staged) {
       await this.processRefund(db, ctx, {
@@ -5515,7 +5575,7 @@ export class OpenFiliateService {
         .prepare("SELECT idempotency_key FROM refund_events WHERE idempotency_key = ?")
         .bind(scopedIdemKey)
         .first<{ idempotency_key: string }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       if (seen) {
         return { conversion: conv, adjustedCommissions: 0, totalClawedBackMinor: 0, idempotentReplay: true };
       }
@@ -5558,8 +5618,7 @@ export class OpenFiliateService {
       const intentRow = await db
         .prepare("SELECT refund_amount_minor FROM refund_events WHERE idempotency_key = ?")
         .bind(intentKey)
-        .first<{ refund_amount_minor: number }>()
-        .catch(() => null);
+        .first<{ refund_amount_minor: number }>();
       if (intentRow) pinnedTargetMinor = intentRow.refund_amount_minor;
     }
 
@@ -5575,20 +5634,22 @@ export class OpenFiliateService {
           : Math.min(conv.net_basis_amount_minor, conv.refunded_amount_minor + normalizedRefundMinor);
       if (intentKey && pinnedTargetMinor === null) {
         // First attempt: record the target before touching the conversion.
-        await db
+        const intentInsert = await db
           .prepare(
             "INSERT OR IGNORE INTO refund_events (idempotency_key, org_id, program_id, conversion_id, refund_amount_minor, event_kind, created_at) VALUES (?, ?, ?, ?, ?, 'refund', ?)",
           )
           .bind(intentKey, ctx.orgId, conv.program_id, conv.id, freshTarget, now)
-          .run()
-          .catch(() => {});
-        const pinned = await db
-          .prepare("SELECT refund_amount_minor FROM refund_events WHERE idempotency_key = ?")
-          .bind(intentKey)
-          .first<{ refund_amount_minor: number }>()
-          .catch(() => null);
+          .run();
+        // Only the request whose row was written owns the target. The same refund sent several times at once
+        // computes the same number in each, so comparing the numbers made every one of them the owner.
+        intentCreatedByThisAttempt = (intentInsert.meta?.changes ?? 0) === 1;
+        const pinned = intentCreatedByThisAttempt
+          ? null
+          : await db
+              .prepare("SELECT refund_amount_minor FROM refund_events WHERE idempotency_key = ?")
+              .bind(intentKey)
+              .first<{ refund_amount_minor: number }>();
         pinnedTargetMinor = pinned?.refund_amount_minor ?? freshTarget;
-        intentCreatedByThisAttempt = pinnedTargetMinor === freshTarget;
       } else if (intentKey && intentCreatedByThisAttempt && casAttempt > 0) {
         // A different refund landed between our read and our write: re-base our own target.
         pinnedTargetMinor = freshTarget;
@@ -5639,8 +5700,7 @@ export class OpenFiliateService {
     const refundPolicyRow = await db
       .prepare("SELECT refund_clawback_policy, refund_clawback_days FROM programs WHERE id = ? AND org_id = ?")
       .bind(conv.program_id, ctx.orgId)
-      .first<CommissionPolicyColumns>()
-      .catch(() => null);
+      .first<CommissionPolicyColumns>();
     const refundPolicyByAffiliate = new Map<string, ReturnType<typeof resolveCommissionPolicy>>();
     const refundPolicyFor = async (affiliateId: string) => {
       let pol = refundPolicyByAffiliate.get(affiliateId);
@@ -5648,8 +5708,7 @@ export class OpenFiliateService {
         const grp = await db
           .prepare("SELECT group_id FROM affiliates WHERE id = ? AND org_id = ?")
           .bind(affiliateId, ctx.orgId)
-          .first<{ group_id: string | null }>()
-          .catch(() => null);
+          .first<{ group_id: string | null }>();
         pol = resolveCommissionPolicy(refundPolicyRow, await this.tierPolicyColumns(db, ctx.orgId, grp?.group_id ?? null));
         refundPolicyByAffiliate.set(affiliateId, pol);
       }
@@ -5983,8 +6042,7 @@ export class OpenFiliateService {
       const seen = await db
         .prepare("SELECT idempotency_key FROM refund_events WHERE idempotency_key = ? AND org_id = ?")
         .bind(scopedIdemKey, ctx.orgId)
-        .first<{ idempotency_key: string }>()
-        .catch(() => null);
+        .first<{ idempotency_key: string }>();
       if (seen) {
         return { duplicate: true, reinstated: true, conversion: conv, reinstatedCommissions: 0, totalReinstatedMinor: 0 };
       }
@@ -6007,8 +6065,7 @@ export class OpenFiliateService {
         "SELECT COUNT(*) as cnt FROM fraud_flags WHERE conversion_id = ? AND resolution IN ('confirmed_fraud', 'auto_rejected')",
       )
       .bind(conv.id)
-      .first<{ cnt: number }>()
-      .catch(() => ({ cnt: 0 }));
+      .first<{ cnt: number }>();
     if ((confirmedFraudRow?.cnt ?? 0) > 0) {
       return { reinstated: false, conversion: conv, reinstatedCommissions: 0, totalReinstatedMinor: 0 };
     }
@@ -6037,8 +6094,7 @@ export class OpenFiliateService {
     const unresolvedFraudRow = await db
       .prepare("SELECT COUNT(*) as cnt FROM fraud_flags WHERE conversion_id = ? AND resolution IN ('open', 'voided_refunded')")
       .bind(conv.id)
-      .first<{ cnt: number }>()
-      .catch(() => ({ cnt: 0 }));
+      .first<{ cnt: number }>();
     const wasHeldForFraud = conv.status === "flagged_hold" || (unresolvedFraudRow?.cnt ?? 0) > 0;
 
     if (wasHeldForFraud) {
@@ -6100,14 +6156,49 @@ export class OpenFiliateService {
            AND idempotency_key NOT LIKE 'intent:%'`,
       )
       .bind(conv.id, ctx.orgId)
-      .first<{ non_dispute_sum: number; dispute_cnt: number }>()
-      .catch(() => ({ non_dispute_sum: 0, dispute_cnt: 0 }));
+      .first<{ non_dispute_sum: number; dispute_cnt: number }>();
     const priorPartialRefundMinor =
       (refundBreakdownRow?.dispute_cnt ?? 0) > 0 && (refundBreakdownRow?.non_dispute_sum ?? 0) > 0
         ? Math.min(conv.net_basis_amount_minor, Math.round(refundBreakdownRow!.non_dispute_sum))
         : 0;
 
-    let anyApprovedAfterReinstate = false;
+    let lostClaims = 0;
+    /**
+     * Claim-then-post, as for refunds: the row is moved with a compare-and-set on status AND amount before
+     * anything reaches the ledger, so the provider's "won" event and a person's click (or the same click
+     * twice) restore a commission once. False when someone else moved it first.
+     */
+    const claimAndPost = async (
+      com: CommissionRow,
+      next: { amountMinor: number; status: CommissionRow["status"]; payoutItemId: string | null },
+      post: () => Promise<unknown>,
+    ): Promise<boolean> => {
+      const claim = await db
+        .prepare(
+          "UPDATE commissions SET amount_minor = ?, status = ?, payout_item_id = ?, updated_at = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ?",
+        )
+        .bind(next.amountMinor, next.status, next.payoutItemId, now, com.id, ctx.orgId, com.status, com.amount_minor)
+        .run();
+      if ((claim.meta?.changes ?? 0) === 0) {
+        lostClaims++;
+        return false;
+      }
+      try {
+        await post();
+        return true;
+      } catch (err) {
+        // Give the row back exactly as it was (its `updated_at` is part of the ledger key), so a retry
+        // finishes this same restoration.
+        await db
+          .prepare(
+            "UPDATE commissions SET amount_minor = ?, status = ?, payout_item_id = ?, updated_at = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ?",
+          )
+          .bind(com.amount_minor, com.status, com.payout_item_id, com.updated_at, com.id, ctx.orgId, next.status, next.amountMinor)
+          .run()
+          .catch(() => {});
+        throw err;
+      }
+    };
     for (const com of comms) {
       // A tier-2 parent banned for fraud (or rejected) gets nothing back either.
       if (blockedEarners.has(com.affiliate_id)) continue;
@@ -6123,9 +6214,9 @@ export class OpenFiliateService {
           : com.original_amount_minor;
       const deltaMinor = Math.max(0, targetRestoredAmount - com.amount_minor);
       if (deltaMinor <= 0) continue;
-      // Deterministic ledger key: the provider event id when we have one, otherwise the charge and
-      // the exact restoration (from -> to). A retry of the same reinstatement can never post twice.
-      const disputeKeySuffix = scopedIdemKey ?? `order:${conv.external_order_id}:${com.amount_minor}->${targetRestoredAmount}`;
+      // Deterministic ledger key: the exact restoration (from -> to) of this version of the row, whoever asks
+      // for it. A retry of the same reinstatement never posts twice; a later dispute that is won again does.
+      const disputeKeySuffix = `order:${conv.external_order_id}:${com.amount_minor}->${targetRestoredAmount}@${com.updated_at}`;
 
       const wasClawedBackFromPayable =
         com.status === "clawed_back" ||
@@ -6142,8 +6233,7 @@ export class OpenFiliateService {
           const pit = await db
             .prepare("SELECT status FROM payout_items WHERE id = ?")
             .bind(com.payout_item_id)
-            .first<{ status: string }>()
-            .catch(() => null);
+            .first<{ status: string }>();
           if (pit?.status === "settled") {
             restoredStatus = "paid";
             restoredPayoutItemId = com.payout_item_id;
@@ -6162,15 +6252,14 @@ export class OpenFiliateService {
               WRITE_OFF_REMAINING_SQL,
             )
             .bind(...writeOffRemainingBinds(ctx.orgId, conv.program_id, convEnv, com.affiliate_id))
-            .first<{ written_off: number; recouped: number; bad_debt_net: number }>()
-            .catch(() => ({ written_off: 0, recouped: 0, bad_debt_net: 0 }));
+            .first<{ written_off: number; recouped: number; bad_debt_net: number }>();
           const availWriteOff = remainingWriteOffMinor(woRow);
           if (availWriteOff > 0) {
             writeOffOffsetMinor = Math.min(deltaMinor, availWriteOff);
           }
         }
 
-        await ledgerDO.postTransaction(
+        const reversed = await claimAndPost(com, { amountMinor: targetRestoredAmount, status: restoredStatus, payoutItemId: restoredPayoutItemId }, () => ledgerDO.postTransaction(
           ctx.orgId,
           conv.program_id,
           {
@@ -6188,13 +6277,11 @@ export class OpenFiliateService {
           },
           now,
           convEnv,
-        );
-        anyApprovedAfterReinstate = true;
-        await db
-          .prepare("UPDATE commissions SET amount_minor = ?, status = ?, payout_item_id = ?, updated_at = ? WHERE id = ?")
-          .bind(targetRestoredAmount, restoredStatus, restoredPayoutItemId, now, com.id)
-          .run();
+        ));
+        if (!reversed) continue;
       } else {
+        const matured = com.matures_at <= now;
+        const restored = await claimAndPost(com, { amountMinor: targetRestoredAmount, status: matured ? "approved" : "pending", payoutItemId: com.payout_item_id }, async () => {
         await ledgerDO.postTransaction(
           ctx.orgId,
           conv.program_id,
@@ -6211,7 +6298,7 @@ export class OpenFiliateService {
           now,
           convEnv,
         );
-        if (com.matures_at <= now) {
+        if (matured) {
           await ledgerDO.postTransaction(
             ctx.orgId,
             conv.program_id,
@@ -6228,17 +6315,9 @@ export class OpenFiliateService {
             now,
             convEnv,
           );
-          anyApprovedAfterReinstate = true;
-          await db
-            .prepare("UPDATE commissions SET amount_minor = ?, status = 'approved', updated_at = ? WHERE id = ?")
-            .bind(targetRestoredAmount, now, com.id)
-            .run();
-        } else {
-          await db
-            .prepare("UPDATE commissions SET amount_minor = ?, status = 'pending', updated_at = ? WHERE id = ?")
-            .bind(targetRestoredAmount, now, com.id)
-            .run();
         }
+        });
+        if (!restored) continue;
       }
 
       reinstatedCommissions++;
@@ -6280,6 +6359,16 @@ export class OpenFiliateService {
     if (totalReinstatedMinor > 0) {
       await ledgerDO.flushOutboxToD1();
     }
+    // Another request is restoring this order right now and does the rest.
+    if (lostClaims > 0 && reinstatedCommissions === 0) {
+      return { duplicate: true, reinstated: true, conversion: conv, reinstatedCommissions: 0, totalReinstatedMinor: 0 };
+    }
+    const anyApprovedAfterReinstate = Boolean(
+      await db
+        .prepare("SELECT 1 AS hit FROM commissions WHERE conversion_id = ? AND org_id = ? AND status IN ('approved', 'locked_in_batch', 'paid') LIMIT 1")
+        .bind(conv.id, ctx.orgId)
+        .first(),
+    );
 
     const restoredConvStatus: ConversionRow["status"] =
       priorPartialRefundMinor > 0
@@ -6288,10 +6377,14 @@ export class OpenFiliateService {
           ? "approved"
           : "pending";
     const basisRestored = Math.max(0, conv.refunded_amount_minor - priorPartialRefundMinor);
-    await db
-      .prepare("UPDATE conversions SET refunded_amount_minor = ?, status = ?, approved_at = CASE WHEN ? = 'approved' THEN COALESCE(approved_at, ?) ELSE approved_at END WHERE id = ?")
-      .bind(priorPartialRefundMinor, restoredConvStatus, restoredConvStatus, now, conv.id)
+    // Same rule for the order itself: only the request that moves it adds its revenue back to the customer.
+    const convClaim = await db
+      .prepare(
+        "UPDATE conversions SET refunded_amount_minor = ?, status = ?, approved_at = CASE WHEN ? = 'approved' THEN COALESCE(approved_at, ?) ELSE approved_at END WHERE id = ? AND refunded_amount_minor = ? AND status = ?",
+      )
+      .bind(priorPartialRefundMinor, restoredConvStatus, restoredConvStatus, now, conv.id, conv.refunded_amount_minor, conv.status)
       .run();
+    const movedConversion = (convClaim.meta?.changes ?? 0) > 0;
 
     await db
       .prepare(
@@ -6304,10 +6397,11 @@ export class OpenFiliateService {
          WHERE id = ?`,
       )
       .bind(
-        basisRestored,
+        movedConversion ? basisRestored : 0,
         tier1ReinstatedMinor,
         // Mirror of the full-refund decrement: the invoice counts as paid again once reinstated.
-        conv.refunded_amount_minor >= conv.net_basis_amount_minor &&
+        movedConversion &&
+          conv.refunded_amount_minor >= conv.net_basis_amount_minor &&
           priorPartialRefundMinor === 0 &&
           !["upgrade", "downgrade", "lead"].includes(conv.event_kind)
           ? 1
@@ -6392,7 +6486,7 @@ export class OpenFiliateService {
       )
       .bind(groupId, orgId)
       .first<CommissionPolicyColumns>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
   }
 
   async holdDaysFor(db: D1Database, orgId: string, programHoldDays: number, affiliateId: string | null | undefined): Promise<number> {
@@ -6403,7 +6497,7 @@ export class OpenFiliateService {
       )
       .bind(affiliateId, orgId)
       .first<{ days: number | null }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     return typeof row?.days === "number" && row.days >= 0 ? row.days : programHoldDays;
   }
 
@@ -6604,13 +6698,13 @@ export class OpenFiliateService {
             threshold_value: number;
             window_type: "first_n_days" | "calendar_month" | "lifetime";
           }>()
-          .catch(() => null);
+          .catch(nullIfMissingSchema);
         if (bonusDef) {
           const awardRow = await db
             .prepare("SELECT id, award_period_key FROM milestone_bonus_awards WHERE commission_id = ? LIMIT 1")
             .bind(com.id)
             .first<{ id: string; award_period_key: string | null }>()
-            .catch(() => null);
+            .catch(nullIfMissingSchema);
           const periodKey = awardRow?.award_period_key ?? "lifetime";
           let periodStartMs = 0;
           let periodEndMs = Number.MAX_SAFE_INTEGER;
@@ -6688,6 +6782,30 @@ export class OpenFiliateService {
       // Self-heal: make sure the accrual for an order commission really is in the ledger before
       // maturing it (the key is idempotent, so this is a no-op in the normal case). Covers a
       // conversion whose ledger post failed after its commission row was written.
+      if (com.amount_minor > 0 && com.bonus_id) {
+        const award = await db
+          .prepare("SELECT award_period_key FROM milestone_bonus_awards WHERE commission_id = ? LIMIT 1")
+          .bind(com.id)
+          .first<{ award_period_key: string | null }>();
+        if (award) {
+          await ledgerDO.postTransaction(
+            orgId,
+            programId,
+            {
+              txId: createId("jtx", stampMs),
+              idempotencyKey: `bonus:${com.bonus_id}:${com.affiliate_id}:${award.award_period_key ?? "lifetime"}`,
+              txType: "accrual",
+              currency: com.currency,
+              referenceType: "milestone_bonus",
+              referenceId: com.bonus_id,
+              memo: `Accrual reconciled at maturation for milestone bonus ${com.bonus_id}`,
+              lines: buildAccrualLines(com.affiliate_id, com.amount_minor),
+            },
+            stampMs,
+            rowEnv,
+          );
+        }
+      }
       if (com.amount_minor > 0 && com.conversion_id && !com.bonus_id) {
         await ledgerDO.postTransaction(
           orgId,
@@ -6941,7 +7059,7 @@ export class OpenFiliateService {
         .prepare("SELECT non_commissionable_promos_json FROM program_guardrails WHERE program_id = ?")
         .bind(programId)
         .first<{ non_commissionable_promos_json?: string | null }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
 
       const trialDecision = resolveAttribution({
         nowMs: event.timestampMs,
@@ -8735,6 +8853,80 @@ export class OpenFiliateService {
   }
 
   /**
+   * A payout item is marked closed before its ledger entry is posted. If the worker died in between, the
+   * partner's money stayed locked although the item said "settled" or "unlocked". Asking for the same close
+   * again posts the missing entry; the ledger accepts one close per lock, so this changes nothing otherwise.
+   */
+  private async finishClosedPayoutItem(
+    db: D1Database,
+    orgId: string,
+    item: { id: string; program_id: string; batch_env_mode: "live" | "test"; affiliate_id: string; currency: string; amount_minor: number },
+    txType: "payout_settle" | "payout_unlock" | "payout_return",
+  ): Promise<void> {
+    const now = Date.now();
+    const env: EnvMode = item.batch_env_mode === "test" ? "test" : "live";
+    try {
+      const taxWithheldMinor = Math.max(0, Number((item as { tax_withheld_minor?: number }).tax_withheld_minor ?? 0));
+      const reference = await resolvePayoutItemLedgerReference(db, orgId, item.id);
+      // A lock posted under a payout request may since have been taken again for a newer item: leave that one.
+      if (reference.referenceType !== "payout_item") return;
+      const ledgerDO = this.getLedgerDO(orgId, item.program_id, env);
+      const res = await ledgerDO.postTransaction(
+        orgId,
+        item.program_id,
+        {
+          txId: createId("jtx", now),
+          idempotencyKey: `${{ payout_settle: "item_settle", payout_unlock: "item_unlock", payout_return: "item_return" }[txType]}:${item.id}`,
+          requireOpenEntry: true,
+          txType,
+          currency: item.currency,
+          ...reference,
+          affiliateId: item.affiliate_id,
+          memo: "Completed an interrupted payout update",
+          lines:
+            txType === "payout_settle"
+              ? buildPayoutSettleLines(item.affiliate_id, item.amount_minor, taxWithheldMinor)
+              : txType === "payout_unlock"
+                ? buildPayoutUnlockLines(item.affiliate_id, item.amount_minor)
+                : buildPayoutReturnLines(item.affiliate_id, item.amount_minor, {
+                    taxWithheldMinor,
+                    writeOffOffsetMinor: Math.min(
+                      item.amount_minor,
+                      Math.max(
+                        0,
+                        remainingWriteOffMinor(
+                          await db
+                            .prepare(WRITE_OFF_REMAINING_SQL)
+                            .bind(...writeOffRemainingBinds(orgId, item.program_id, env, item.affiliate_id))
+                            .first<{ written_off: number; recouped: number; bad_debt_net: number }>(),
+                        ),
+                      ),
+                    ),
+                  }),
+        },
+        now,
+        env,
+      );
+      if (!res.duplicate) await ledgerDO.flushOutboxToD1();
+      // Commissions still tied to a closed item follow it, whichever step the interruption hit.
+      await db
+        .prepare(
+          txType === "payout_settle"
+            ? "UPDATE commissions SET status = 'paid', updated_at = ? WHERE payout_item_id = ? AND status = 'locked_in_batch'"
+            : "UPDATE commissions SET status = 'approved', payout_item_id = NULL, updated_at = ? WHERE payout_item_id = ? AND status IN ('locked_in_batch', 'paid')",
+        )
+        .bind(now, item.id)
+        .run();
+      if (txType === "payout_return" && !res.duplicate) {
+        await this.reconcileApprovedCommissionsToPayableCeiling(db, orgId, item.program_id, env, item.affiliate_id, now);
+      }
+    } catch (err) {
+      // Already closed the other way, or no lock left to close: the item keeps the status it has.
+      console.warn(JSON.stringify({ message: "payout_item_close_not_completed", payoutItemId: item.id, error: err instanceof Error ? err.message.slice(0, 200) : "unknown" }));
+    }
+  }
+
+  /**
    * Settles a single `locked` or `sent` payout item atomically in `ProgramLedgerDO` (`AFF_LOCKED -> PAYOUT_CLEARING`),
    * marks eligible approved commissions as `paid`, updates any matching `payout_requests`, and emails the receipt!
    */
@@ -8767,7 +8959,10 @@ export class OpenFiliateService {
         status: string;
       }>();
     if (!item) throw new Error("Payout item not found");
-    if (item.status === "settled") return { settled: true, payoutItemId: item.id, status: "settled" };
+    if (item.status === "settled") {
+      await this.finishClosedPayoutItem(db, ctx.orgId, item, "payout_settle");
+      return { settled: true, payoutItemId: item.id, status: "settled" };
+    }
     if (item.status !== "locked" && item.status !== "sent") {
       throw new Error(`Cannot settle payout item in status '${item.status}'`);
     }
@@ -8941,7 +9136,10 @@ export class OpenFiliateService {
         status: string;
       }>();
     if (!item) throw new Error("Payout item not found");
-    if (item.status === "failed_unlocked") return { unlocked: true, payoutItemId: item.id, status: "failed_unlocked" };
+    if (item.status === "failed_unlocked") {
+      await this.finishClosedPayoutItem(db, ctx.orgId, item, "payout_unlock");
+      return { unlocked: true, payoutItemId: item.id, status: "failed_unlocked" };
+    }
     if (item.status !== "locked" && item.status !== "sent") {
       throw new Error(`Cannot fail-unlock payout item in status '${item.status}'`);
     }
@@ -9113,9 +9311,14 @@ export class OpenFiliateService {
         amount_minor: number;
         payout_rail: string;
         status: string;
+        settled_at: number | null;
       }>();
     if (!item) throw new Error("Payout item not found");
-    if (item.status === "failed_unlocked") return { reversed: true, payoutItemId: item.id, status: "failed_unlocked" };
+    if (item.status === "failed_unlocked") {
+      // `settled_at` tells which way it closed: a returned payment had been settled, an unlocked one never was.
+      await this.finishClosedPayoutItem(db, ctx.orgId, item, item.settled_at ? "payout_return" : "payout_unlock");
+      return { reversed: true, payoutItemId: item.id, status: "failed_unlocked" };
+    }
     if (item.status !== "settled") {
       return this.failAndUnlockPayoutItem(db, ctx, payoutItemId, failureReason).then((r) => ({
         reversed: r.unlocked,
@@ -9135,8 +9338,7 @@ export class OpenFiliateService {
         WRITE_OFF_REMAINING_SQL,
       )
       .bind(...writeOffRemainingBinds(ctx.orgId, item.program_id, itemEnv, item.affiliate_id))
-      .first<{ written_off: number; recouped: number; bad_debt_net: number }>()
-      .catch(() => ({ written_off: 0, recouped: 0, bad_debt_net: 0 }));
+      .first<{ written_off: number; recouped: number; bad_debt_net: number }>();
     const availWriteOff = remainingWriteOffMinor(woRow);
     const writeOffOffsetMinor = availWriteOff > 0 ? Math.min(item.amount_minor, availWriteOff) : 0;
     const taxWithheldMinor = Math.max(
@@ -9649,7 +9851,7 @@ export class OpenFiliateService {
           `Environment mismatch: cannot assign '${customer.env_mode || "live"}' customer to '${targetAff.env_mode || "live"}' partner`,
         );
       }
-      await db
+      const moved = await db
         .prepare(
           `UPDATE customers SET
              affiliate_id = ?,
@@ -9660,7 +9862,7 @@ export class OpenFiliateService {
              apple_original_transaction_id = COALESCE(?, apple_original_transaction_id),
              normalized_email_hash = COALESCE(?, normalized_email_hash),
              updated_at = ?
-           WHERE id = ?`,
+           WHERE id = ? AND affiliate_id = ?`,
         )
         .bind(
           targetAff.id,
@@ -9669,8 +9871,16 @@ export class OpenFiliateService {
           emailHash,
           now,
           customer.id,
+          customer.affiliate_id,
         )
         .run();
+      // The same move sent twice, or two different moves at once: only the request that takes the customer
+      // from their current partner moves that partner's commissions.
+      if ((moved.meta?.changes ?? 0) === 0) {
+        const current = await db.prepare("SELECT * FROM customers WHERE id = ?").bind(customer.id).first<CustomerRow>();
+        if (current?.affiliate_id === targetAff.id) return { customer: current, previousAffiliateId, transferredPendingCount: 0 };
+        throw new Error("Cannot reassign customer: it was just changed by someone else. Refresh and try again.");
+      }
 
       if (input.transferPendingCommissions && previousAffiliateId && previousAffiliateId !== targetAff.id) {
         const transferOpId = createId("evt", now);
@@ -9711,13 +9921,36 @@ export class OpenFiliateService {
         const newParentActiveId = newParentRow?.status === "active" ? newParentRow.id : null;
 
         for (const [convId, convComms] of byConversion.entries()) {
+          // Claim the rows first (compare-and-set): one that matured or was refunded a moment ago stays where it
+          // is. The co-partner shares are closed, then the first row carries the whole amount to the new partner.
+          const claimedComs: typeof convComms = [];
+          for (const extra of convComms.slice(1)) {
+            const res = await db
+              .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE id = ? AND status = 'pending' AND affiliate_id = ? AND amount_minor = ?")
+              .bind(now, extra.id, extra.affiliate_id, extra.amount_minor)
+              .run();
+            if ((res.meta?.changes ?? 0) > 0) claimedComs.push(extra);
+          }
           const primaryCom = convComms[0]!;
-          let totalTier1Minor = 0;
-          let totalOrigMinor = 0;
+          const totalTier1Minor = [primaryCom, ...claimedComs].reduce((sum, r) => sum + r.amount_minor, 0);
+          const totalOrigMinor = [primaryCom, ...claimedComs].reduce((sum, r) => sum + r.original_amount_minor, 0);
+          const primaryClaim = await db
+            .prepare(
+              "UPDATE commissions SET affiliate_id = ?, amount_minor = ?, original_amount_minor = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND affiliate_id = ? AND amount_minor = ?",
+            )
+            .bind(targetAff.id, totalTier1Minor, totalOrigMinor, now, primaryCom.id, primaryCom.affiliate_id, primaryCom.amount_minor)
+            .run();
+          if ((primaryClaim.meta?.changes ?? 0) === 0) {
+            for (const extra of claimedComs) {
+              await db
+                .prepare("UPDATE commissions SET status = 'pending', amount_minor = ?, updated_at = ? WHERE id = ? AND status = 'voided' AND amount_minor = 0")
+                .bind(extra.amount_minor, now, extra.id)
+                .run();
+            }
+            continue;
+          }
 
-          for (const oldCom of convComms) {
-            totalTier1Minor += oldCom.amount_minor;
-            totalOrigMinor += oldCom.original_amount_minor;
+          for (const oldCom of [primaryCom, ...claimedComs]) {
             if (oldCom.amount_minor > 0) {
               await ledgerDO.postTransaction(
                 ctx.orgId,
@@ -9765,6 +9998,11 @@ export class OpenFiliateService {
               .all<CommissionRow>()
           ).results;
           for (const t2 of oldTier2Rows) {
+            const t2Claim = await db
+              .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE id = ? AND status = 'pending' AND amount_minor = ?")
+              .bind(now, t2.id, t2.amount_minor)
+              .run();
+            if ((t2Claim.meta?.changes ?? 0) === 0) continue;
             if (t2.amount_minor > 0) {
               await ledgerDO.postTransaction(
                 ctx.orgId,
@@ -9783,10 +10021,6 @@ export class OpenFiliateService {
                 targetEnv,
               );
             }
-            await db
-              .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE id = ?")
-              .bind(now, t2.id)
-              .run();
           }
 
           if (newParentActiveId && newParentActiveId !== targetAff.id && totalTier1Minor > 0) {
@@ -9800,22 +10034,6 @@ export class OpenFiliateService {
             if (newTier2Minor > 0) {
               const newT2Id = createId("com", now);
               const newT2Jtx = createId("jtx", now);
-              await ledgerDO.postTransaction(
-                ctx.orgId,
-                program.id,
-                {
-                  txId: newT2Jtx,
-                  idempotencyKey: `reattr_t2_in:${transferOpId}:${primaryCom.id}:${newParentActiveId}`,
-                  txType: "accrual",
-                  currency: primaryCom.currency,
-                  referenceType: "customer_reattribution",
-                  referenceId: newT2Id,
-                  memo: `Tier-2 override on re-attributed order ${primaryCom.external_order_id}`,
-                  lines: buildAccrualLines(newParentActiveId, newTier2Minor),
-                },
-                now,
-                targetEnv,
-              );
               await db
                 .prepare(
                   `INSERT INTO commissions (
@@ -9840,25 +10058,27 @@ export class OpenFiliateService {
                   now,
                 )
                 .run();
+              await ledgerDO.postTransaction(
+                ctx.orgId,
+                program.id,
+                {
+                  txId: newT2Jtx,
+                  // The canonical key and reference: maturation re-posts `accrual:<id>` for safety and must find this one.
+                  idempotencyKey: `accrual:${newT2Id}`,
+                  txType: "accrual",
+                  currency: primaryCom.currency,
+                  referenceType: "commission",
+                  referenceId: newT2Id,
+                  memo: `Tier-2 override on re-attributed order ${primaryCom.external_order_id}`,
+                  lines: buildAccrualLines(newParentActiveId, newTier2Minor),
+                },
+                now,
+                targetEnv,
+              );
             }
           }
 
-          const batchStmts: D1PreparedStatement[] = [
-            db
-              .prepare("UPDATE commissions SET affiliate_id = ?, amount_minor = ?, original_amount_minor = ?, updated_at = ? WHERE id = ?")
-              .bind(targetAff.id, totalTier1Minor, totalOrigMinor, now, primaryCom.id),
-            db
-              .prepare("UPDATE conversions SET affiliate_id = ? WHERE id = ?")
-              .bind(targetAff.id, convId),
-          ];
-          for (const extraCom of convComms.slice(1)) {
-            batchStmts.push(
-              db
-                .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE id = ?")
-                .bind(now, extraCom.id),
-            );
-          }
-          await db.batch(batchStmts);
+          await db.prepare("UPDATE conversions SET affiliate_id = ? WHERE id = ?").bind(targetAff.id, convId).run();
           transferredPendingCount++;
         }
         if (transferredPendingCount > 0) {

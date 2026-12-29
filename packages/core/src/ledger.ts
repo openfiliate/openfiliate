@@ -24,6 +24,12 @@ export interface JournalLine {
 export interface JournalTransactionInput {
   txId: string;
   idempotencyKey: string;
+  /**
+   * Finishing an interrupted payout update: post only when the entry it closes (the lock, or for a return
+   * the settlement) is recorded under this same reference. Without it a reference with no recorded lock is
+   * allowed one close, which would take the money out of another payout's lock.
+   */
+  requireOpenEntry?: boolean;
   txType: LedgerTxType;
   currency: string;
   referenceType: string;

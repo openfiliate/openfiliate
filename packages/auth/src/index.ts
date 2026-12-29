@@ -9,6 +9,7 @@ import {
   hashPassword,
   MAGIC_LINK_TTL_MS,
   isValidOrgRole,
+  nullIfMissingSchema,
   verifyPassword,
   type OrgRole,
 } from "@openfiliate/core";
@@ -288,14 +289,14 @@ export async function proveBetterAuthEmail(
     .prepare("DELETE FROM brand_two_factor WHERE email = ? AND enabled_at IS NULL")
     .bind(cleanEmail)
     .run()
-    .catch(() => {});
+    .catch(nullIfMissingSchema);
   // Hosts that mirror credentials into their own user table (Cloud control plane). A legacy password
   // mirrored there is retired with the unproven one.
   await db
     .prepare("UPDATE users SET password_hash = 'reset_required' WHERE LOWER(email) = LOWER(?) AND password_hash IS NOT NULL")
     .bind(user.email)
     .run()
-    .catch(() => {});
+    .catch(nullIfMissingSchema);
   // Every session token keyed to that table's version ends, whether or not the row has a password:
   // rows created for Better Auth users have none, and a session minted from an unproven sign-in (e.g. a
   // workspace switch) must not survive the owner's proof.
@@ -303,7 +304,7 @@ export async function proveBetterAuthEmail(
     .prepare("UPDATE users SET session_version = COALESCE(session_version, 1) + 1 WHERE id = ? OR LOWER(email) = LOWER(?)")
     .bind(user.id, user.email)
     .run()
-    .catch(() => {});
+    .catch(nullIfMissingSchema);
   // Only now (nothing left that the earlier registrant can use) does the host look for what they added.
   if (opts.onEmailProven) await opts.onEmailProven({ userId: user.id, email: cleanEmail, setterProven: false });
   await markBetterAuthCredentialsProven(db, user.id);

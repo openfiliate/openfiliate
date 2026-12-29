@@ -95,6 +95,7 @@ import {
   partnerSlugPolicyError,
   summarizePayoutDestination,
   portalSessionRevoked,
+  nullIfMissingSchema,
 } from "@openfiliate/core";
 import { isOwnCreativeFileKey, type AffiliateRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
@@ -1147,7 +1148,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             .prepare("SELECT id FROM admin_users WHERE org_id = ? AND LOWER(email) = ? LIMIT 1")
             .bind(ctx.orgId, claims.email.trim().toLowerCase())
             .first<{ id: string }>()
-            .catch(() => null);
+            .catch(nullIfMissingSchema);
           if (alreadyMember) {
             return c.json(
               { error: { code: "already_member", message: "This email already belongs to a team member. Sign in instead." } },
@@ -1544,7 +1545,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const setupTok = await checkFirstOwnerSetupToken(c.req.raw, bindings, secretRes.secret);
     if (!setupTok.ok) return c.json(SETUP_TOKEN_ERROR, 403);
 
-    const body = ((await c.req.json().catch(() => null)) ?? {}) as { email?: unknown; password?: unknown; fullName?: unknown };
+    const body = ((await c.req.json().catch(nullIfMissingSchema)) ?? {}) as { email?: unknown; password?: unknown; fullName?: unknown };
     // Validate everything before taking the one-time setup lock: a bad request must never leave the
     // lock held with no owner created (which would block setup for good).
     if (typeof body.email !== "string" || !body.email.trim() || typeof body.password !== "string" || body.password.length < 8) {
@@ -1778,7 +1779,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           .prepare("SELECT id, email, name FROM ba_user WHERE LOWER(email) = ? LIMIT 1")
           .bind(cleanEmail)
           .first<{ id: string; email: string; name: string }>()
-          .catch(() => null)
+          .catch(nullIfMissingSchema)
       : null;
 
     if (!adminRow && !baUser) {
@@ -1790,7 +1791,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           .prepare("SELECT password FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
           .bind(baUser.id)
           .first<{ password: string | null }>()
-          .catch(() => null)
+          .catch(nullIfMissingSchema)
       : null;
     const fingerprint = (
       await sha256Hex(`${adminRow?.password_hash ?? ""}:${baAcc?.password ?? ""}`)
@@ -1848,14 +1849,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           .prepare("SELECT id FROM ba_user WHERE LOWER(email) = ? LIMIT 1")
           .bind(claims.email)
           .first<{ id: string }>()
-          .catch(() => null)
+          .catch(nullIfMissingSchema)
       : null;
     const baAcc = baUser
       ? await db
           .prepare("SELECT id, password FROM ba_account WHERE user_id = ? AND provider_id = 'credential' LIMIT 1")
           .bind(baUser.id)
           .first<{ id: string; password: string | null }>()
-          .catch(() => null)
+          .catch(nullIfMissingSchema)
       : null;
 
     const currentFp = (
@@ -2003,7 +2004,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .prepare("SELECT id FROM admin_users WHERE org_id = ? AND LOWER(email) = ? LIMIT 1")
       .bind(ctx.orgId, cleanEmail)
       .first<{ id: string }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (alreadyMember) {
       return c.json(
         { error: { code: "already_member", message: "This person is already on your team. Change their role from the team list instead." } },
@@ -3638,6 +3639,19 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         Date.now(),
       )
       .run();
+    // Requests sent together all counted before any was saved: check this one's own place in line.
+    const ahead = await db
+      .prepare("SELECT COUNT(*) as cnt FROM automation_triggers WHERE org_id = ? AND active = 1 AND rowid < (SELECT rowid FROM automation_triggers WHERE id = ?)")
+      .bind(ctx.orgId, id)
+      .first<{ cnt: number }>();
+    const placed = await ports.quota.check(ctx, "create_automation_trigger", ahead?.cnt ?? 0);
+    if (!placed.allowed) {
+      await db.prepare("DELETE FROM automation_triggers WHERE id = ? AND org_id = ?").bind(id, ctx.orgId).run();
+      return c.json(
+        { error: { code: "plan_upgrade_required", message: placed.reason ?? "Automation trigger quota reached for current plan", upgradeTier: placed.upgradeTier } },
+        403,
+      );
+    }
     const createdRow = await db.prepare("SELECT * FROM automation_triggers WHERE id = ?").bind(id).first<Record<string, unknown>>();
     return c.json({ data: sanitizeTriggerRow(createdRow) }, 201);
   });
@@ -5313,7 +5327,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .prepare("SELECT custom_signup_fields_json, default_locale, i18n_overrides_json, reapply_cooldown_days, require_business_email FROM program_guardrails WHERE program_id = ?")
       .bind(program.id)
       .first<{ custom_signup_fields_json: string; default_locale?: string | null; i18n_overrides_json?: string | null; reapply_cooldown_days?: number | null; require_business_email?: number | null }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (guardRow?.custom_signup_fields_json) {
       try {
         const fields = JSON.parse(guardRow.custom_signup_fields_json) as Array<{
@@ -5734,12 +5748,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         )
         .bind(aff.id, affEnv)
         .first<{ pending_minor: number; payable_minor: number; locked_minor: number }>()
-        .catch(() => null),
+        .catch(nullIfMissingSchema),
       db
         .prepare("SELECT id FROM payout_requests WHERE affiliate_id = ? AND status IN ('requested', 'locked_in_batch', 'held_missing_tax') LIMIT 1")
         .bind(aff.id)
         .first<{ id: string }>()
-        .catch(() => null),
+        .catch(nullIfMissingSchema),
       db
         .prepare("SELECT MIN(matures_at) AS next_release_at FROM commissions WHERE affiliate_id = ? AND org_id = ? AND status = 'pending'")
         .bind(aff.id, aff.org_id)
@@ -9513,7 +9527,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("SELECT reapply_cooldown_days FROM program_guardrails WHERE program_id = ? AND org_id = ?")
         .bind(claims.programId, claims.orgId)
         .first<{ reapply_cooldown_days: number | null }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       const cooldownDays = guard?.reapply_cooldown_days ?? 30;
       const declinedAt = previous.reviewed_at ?? previous.created_at;
       const reapplyAt = cooldownDays < 0 ? null : declinedAt + cooldownDays * 86_400_000;
@@ -9961,7 +9975,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT status FROM affiliate_tax_profiles WHERE affiliate_id = ?")
       .bind(claims.sub)
       .first<{ status: string }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     // If previously rejected by finance reviewer, require merchant re-verification (`pending_review`) instead of bypassing review.
     // A form already waiting for that review stays there too: re-submitting twice must never turn a rejection into `verified`.
     const nextTaxStatus =
@@ -10513,7 +10527,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare(`SELECT execution_mode FROM payout_rail_configs WHERE program_id = ? AND org_id = ?`)
         .bind(programId, ctx.orgId)
         .first<{ execution_mode: PayoutExecutionMode }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       if (saved?.execution_mode) {
         effectiveExecutionMode = saved.execution_mode;
       } else {
@@ -10942,13 +10956,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT id, program_id, env_mode, email, display_name, preferred_locale FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ?")
       .bind(affiliateId, ctx.orgId, programId)
       .first<{ id: string; program_id: string; env_mode: string | null; email: string; display_name: string; preferred_locale: string | null }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (!aff) return c.json({ error: { code: "affiliate_not_found", message: "Partner not found in this program" } }, 404);
     const cfg = await db
       .prepare("SELECT execution_mode, stripe_secret_key_enc FROM payout_rail_configs WHERE program_id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
       .first<{ execution_mode: string; stripe_secret_key_enc: string | null }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (cfg?.execution_mode !== "self_managed_api") {
       return c.json(
         {
@@ -11109,7 +11123,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT id FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ?")
       .bind(affiliateId, ctx.orgId, programId)
       .first<{ id: string }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (!aff) return c.json({ error: { code: "affiliate_not_found", message: "Partner not found in this program" } }, 404);
     const now = Date.now();
     const { link } = await readBrandStripeLink(db, ctx.orgId, aff.id, now);
@@ -11225,7 +11239,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("SELECT paypal_client_id, paypal_client_secret_enc, paypal_sandbox FROM payout_rail_configs WHERE program_id = ? AND org_id = ?")
         .bind(wh.program_id, wh.org_id)
         .first<{ paypal_client_id: string | null; paypal_client_secret_enc: string | null; paypal_sandbox: number }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       ppClientId = ppRailCfg?.paypal_client_id ?? null;
       ppClientSecret = ppRailCfg?.paypal_client_secret_enc
         ? await decryptField(ppRailCfg.paypal_client_secret_enc, encKey, { orgId: wh.org_id, purpose: "payout_rail_configs.paypal_client_secret_enc" })
@@ -11253,7 +11267,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT event_id, status_applied FROM payout_webhook_events WHERE org_id = ? AND provider = ? AND event_id = ?")
       .bind(wh.org_id, normProv, evt.eventId)
       .first<{ event_id: string; status_applied: string }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     // A delivery that died halfway leaves its claim behind: after a few minutes the next retry takes over.
     if (already?.status_applied === "processing") {
       await db
@@ -11444,8 +11458,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         "SELECT pb.status, pb.execution_mode FROM payout_items pi JOIN payout_batches pb ON pb.id = pi.batch_id WHERE pi.id = ? AND pi.org_id = ? AND pb.org_id = ?",
       )
       .bind(c.req.param("id"), ctx.orgId, ctx.orgId)
-      .first<{ status: string; execution_mode: string }>()
-      .catch(() => null);
+      .first<{ status: string; execution_mode: string }>();
     if (settleBatch?.execution_mode === "cloud_auto_payout" && settleBatch.status === "awaiting_funding") {
       return c.json(
         {
@@ -11912,7 +11925,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("SELECT id FROM payout_requests WHERE org_id = ? AND program_id = ? AND affiliate_id = ? AND requested_at > (SELECT requested_at FROM payout_requests WHERE id = ?) LIMIT 1")
         .bind(ctx.orgId, pr.program_id, pr.affiliate_id, reqId)
         .first<{ id: string }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       if (newer) {
         return c.json(
           { error: { code: "withdrawal_superseded", message: "The partner has made a newer payout request since this one failed. Approve the newer request instead." } },
@@ -11978,14 +11991,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("SELECT status, country_code, expires_at FROM affiliate_tax_profiles WHERE affiliate_id = ?")
         .bind(pr.affiliate_id)
         .first<{ status: string; country_code: string | null; expires_at: number | null }>()
-        .catch(() => null),
+        .catch(nullIfMissingSchema),
       db
         .prepare(
           "SELECT currency, COALESCE(SUM(amount_minor), 0) as ytd FROM payout_items WHERE org_id = ? AND affiliate_id = ? AND status = 'settled' AND settled_at >= ? GROUP BY currency",
         )
         .bind(ctx.orgId, pr.affiliate_id, curYearStartMs)
-        .all<{ currency: string; ytd: number }>()
-        .catch(() => ({ results: [] as Array<{ currency: string; ytd: number }> })),
+        .all<{ currency: string; ytd: number }>(),
     ]);
     let ytdPaidUsdMinor = 0;
     for (const yr of ytdByCurr.results ?? []) {
@@ -12371,7 +12383,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       )
       .bind(claims.orgId, prog.id, aff.group_id ?? "__none__", aff.id, aff.id)
       .first<{ id: string; title: string; version: number }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
     if (pendingMandatoryContract) {
       return c.json(
         {
@@ -12397,7 +12409,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .prepare("SELECT id FROM payout_requests WHERE id = ? AND status = 'held_missing_tax'")
         .bind(existingOpen.id)
         .first<{ id: string }>()
-        .catch(() => null);
+        .catch(nullIfMissingSchema);
       return c.json(
         {
           error: {
@@ -12445,7 +12457,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .prepare("SELECT status, country_code, expires_at FROM affiliate_tax_profiles WHERE affiliate_id = ?")
       .bind(aff.id)
       .first<{ status: string; country_code: string | null; expires_at: number | null }>()
-      .catch(() => null);
+      .catch(nullIfMissingSchema);
 
     const now = Date.now();
     const curYearStartMs = taxYearBoundsMs(taxYearOf(now)).startMs;
@@ -12454,8 +12466,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         "SELECT currency, COALESCE(SUM(amount_minor), 0) as ytd FROM payout_items WHERE org_id = ? AND affiliate_id = ? AND status = 'settled' AND settled_at >= ? GROUP BY currency",
       )
       .bind(claims.orgId, aff.id, curYearStartMs)
-      .all<{ currency: string; ytd: number }>()
-      .catch(() => ({ results: [] as Array<{ currency: string; ytd: number }> }));
+      .all<{ currency: string; ytd: number }>();
     let ytdPaidUsdMinor = 0;
     for (const yr of ytdByCurr.results ?? []) {
       try {

@@ -277,6 +277,17 @@ export async function createProgram(
       body.commissionReview && body.commissionReview !== "auto" ? body.commissionReview : null,
     )
     .run();
+  // Several requests at once each counted the programs before any of them was saved. Now that this one has a
+  // place in line, check it against the plan again and take it back if it doesn't fit.
+  const ahead = await db
+    .prepare("SELECT COUNT(*) as cnt FROM programs WHERE org_id = ? AND status != 'archived' AND rowid < (SELECT rowid FROM programs WHERE id = ?)")
+    .bind(ctx.orgId, id)
+    .first<{ cnt: number }>();
+  const placed = await ports.quota.check(ctx, "create_program", ahead?.cnt ?? 0);
+  if (!placed.allowed) {
+    await db.prepare("DELETE FROM programs WHERE id = ? AND org_id = ?").bind(id, ctx.orgId).run();
+    return { ok: false, status: 403, body: { error: { code: "plan_quota_exceeded", message: placed.reason, upgradeTier: placed.upgradeTier } } };
+  }
 
   // Default partner group and default commission rule, so the program works from minute one.
   const groupId = createId("grp", now);

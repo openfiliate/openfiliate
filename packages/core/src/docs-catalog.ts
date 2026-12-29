@@ -628,6 +628,7 @@ await ofWeb.identifyCustomer({
         paragraphs: [
           "`of(\"identify\", customerId)` ties a customer to the partner whose link they clicked. Because it runs in the browser with a public key, anyone could call it for guessable customer ids (such as emails) to claim them first. Signed identify closes that: your server signs each customer id and the browser passes the signature along.",
           "In the console go to **Settings** → **Developers** → **Signed identify**, choose **Create secret** (it is shown once) and store it on your server. Compute `identitySignature` as the hex HMAC-SHA256 of the customer id with that secret, send it to the page, call `of(\"identify\", customerId, { identitySignature })` (or `identifyCustomer({ externalId, identitySignature })` in the web SDK), and then turn on **Require a signature on browser identify calls**. From then on unsigned or wrongly signed browser calls get `401 identity_verification_failed`; calls from your server with a secret key don't need a signature. Over the API: `GET`/`PUT /v1/programs/{id}/identify-settings` and `POST /v1/programs/{id}/identify-secret`.",
+          "The email is checked too, because later orders can be matched to a customer by email. If you pass `email` from the browser, also pass `emailSignature`: the hex HMAC-SHA256 of the lowercase email with the same secret. Without it the customer is still linked, but the email is not stored (not needed when the customer id is that email).",
         ],
         codeTabs: [
           {
