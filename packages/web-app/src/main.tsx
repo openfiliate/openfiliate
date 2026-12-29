@@ -29,7 +29,6 @@ if (typeof window !== "undefined") {
 export async function mountOpenFiliateApp(containerId = "root") {
   const boot = getBootConfig();
   applyBootTheme(boot);
-  syncDomLocale(getActiveLocale());
   // Load the visitor's language before the first paint (no flash of English).
   await ensureLocaleLoaded(getActiveLocale());
   bindOssRouterLocaleSync(router);
@@ -37,6 +36,9 @@ export async function mountOpenFiliateApp(containerId = "root") {
   if (!el) return;
   // Prerendered pages: keep the page on screen until the app can replace it in one step (no white flash).
   await loadFirstPage(router);
+  // Only now: a saved language can differ from the page's, and turning an English page right-to-left
+  // before its Arabic text is there makes everything jump.
+  syncDomLocale(getActiveLocale());
   createRoot(el).render(
     <React.StrictMode>
       <QueryClientProvider client={queryClient}>

@@ -133,7 +133,7 @@ function persistLocalePreference(locale: SupportedLocaleCode): void {
   } catch {}
 }
 
-export function resolveCurrentBrowserLocale(canonicalizeHistory = false): SupportedLocaleCode {
+export function resolveCurrentBrowserLocale(canonicalizeHistory = false, firstLoad = false): SupportedLocaleCode {
   if (typeof window === "undefined") return LOCALE_CONFIG.defaultLocale;
 
   const rawHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -188,6 +188,18 @@ export function resolveCurrentBrowserLocale(canonicalizeHistory = false): Suppor
     }
   }
 
+  // First load of an unprefixed URL: the server answered in the visitor's language (language cookie,
+  // then `Accept-Language`) and says which in `<html lang>`. Stay in it, at that language's own URL;
+  // falling through to English here replaced the German page with an English one a second later.
+  if (firstLoad && !isEmbed) {
+    const served = normalizeLocaleCode(document.documentElement.lang);
+    if (served !== LOCALE_CONFIG.defaultLocale) {
+      window.history.replaceState(window.history.state, "", localizeHref(rawHref, served));
+      return served;
+    }
+  }
+
+  // Later moves: with `localePrefix: "as-needed"`, an unprefixed URL (`/`, `/docs`, `/app`, ...) is the default language's.
   return LOCALE_CONFIG.defaultLocale;
 }
 
@@ -197,7 +209,7 @@ function detectInitialOverrides(): CustomI18nOverrides {
   return boot?.i18nOverrides && typeof boot.i18nOverrides === "object" ? boot.i18nOverrides : {};
 }
 
-let currentActiveLocale: SupportedLocaleCode = resolveCurrentBrowserLocale(true);
+let currentActiveLocale: SupportedLocaleCode = resolveCurrentBrowserLocale(true, true);
 
 type LocaleRouterSyncHandler = (
   locale: SupportedLocaleCode,

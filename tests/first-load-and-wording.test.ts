@@ -15,6 +15,8 @@ describe("first page", () => {
     const main = read("packages/web-app/src/main.tsx");
     expect(main.indexOf("await loadFirstPage(router)")).toBeGreaterThan(0);
     expect(main.indexOf("await loadFirstPage(router)")).toBeLessThan(main.indexOf("createRoot(el).render"));
+    // The page's direction changes together with its text, not before.
+    expect(main.indexOf("await loadFirstPage(router)")).toBeLessThan(main.indexOf("syncDomLocale(getActiveLocale())"));
     expect(main).toContain("vite:preloadError");
     expect(read("packages/web-app/src/router.tsx")).not.toMatch(/\blazy\(/);
   });
