@@ -1,7 +1,7 @@
 import { brandTwoFactorPolicyBlock, resolveBetterAuthSession } from "@openfiliate/auth";
 import {
   hasRolePermission,
-  isValidOrgRole,
+  storedCredentialRole,
   resolveVerifiedSigningSecret,
   sha256Hex,
   timingSafeEqualString,
@@ -250,10 +250,10 @@ export async function checkAuthRateLimit(
 ): Promise<boolean> {
   const now = Date.now();
   const cutoff = now - windowMs;
-  // Credential and account-recovery buckets fail CLOSED (OWASP ASVS V2.2): if the limiter cannot
-  // count, the attempt is refused rather than allowed unthrottled. Traffic buckets (clicks, SDK)
-  // fail open so a storage blip never breaks tracking.
-  const failClosed = /^(admin_login|admin_pw_reset|ba_auth|portal_login_acct|portal_login_net|portal_login|portal_pw_reset|portal_email_verify|portal_join_acct|portal_join|portal_magic)\b/.test(bucketKey);
+  // Buckets fail CLOSED (OWASP ASVS V2.2): if the limiter cannot count, the attempt is refused rather
+  // than allowed unthrottled. Only the traffic buckets named here (clicks, SDK, coupon checks) fail open,
+  // so a storage blip never breaks tracking; a new bucket is safe without being added to a list.
+  const failOpen = /^(link_click|sdk_[a-z_]+|cpn_val|cpn_redeem)\b/.test(bucketKey);
   try {
     // Pruning is housekeeping; it only touches this bucket so it stays cheap.
     await db
@@ -272,7 +272,7 @@ export async function checkAuthRateLimit(
       .run();
     return (res.meta?.changes ?? 1) > 0;
   } catch {
-    return !failClosed;
+    return failOpen;
   }
 }
 
@@ -423,8 +423,7 @@ async function authenticateMerchantRequestCore(opts: MerchantAuthOptions): Promi
     } catch {
       scopes = [];
     }
-    const keyRole: OrgRole =
-      row.created_by_role && isValidOrgRole(row.created_by_role) ? row.created_by_role : "owner";
+    const keyRole = storedCredentialRole(row.created_by_role);
     if (requiredPermission && !hasApiKeyScope(scopes, requiredPermission)) {
       return {
         ok: false,
@@ -558,19 +557,7 @@ async function authenticateMerchantRequestCore(opts: MerchantAuthOptions): Promi
           password_updated_at: number | null;
           session_version?: number | null;
         }>()
-        .catch(() =>
-          db
-            .prepare("SELECT id, org_id, role, email, password_updated_at FROM admin_users WHERE id = ? AND org_id = ? LIMIT 1")
-            .bind(claims.sub, targetOrgId)
-            .first<{
-              id: string;
-              org_id: string;
-              role: OrgRole;
-              email: string;
-              password_updated_at: number | null;
-              session_version?: number | null;
-            }>(),
-        );
+;
       if (!adminRow) {
         return {
           ok: false,

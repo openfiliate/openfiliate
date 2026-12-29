@@ -875,8 +875,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           envRow = await db
             .prepare(`SELECT COALESCE(env_mode, 'live') as env_mode FROM ${tbl} WHERE ${pkCol} = ? AND org_id = ? LIMIT 1`)
             .bind(m[1], effectiveOrgForEnv)
-            .first<{ env_mode: string }>()
-            .catch(() => null);
+            .first<{ env_mode: string }>();
           break;
         }
       }
@@ -890,8 +889,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
               "SELECT COALESCE(pb.env_mode, 'live') as env_mode FROM payout_items pi JOIN payout_batches pb ON pb.id = pi.batch_id WHERE pi.id = ? AND pi.org_id = ? LIMIT 1",
             )
             .bind(payoutItemEnvMatch[1], effectiveOrgForEnv)
-            .first<{ env_mode: string }>()
-            .catch(() => null);
+            .first<{ env_mode: string }>();
         }
       }
       if (envRow === undefined) {
@@ -903,8 +901,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                 `SELECT COALESCE(a.env_mode, 'live') as env_mode FROM ${tbl} e JOIN affiliates a ON a.id = e.affiliate_id WHERE e.id = ? AND e.org_id = ? LIMIT 1`,
               )
               .bind(m[1], effectiveOrgForEnv)
-              .first<{ env_mode: string }>()
-              .catch(() => null);
+              .first<{ env_mode: string }>();
             break;
           }
         }
@@ -976,8 +973,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             const ent = await db
               .prepare(`SELECT program_id FROM ${tbl} WHERE id = ? AND org_id = ? LIMIT 1`)
               .bind(m[1], effectiveOrgForCheck)
-              .first<{ program_id: string | null }>()
-              .catch(() => null);
+              .first<{ program_id: string | null }>();
             if (ent) entityProgId = ent.program_id ?? "__org_wide__";
             break;
           }
@@ -990,8 +986,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                 "SELECT pb.program_id FROM payout_items pi JOIN payout_batches pb ON pb.id = pi.batch_id WHERE pi.id = ? AND pi.org_id = ? LIMIT 1",
               )
               .bind(payoutItemMatch[1], effectiveOrgForCheck)
-              .first<{ program_id: string }>()
-              .catch(() => null);
+              .first<{ program_id: string }>();
             if (piRow?.program_id) entityProgId = piRow.program_id;
           }
           const whDelivMatch = path.match(/^\/v1\/webhooks\/deliveries\/([^/]+)/);
@@ -1001,8 +996,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                 "SELECT we.program_id FROM webhook_deliveries wd JOIN webhook_endpoints we ON we.id = wd.endpoint_id WHERE wd.id = ? AND wd.org_id = ? LIMIT 1",
               )
               .bind(whDelivMatch[1], effectiveOrgForCheck)
-              .first<{ program_id: string | null }>()
-              .catch(() => null);
+              .first<{ program_id: string | null }>();
             if (wdRow) entityProgId = wdRow.program_id ?? "__org_wide__";
           }
           const taxProfMatch = path.match(/^\/v1\/tax-profiles\/([^/]+)/);
@@ -1010,8 +1004,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             const tpRow = await db
               .prepare("SELECT program_id FROM affiliate_tax_profiles WHERE affiliate_id = ? AND org_id = ? LIMIT 1")
               .bind(taxProfMatch[1], effectiveOrgForCheck)
-              .first<{ program_id: string }>()
-              .catch(() => null);
+              .first<{ program_id: string }>();
             if (tpRow?.program_id) entityProgId = tpRow.program_id;
           }
           const apiKeyMatch = path.match(/^\/v1\/api-keys\/([^/]+)/);
@@ -1019,8 +1012,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             const akRow = await db
               .prepare("SELECT program_id FROM local_api_keys WHERE key_id = ? AND org_id = ? LIMIT 1")
               .bind(apiKeyMatch[1], effectiveOrgForCheck)
-              .first<{ program_id: string | null }>()
-              .catch(() => null);
+              .first<{ program_id: string | null }>();
             if (akRow) entityProgId = akRow.program_id ?? "__org_wide__";
           }
         }
@@ -1142,8 +1134,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         const invRow = await db
           .prepare("SELECT used_at, revoked_at FROM team_invitations WHERE token_hash = ? LIMIT 1")
           .bind(invHash)
-          .first<{ used_at: number | null; revoked_at: number | null }>()
-          .catch(() => null);
+          .first<{ used_at: number | null; revoked_at: number | null }>();
         const invRevokedOrUsed = Boolean(invRow && (invRow.used_at != null || invRow.revoked_at != null));
         if (
           claims &&
@@ -1281,8 +1272,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
               const invRow = await db
                 .prepare("SELECT used_at, revoked_at FROM team_invitations WHERE token_hash = ? LIMIT 1")
                 .bind(invHash)
-                .first<{ used_at: number | null; revoked_at: number | null }>()
-                .catch(() => null);
+                .first<{ used_at: number | null; revoked_at: number | null }>();
               if (claims && claims.email.toLowerCase() === cleanEmail && !(invRow && (invRow.used_at != null || invRow.revoked_at != null))) {
                 assignedRole = claims.role;
                 matchedInviteHash = invHash;
@@ -1722,12 +1712,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           secretRes.secret,
           { expectedScope: "merchant_session" },
         ).catch(() => null);
+        // Never answer "signed out" while the session still works: a failed write is an error the caller retries.
         if (claims?.sub) {
           await db
             .prepare("UPDATE admin_users SET session_version = COALESCE(session_version, 1) + 1 WHERE id = ? AND org_id = ?")
             .bind(claims.sub, claims.orgId || ctx.orgId)
-            .run()
-            .catch(() => {});
+            .run();
         }
       }
     }
@@ -1742,18 +1732,16 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             "SELECT u.email FROM ba_session s JOIN ba_user u ON u.id = s.user_id WHERE s.token = ? LIMIT 1",
           )
           .bind(cleanBaTok)
-          .first<{ email: string }>()
-          .catch(() => null);
+          .first<{ email: string }>();
         if (baRow?.email) {
           await db
             .prepare(
               "UPDATE admin_users SET session_version = COALESCE(session_version, 1) + 1 WHERE org_id = ? AND LOWER(email) = LOWER(?)",
             )
             .bind(ctx.orgId, baRow.email)
-            .run()
-            .catch(() => {});
+            .run();
         }
-        await db.prepare("DELETE FROM ba_session WHERE token = ?").bind(cleanBaTok).run().catch(() => {});
+        await db.prepare("DELETE FROM ba_session WHERE token = ?").bind(cleanBaTok).run();
       }
     }
     clearMerchantAuthCookies(c);
@@ -1931,8 +1919,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const invRow = await db
       .prepare("SELECT used_at, revoked_at FROM team_invitations WHERE token_hash = ? LIMIT 1")
       .bind(invHash)
-      .first<{ used_at: number | null; revoked_at: number | null }>()
-      .catch(() => null);
+      .first<{ used_at: number | null; revoked_at: number | null }>();
     if (invRow && (invRow.used_at != null || invRow.revoked_at != null)) {
       return c.json({ error: { code: "invalid_invite", message: "Invitation link has already been used or revoked" } }, 404);
     }
@@ -2114,24 +2101,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     }
 
     const now = Date.now();
-    await db
-      .prepare("UPDATE admin_users SET role = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ? AND org_id = ?")
-      .bind(body.role, target.id, ctx.orgId)
-      .run();
-    await db
-      .prepare(
-        "UPDATE ba_member SET role = ? WHERE organization_id = ? AND user_id IN (SELECT id FROM ba_user WHERE LOWER(email) = LOWER(?))",
-      )
-      .bind(body.role, ctx.orgId, target.email)
-      .run()
-      .catch(() => {});
-    await db
-      .prepare("DELETE FROM ba_session WHERE user_id IN (SELECT id FROM ba_user WHERE LOWER(email) = LOWER(?))")
-      .bind(target.email)
-      .run()
-      .catch(() => {});
-
-    // Cap or revoke any unrevoked API keys minted by this user so downgraded roles cannot retain escalated API keys!
+    // The keys this member made are capped or revoked in the same transaction as the role change, so a
+    // failed write can never leave the smaller role with a key that still has the larger one.
     const userKeys = (
       await db
         .prepare(
@@ -2139,28 +2110,37 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         )
         .bind(ctx.orgId, target.id)
         .all<{ key_id: string; scopes_json: string | null }>()
-        .catch(() => ({ results: [] as Array<{ key_id: string; scopes_json: string | null }> }))
     ).results;
+    const writes: D1PreparedStatement[] = [];
     for (const uk of userKeys) {
-      let parsedScopes: string[] = ["*"];
+      let parsedScopes: string[] | null = null;
       try {
-        parsedScopes = JSON.parse(uk.scopes_json || '["*"]') as string[];
+        const parsed = JSON.parse(uk.scopes_json || '["*"]') as unknown;
+        if (Array.isArray(parsed)) parsedScopes = parsed.map(String);
       } catch {}
-      const stillValid = validateScopesForRole(body.role, parsedScopes);
-      if (stillValid.ok) {
-        await db
-          .prepare("UPDATE local_api_keys SET created_by_role = ?, scopes_json = ? WHERE key_id = ? AND org_id = ?")
-          .bind(body.role, JSON.stringify(stillValid.scopes), uk.key_id, ctx.orgId)
-          .run()
-          .catch(() => {});
-      } else {
-        await db
-          .prepare("UPDATE local_api_keys SET created_by_role = ?, revoked_at = ? WHERE key_id = ? AND org_id = ?")
-          .bind(body.role, now, uk.key_id, ctx.orgId)
-          .run()
-          .catch(() => {});
-      }
+      const stillValid = parsedScopes ? validateScopesForRole(body.role, parsedScopes) : null;
+      writes.push(
+        stillValid?.ok
+          ? db
+              .prepare("UPDATE local_api_keys SET created_by_role = ?, scopes_json = ? WHERE key_id = ? AND org_id = ?")
+              .bind(body.role, JSON.stringify(stillValid.scopes), uk.key_id, ctx.orgId)
+          : db
+              .prepare("UPDATE local_api_keys SET created_by_role = ?, revoked_at = ? WHERE key_id = ? AND org_id = ?")
+              .bind(body.role, now, uk.key_id, ctx.orgId),
+      );
     }
+    writes.push(
+      db
+        .prepare(
+          "UPDATE ba_member SET role = ? WHERE organization_id = ? AND user_id IN (SELECT id FROM ba_user WHERE LOWER(email) = LOWER(?))",
+        )
+        .bind(body.role, ctx.orgId, target.email),
+      db.prepare("DELETE FROM ba_session WHERE user_id IN (SELECT id FROM ba_user WHERE LOWER(email) = LOWER(?))").bind(target.email),
+      db
+        .prepare("UPDATE admin_users SET role = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ? AND org_id = ?")
+        .bind(body.role, target.id, ctx.orgId),
+    );
+    await db.batch(writes);
 
     await service.writeAuditLog(
       db,
@@ -2197,28 +2177,25 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       return c.json({ error: { code: "cannot_remove_owner", message: "Workspace owner cannot be removed" } }, 409);
     }
     const now = Date.now();
-    await db.prepare("DELETE FROM admin_users WHERE id = ? AND org_id = ?").bind(target.id, ctx.orgId).run();
-    await db
-      .prepare("UPDATE local_api_keys SET revoked_at = ? WHERE org_id = ? AND created_by_user_id = ? AND revoked_at IS NULL")
-      .bind(now, ctx.orgId, target.id)
-      .run()
-      .catch(() => {});
-    await db
-      .prepare("UPDATE team_invitations SET revoked_at = ? WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND revoked_at IS NULL")
-      .bind(now, ctx.orgId, target.email)
-      .run()
-      .catch(() => {});
+    // One transaction: the member is never gone from the list while a key or invitation of theirs works.
+    await db.batch([
+      db
+        .prepare("UPDATE local_api_keys SET revoked_at = ? WHERE org_id = ? AND created_by_user_id = ? AND revoked_at IS NULL")
+        .bind(now, ctx.orgId, target.id),
+      db
+        .prepare("UPDATE team_invitations SET revoked_at = ? WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND revoked_at IS NULL")
+        .bind(now, ctx.orgId, target.email),
+      db.prepare("DELETE FROM admin_users WHERE id = ? AND org_id = ?").bind(target.id, ctx.orgId),
+    ]);
     const remainingAdmins = await db
       .prepare("SELECT COUNT(*) as cnt FROM admin_users WHERE LOWER(email) = LOWER(?)")
       .bind(target.email)
-      .first<{ cnt: number }>()
-      .catch(() => ({ cnt: 0 }));
+      .first<{ cnt: number }>();
     if ((remainingAdmins?.cnt ?? 0) === 0) {
       const baU = await db
         .prepare("SELECT id FROM ba_user WHERE LOWER(email) = LOWER(?)")
         .bind(target.email)
-        .first<{ id: string }>()
-        .catch(() => null);
+        .first<{ id: string }>();
       if (baU) {
         await db.prepare("DELETE FROM ba_session WHERE user_id = ?").bind(baU.id).run();
         await db.prepare("DELETE FROM ba_user WHERE id = ?").bind(baU.id).run();

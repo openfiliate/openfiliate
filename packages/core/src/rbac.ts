@@ -107,6 +107,15 @@ export function isValidOrgRole(role: unknown): role is OrgRole {
   return typeof role === "string" && Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS, role);
 }
 
+/**
+ * The role a stored credential acts with. Keys from before roles were recorded have none and keep acting
+ * for the owner who made them; a value this version doesn't know gets the smallest role, never the largest.
+ */
+export function storedCredentialRole(stored: string | null | undefined): OrgRole {
+  if (!stored) return "owner";
+  return isValidOrgRole(stored) ? stored : "viewer";
+}
+
 export function hasRolePermission(role: OrgRole, permission: RbacPermission): boolean {
   return ROLE_PERMISSIONS[role]?.has(permission) ?? false;
 }

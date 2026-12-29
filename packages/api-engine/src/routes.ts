@@ -358,8 +358,7 @@ async function signedIdentifyProblem(
     const guard = await db
       .prepare("SELECT identify_secret_enc, require_signed_identify FROM program_guardrails WHERE program_id = ? AND org_id = ?")
       .bind(programId, orgId)
-      .first<{ identify_secret_enc: string | null; require_signed_identify: number | null }>()
-      .catch(() => null);
+      .first<{ identify_secret_enc: string | null; require_signed_identify: number | null }>();
     if (guard?.require_signed_identify !== 1) continue;
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, req);
     const idSecret =

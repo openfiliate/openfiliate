@@ -14,6 +14,8 @@ export * from "./emails.js";
 export * from "./email-preferences.js";
 export * from "./partner-display-name.js";
 export * from "./rbac.js";
+export * from "./d1-errors.js";
+export * from "./wildcard.js";
 export * from "./qrcode.js";
 export * from "./i18n.js";
 export * from "./docs-catalog.js";

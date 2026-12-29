@@ -20,6 +20,7 @@ import {
   encryptField,
   generateRecoveryCodes,
   generateTotpSecret,
+  nullIfMissingSchema,
   normalizeRecoveryCode,
   resolveVerifiedSigningSecret,
   sha256Hex,
@@ -46,6 +47,7 @@ export interface BrandTwoFactorRow {
 
 const cleanEmail = (email: string) => String(email ?? "").trim().toLowerCase();
 
+/** Null means "no two-factor row". A read that failed throws, so no sign-in ever skips the second step because of it. */
 export async function getBrandTwoFactor(db: D1Database, email: string): Promise<BrandTwoFactorRow | null> {
   const e = cleanEmail(email);
   if (!e) return null;
@@ -53,7 +55,7 @@ export async function getBrandTwoFactor(db: D1Database, email: string): Promise<
     .prepare("SELECT email, secret_enc, pending_secret_enc, enabled_at, last_step, recovery_json FROM brand_two_factor WHERE email = ? LIMIT 1")
     .bind(e)
     .first<BrandTwoFactorRow>()
-    .catch(() => null);
+    .catch(nullIfMissingSchema);
 }
 
 export async function brandTwoFactorEnabled(db: D1Database, email: string): Promise<boolean> {
@@ -178,7 +180,7 @@ export async function getWorkspaceRequiresTwoFactor(db: D1Database, orgId: strin
     .prepare("SELECT require_two_factor FROM brand_workspace_security WHERE org_id = ? LIMIT 1")
     .bind(orgId)
     .first<{ require_two_factor: number }>()
-    .catch(() => null);
+    .catch(nullIfMissingSchema);
   return Boolean(row?.require_two_factor);
 }
 
@@ -198,7 +200,8 @@ export const TWO_FACTOR_SETUP_REQUIRED = {
 
 /**
  * Null when the signed-in member may use the workspace; otherwise the refusal to send. One query,
- * and a missing table (older schema) never locks anyone out.
+ * and a missing table (older schema) never locks anyone out. Any other failed read throws: the request
+ * is refused, not let through without the rule.
  */
 export async function brandTwoFactorPolicyBlock(
   db: D1Database,
@@ -212,7 +215,7 @@ export async function brandTwoFactorPolicyBlock(
     )
     .bind(orgId, cleanEmail(email ?? ""))
     .first<{ req: number | null; enabled_at: number | null }>()
-    .catch(() => null);
+    .catch(nullIfMissingSchema);
   if (!row?.req) return null;
   return row.enabled_at ? null : TWO_FACTOR_SETUP_REQUIRED;
 }
@@ -379,8 +382,7 @@ export async function interceptBetterAuthSignInForTwoFactor(opts: {
   const row = await db
     .prepare("SELECT s.id AS session_id, s.user_id AS user_id, u.email AS email FROM ba_session s JOIN ba_user u ON u.id = s.user_id WHERE s.token = ? LIMIT 1")
     .bind(token)
-    .first<{ session_id: string; user_id: string; email: string }>()
-    .catch(() => null);
+    .first<{ session_id: string; user_id: string; email: string }>();
   if (!row?.email || !(await brandTwoFactorEnabled(db, row.email))) return response;
 
   await db.prepare("DELETE FROM ba_session WHERE id = ?").bind(row.session_id).run();
