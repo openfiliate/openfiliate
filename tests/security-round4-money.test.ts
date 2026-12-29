@@ -153,6 +153,35 @@ describe("1. milestone bonus after refunds", () => {
     }
   });
 
+  it("can be earned again after it was voided in its hold, by a won dispute or another sale", async () => {
+    const e = await shop();
+    const r = await e.call(`/v1/programs/${e.prg}/bonuses`, { headers: e.owner, body: { name: "Two sales", metric: "conversions_count", thresholdValue: 2, bonusAmountMinor: 5000 } });
+    expect(r.status).toBe(201);
+    const bonus = () => e.rows("SELECT amount_minor a, status s FROM commissions WHERE bonus_id IS NOT NULL");
+    await e.order("o1");
+    const two = await e.order("o2");
+    expect([await e.pending(), bonus()]).toEqual([25_000, [{ a: 5000, s: "pending" }]]);
+    const total = async () => (await e.pending()) + (await e.payable());
+    // The hold of the bonus ends while the order is refunded: it is voided, not released.
+    for (const n of [1, 2]) {
+      await e.refund(two.id, { fullRefund: true, reason: "chargeback dispute opened" }, { "Idempotency-Key": `d${n}` });
+      await e.mature();
+      expect([n, await total(), bonus()]).toEqual([n, 10_000, [{ a: 0, s: "voided" }]]);
+      await stagger(3, 0, () => e.reinstate(two.id));
+      await e.settle();
+      expect([n, await total(), bonus()]).toEqual([n, 25_000, [{ a: 5000, s: "pending" }]]);
+    }
+    await e.refund(two.id, { fullRefund: true, reason: "returned" }, { "Idempotency-Key": "r3" });
+    await e.mature();
+    expect([await total(), bonus()]).toEqual([10_000, [{ a: 0, s: "voided" }]]);
+    await e.order("o3");
+    await e.order("o4");
+    expect([await total(), bonus()]).toEqual([35_000, [{ a: 5000, s: "pending" }]]);
+    await e.mature();
+    expect([await e.payable(), await e.pending(), bonus()]).toEqual([35_000, 0, [{ a: 5000, s: "approved" }]]);
+    expect((await e.raw().auditLedgerIntegrity()).balanced).toBe(true);
+  });
+
   it("leaves a bonus the brand took back itself alone when a dispute is won", async () => {
     const e = await withBonus();
     await e.refund(e.two.id, { fullRefund: true, reason: "chargeback dispute opened" });

@@ -2315,6 +2315,57 @@ export class OpenFiliateService {
   }
 
   /**
+   * A bonus voided in its hold (refunds brought the partner below the target; its award was removed) is earned
+   * again once the target is reached again. It uses the same commission row, so it still pays once per period.
+   */
+  private async earnVoidedBonusAgain(
+    db: D1Database,
+    ctx: TenantContext,
+    program: ProgramRow,
+    bonus: { commissionId: string; bonusId: string; bonusName: string; amountMinor: number; bonusKey: string; periodKey: string; maturesAt: number },
+    affiliateId: string,
+    now: number,
+  ): Promise<boolean> {
+    const intent = ledgerIntent({
+      orgId: ctx.orgId,
+      programId: program.id,
+      envMode: ctx.envMode,
+      atMs: now,
+      transactions: [
+        {
+          txId: createId("jtx", now),
+          idempotencyKey: `${bonus.bonusKey}:again:${now}`,
+          txType: "accrual",
+          currency: program.currency,
+          referenceType: "milestone_bonus",
+          referenceId: bonus.bonusId,
+          memo: `Milestone Bonus: ${bonus.bonusName} (reached again after refunds)`,
+          lines: buildAccrualLines(affiliateId, bonus.amountMinor),
+        },
+      ],
+    });
+    const [claim] = await db.batch([
+      db
+        .prepare(
+          `UPDATE commissions SET status = 'pending', amount_minor = ?, original_amount_minor = ?, matures_at = ?, updated_at = ?
+           WHERE id = ? AND +org_id = ? AND status = 'voided' AND amount_minor = 0
+             AND NOT EXISTS (SELECT 1 FROM milestone_bonus_awards a WHERE a.commission_id = commissions.id)`,
+        )
+        .bind(bonus.amountMinor, bonus.amountMinor, bonus.maturesAt, now, bonus.commissionId, ctx.orgId),
+      recordLedgerIntent(db, intent),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO milestone_bonus_awards (id, org_id, program_id, bonus_id, affiliate_id, commission_id, award_period_key, awarded_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM commissions WHERE id = ? AND status = 'pending' AND updated_at = ?)`,
+        )
+        .bind(createId("bns", now), ctx.orgId, program.id, bonus.bonusId, affiliateId, bonus.commissionId, bonus.periodKey, now, bonus.commissionId, now),
+    ]);
+    if ((claim?.meta?.changes ?? 0) === 0) return false;
+    await postLedgerIntentOrLater(db, this.getLedgerDO(ctx.orgId, program.id, ctx.envMode), intent);
+    return true;
+  }
+
+  /**
    * Checks Milestone Bonuses & Dynamic Performance Group Promotions after every conversion!
    */
   async evaluateBonusesAndTierPromotions(
@@ -2452,32 +2503,35 @@ export class OpenFiliateService {
             )
             .bind(createId("bns", nowMs), ctx.orgId, program.id, bonus.id, affiliate.id, comId, periodKey, nowMs, comId),
         ]);
-        // Awarded by another request at the same moment (which also books and announces it), or voided after
-        // refunds: a bonus is paid once per period.
-        if ((awarded?.meta?.changes ?? 0) === 0) continue;
-        const booked = await ledgerDO.postTransaction(
-          ctx.orgId,
-          program.id,
-          {
-            txId: jtxId,
-            idempotencyKey: bonusKey,
-            txType: "accrual",
-            currency: program.currency,
-            referenceType: "milestone_bonus",
-            referenceId: bonus.id,
-            memo: `Milestone Bonus: ${bonus.name}${periodKey !== "lifetime" ? ` (${periodKey})` : ""}`,
-            lines: buildAccrualLines(affiliate.id, bonus.bonus_amount_minor),
-          },
-          nowMs,
-          ctx.envMode,
-        );
-        if (booked.duplicate) {
-          // Booked before under an earlier commission row (and voided since): no second bonus for this period.
-          await db.batch([
-            db.prepare("DELETE FROM milestone_bonus_awards WHERE commission_id = ? AND EXISTS (SELECT 1 FROM commissions WHERE id = ? AND status = 'pending')").bind(comId, comId),
-            db.prepare("DELETE FROM commissions WHERE id = ? AND status = 'pending'").bind(comId),
-          ]);
-          continue;
+        if ((awarded?.meta?.changes ?? 0) === 0) {
+          // Awarded by another request at the same moment (which also books and announces it), or voided after
+          // refunds, and the target is reached again.
+          if (!(await this.earnVoidedBonusAgain(db, ctx, program, { commissionId: comId, bonusId: bonus.id, bonusName: bonus.name, amountMinor: bonus.bonus_amount_minor, bonusKey, periodKey, maturesAt }, affiliate.id, nowMs))) continue;
+        } else {
+          const booked = await ledgerDO.postTransaction(
+            ctx.orgId,
+            program.id,
+            {
+              txId: jtxId,
+              idempotencyKey: bonusKey,
+              txType: "accrual",
+              currency: program.currency,
+              referenceType: "milestone_bonus",
+              referenceId: bonus.id,
+              memo: `Milestone Bonus: ${bonus.name}${periodKey !== "lifetime" ? ` (${periodKey})` : ""}`,
+              lines: buildAccrualLines(affiliate.id, bonus.bonus_amount_minor),
+            },
+            nowMs,
+            ctx.envMode,
+          );
+          if (booked.duplicate) {
+            // Booked before under an earlier commission row (and voided since): no second bonus for this period.
+            await db.batch([
+              db.prepare("DELETE FROM milestone_bonus_awards WHERE commission_id = ? AND EXISTS (SELECT 1 FROM commissions WHERE id = ? AND status = 'pending')").bind(comId, comId),
+              db.prepare("DELETE FROM commissions WHERE id = ? AND status = 'pending'").bind(comId),
+            ]);
+            continue;
+          }
         }
 
         await ledgerDO.flushOutboxToD1();
@@ -6721,6 +6775,15 @@ export class OpenFiliateService {
       )
       .run();
 
+    // The order counts again: a bonus voided in its hold because of it can be earned again.
+    if (movedConversion && program) {
+      for (const affiliateId of new Set([conv.affiliate_id, ...comms.filter((c) => c.commission_tier === 1).map((c) => c.affiliate_id)])) {
+        if (!affiliateId || blockedEarners.has(affiliateId)) continue;
+        const partner = await db.prepare("SELECT * FROM affiliates WHERE id = ? AND +org_id = ? AND status = 'active'").bind(affiliateId, ctx.orgId).first<AffiliateRow>();
+        if (partner) await this.evaluateBonusesAndTierPromotions(db, { ...ctx, envMode: convEnv }, program, partner, now);
+      }
+    }
+
     if (scopedIdemKey) {
       await db
         .prepare(
@@ -7029,7 +7092,8 @@ export class OpenFiliateService {
                     transactions: [
                       {
                         txId: createId("jtx", stampMs),
-                        idempotencyKey: `bonus_void_refund:${com.id}`,
+                        // A bonus can be earned again after this, and voided again: the row's version tells them apart.
+                        idempotencyKey: `bonus_void_refund:${com.id}:${com.updated_at}`,
                         txType: "pending_adjustment",
                         currency: com.currency,
                         referenceType: "milestone_bonus_void",
@@ -7051,7 +7115,7 @@ export class OpenFiliateService {
               await postLedgerIntent(db, ledgerDO, voidIntent, () => [
                 db
                   .prepare("UPDATE commissions SET amount_minor = ?, status = 'pending', updated_at = ? WHERE id = ? AND status = 'voided' AND amount_minor = 0")
-                  .bind(com.amount_minor, stampMs, com.id),
+                  .bind(com.amount_minor, com.updated_at, com.id),
               ]);
               flushNeededByEnv[rowEnv] = true;
             }
