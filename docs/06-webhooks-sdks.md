@@ -13,7 +13,7 @@ license: "ELv2 (Server) / MIT (SDKs)"
 > **What you'll do:** point the tracking script, SDKs and billing-provider webhooks at your instance, and receive signed webhooks from it.
 > **You need:** a deployed instance, its address (below, `https://affiliates.example.com`) and API keys from the console.
 
-> **Most SDK packages can be installed today:** `@openfiliate/sdk-web`, `@openfiliate/sdk-server` and `@openfiliate/sdk-mobile` (npm), `github.com/openfiliate/openfiliate-go` (Go), `github.com/openfiliate/openfiliate-swift` (Swift), `OpenFiliate.Sdk` (NuGet), `openfiliate` (crates.io), `openfiliate/openfiliate-php` (Packagist), `openfiliate` (RubyGems) and `openfiliate_flutter` (pub.dev). Python, Java and Kotlin are not on their registries yet: use the script tag served by your instance (first example) and call your instance's REST API directly, or copy an SDK from [`sdks/`](../sdks/README.md). Request bodies are the same as on OpenFiliate Cloud.
+> **Most SDK packages can be installed today:** `@openfiliate/sdk-web`, `@openfiliate/sdk-server` and `@openfiliate/sdk-mobile` (npm), `github.com/openfiliate/openfiliate-go` (Go), `github.com/openfiliate/openfiliate-swift` (Swift), `OpenFiliate.Sdk` (NuGet), `openfiliate` (crates.io), `openfiliate/openfiliate-php` (Packagist), `openfiliate` (RubyGems and PyPI) and `openfiliate_flutter` (pub.dev). Java and Kotlin are not on Maven Central yet: use the script tag served by your instance (first example) and call your instance's REST API directly, or copy an SDK from [`sdks/`](../sdks/README.md). Request bodies are the same as on OpenFiliate Cloud.
 
 Your application code is the same for self-hosted and Cloud. Only the address changes.
 

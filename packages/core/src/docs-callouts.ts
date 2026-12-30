@@ -8,7 +8,7 @@ import { normalizeLocale } from "./i18n.js";
 export const SDK_RELEASES = {
   "sdk-web": { name: "Web", published: true },
   "sdk-node": { name: "Node.js", published: true },
-  "sdk-python": { name: "Python", published: false },
+  "sdk-python": { name: "Python", published: true },
   "sdk-go": { name: "Go", published: true },
   "sdk-php": { name: "PHP", published: true },
   "sdk-ruby": { name: "Ruby", published: true },
