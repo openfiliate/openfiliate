@@ -22,11 +22,12 @@ export const RESOURCES = {
     get: { path: (id) => `/v1/programs/${enc(id)}` },
     create: {
       path: "/v1/programs",
-      fields: { name: "name", url: "primaryLandingUrl", slug: "slug", currency: "currency" },
+      // The site's address. `--url` works too here, and is then never the API address (see resourceCommand).
+      fields: { name: "name", "site-url": "primaryLandingUrl", slug: "slug", currency: "currency" },
       intFields: { "rate-bps": "defaultRateBps", "cookie-days": "cookieWindowDays", "hold-days": "holdWindowDays" },
       required: ["name", "primaryLandingUrl"],
       idempotent: true,
-      example: 'openfiliate programs create --name "Acme Partners" --url https://acme.com --currency USD --rate-bps 2000',
+      example: 'openfiliate programs create --name "Acme Partners" --site-url https://acme.com --currency USD --rate-bps 2000',
     },
   },
   partners: {
@@ -318,10 +319,18 @@ async function refundConversion(c, ctx) {
 export async function resourceCommand(c, key) {
   const def = RESOURCES[key];
   const sub = c.args._[1] || "list";
+  const creating = sub === "create" || sub === "new" || sub === "add";
+  // `programs create --url https://your-site` means the program's site. Read as the global --url (the API
+  // address), it would send the API key to that site, so here it never is; to create a program on another
+  // server, use OPENFILIATE_API_URL or that server's profile.
+  if (key === "programs" && creating && c.flags.url !== undefined) {
+    const { url, ...flags } = c.flags;
+    c = { ...c, flags: { ...flags, "site-url": flags["site-url"] ?? url } };
+  }
   const ctx = resolveContext(c.io, c.flags);
   if (sub === "list" || sub === "ls") return listResource(c, ctx, key, def);
   if (sub === "get" || sub === "show") return getResource(c, ctx, key, def);
-  if (sub === "create" || sub === "new" || sub === "add") return createResource(c, ctx, key, def);
+  if (creating) return createResource(c, ctx, key, def);
   if (sub === "delete" || sub === "rm" || sub === "revoke") return deleteResource(c, ctx, key, def);
   if (key === "programs" && (sub === "use" || sub === "switch")) return useProgram(c, ctx);
   if (key === "conversions" && sub === "refund") return refundConversion(c, ctx);

@@ -19,8 +19,8 @@ Rules for coding agents:
   RevenueCat, Adapty, App Store, Google Play), do not also send the same sale from the server.
 - Verify `OpenFiliate-Signature` on the raw request body (HMAC-SHA256 of `<t>.<body>`, 300-second window, constant-time
   compare) before parsing a webhook, and ignore repeated event `id`s.
-- Errors are `{ "error": { "code", "message", "doc_url", "request_id" } }`; follow `doc_url` for the fix (all codes:
-  {{DOCS_URL}}/errors.md). Calls made with an OAuth token send `X-OpenFiliate-Env: test` until going live.
+- Errors are `{ "error": { "code", "message", "retryable", "next_step", "doc_url", "request_id" } }`: do what
+  `next_step` says, and retry unchanged only when `retryable` is true (all codes: {{DOCS_URL}}/errors.md). Calls made with an OAuth token send `X-OpenFiliate-Env: test` until going live.
 
 Check your work:
 - `npx @openfiliate/cli@latest doctor` must pass before you call the integration done.

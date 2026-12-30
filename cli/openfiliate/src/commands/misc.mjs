@@ -62,6 +62,7 @@ export const COMMAND_WORDS = {
   doctor: [],
   mcp: ["install", "stdio", "url"],
   skills: ["list", "install"],
+  docs: ["search", "read"],
   open: Object.keys(OPEN_TARGETS),
   completion: ["bash", "zsh", "fish"],
   update: [],

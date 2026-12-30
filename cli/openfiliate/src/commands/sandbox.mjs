@@ -82,7 +82,7 @@ async function create(c) {
     publishableKey: sb.testPublishableKey,
     claimUrl: sb.claimUrl,
     expiresAt: sb.expiresAt,
-    next: ['openfiliate programs create --name "My program" --url https://example.com', "openfiliate init --yes --write", "openfiliate test conversion"],
+    next: ['openfiliate programs create --name "My program" --site-url https://example.com', 'openfiliate partners create --name "Maya" --handle maya --email maya@example.com --auto-approve', "openfiliate init --yes --write", "openfiliate test conversion"],
   };
   if (c.out.json) c.out.printJson(result);
   else {
@@ -93,7 +93,7 @@ async function create(c) {
       `Unclaimed it sends no email and serves no public links, and is erased on ${new Date(sb.expiresAt).toISOString().slice(0, 10)}. ` +
         "Claiming makes you the owner and revokes this key; run `openfiliate login` afterwards.",
     );
-    c.out.info('Next: openfiliate programs create --name "My program" --url https://example.com');
+    c.out.info('Next: openfiliate programs create --name "My program" --site-url https://example.com');
   }
   if (c.out.json || !c.io.stderr.isTTY) printActionRequired(c, sb.claimUrl, sb.expiresAt);
   return EXIT.OK;

@@ -1278,6 +1278,12 @@ export const SDK_GUIDES = ([
             "label": "TypeScript",
             "filename": "billing.ts",
             "code": "import { OpenFiliateServer } from \"@openfiliate/sdk-server\";\n\nconst of = new OpenFiliateServer({ secretKey: \"{{SECRET_KEY}}\" });\n\nconst { clickId, couponCode } = of.readAttributionCookies(request);\nawait of.trackSale({ programId: \"prg_…\", orderId: \"order_1001\", customerId: \"user_42\",\n  amountMinor: 4900, currency: \"USD\", clickId, couponCode });\nawait of.trackRefund({ programId: \"prg_…\", orderId: \"order_1001\", refundId: \"re_1\", fullRefund: true });"
+          },
+          {
+            "lang": "javascript",
+            "label": "Express",
+            "filename": "server.mjs",
+            "code": "import express from \"express\";\nimport { OpenFiliateServer } from \"@openfiliate/sdk-server\";\n\nconst app = express();\nconst of = new OpenFiliateServer({ secretKey: process.env.OPENFILIATE_SECRET_KEY });\n\napp.post(\"/checkout\", express.json(), async (req, res) => {\n  // Express keeps headers in a plain object, so wrap the cookie for the SDK.\n  const { clickId, couponCode } = of.readAttributionCookies({ headers: new Headers({ cookie: req.headers.cookie ?? \"\" }) });\n  // …take the payment, then:\n  const sale = await of.trackSale({ programId: process.env.OPENFILIATE_PROGRAM_ID, orderId: \"order_1001\", customerId: \"user_42\",\n    amountMinor: 4900, currency: \"USD\", clickId, couponCode });\n  if (sale.warnings) console.warn(sale.warnings); // for example a missing amount\n  res.json({ ok: true });\n});\n\napp.listen(3000);"
           }
         ]
       },

@@ -24,6 +24,7 @@ import {
   upsertAgentsBlock,
   claudeMdImportsAgents,
   addAgentsImport,
+  webhookPath,
 } from "../frameworks.mjs";
 import { EXIT, maskSecret, usageError } from "../output.mjs";
 import { pickProgram } from "./auth.mjs";
@@ -128,6 +129,7 @@ export async function init(c) {
     try {
       const pk = (await request(io, ctx, "GET", "/v1/publishable-key", { query: { programId } })).body;
       publishableKey = pk && pk.data && pk.data.publishableKey ? pk.data.publishableKey : null;
+      if (!publishableKey && ctx.stored && ctx.stored.publishableKey) publishableKey = ctx.stored.publishableKey; // a sandbox's key
       if (!publishableKey) out.warn(`No ${ctx.mode} publishable key yet. Create one: openfiliate keys create --key-type publishable${programId ? ` --program ${programId}` : ""}`);
     } catch (err) {
       out.warn(`Could not read your publishable key (${err.message}). Placeholders are used.`);
@@ -344,8 +346,11 @@ export async function init(c) {
     out.info(out.paintErr.dim("Add --write to create these files (existing files are never overwritten without asking)."));
   }
 
-  const hookPath = serverFw === "nextjs" ? "/api/openfiliate/webhook" : "/webhooks/openfiliate";
+  const hookPath = webhookPath(serverFw);
   const next = [
+    ...(signedIn && !programId
+      ? ['First, create or choose a program: the files hold the placeholder prg_REPLACE_ME until then. openfiliate programs create --name "My program" --site-url https://example.com, then run init again (or openfiliate programs use <id>).']
+      : []),
     ...(clientFw === "nextjs" ? ["Render <OpenFiliateScript /> in app/layout.tsx."] : clientFw ? ["Add the tracker tag to every page."] : []),
     ...providers.map(
       (pr) => `${pr.name} detected: connect it in the console (Integrations → ${pr.name}) so OpenFiliate records sales, renewals and refunds for you — then do not also send those sales from your server.`,

@@ -102,14 +102,14 @@ const KNOWN_HINTS = {
   plan_quota_exceeded: "Upgrade the workspace plan in the console (Billing).",
   not_org_member: "You are no longer a member of this workspace. Run `openfiliate login` and pick another one.",
   rate_limited: "Wait a moment and retry.",
-  validation_error: "Fix the fields listed above and retry.",
+  validation_failed: "Fix the fields listed above and retry.",
 };
 
 function extractError(body, status) {
   if (body && typeof body === "object") {
     const e = body.error;
     if (e && typeof e === "object")
-      return { code: e.code || `http_${status}`, message: e.message || `HTTP ${status}`, details: e.details || e.fields, requestId: e.request_id, docUrl: e.doc_url };
+      return { code: e.code || `http_${status}`, message: e.message || `HTTP ${status}`, details: e.errors || e.details || e.fields, requestId: e.request_id, docUrl: e.doc_url, nextStep: typeof e.next_step === "string" ? e.next_step : undefined };
     if (typeof e === "string") return { code: e, message: body.error_description || body.message || e };
     if (body.message) return { code: `http_${status}`, message: body.message };
   }
@@ -118,12 +118,13 @@ function extractError(body, status) {
 }
 
 export function apiError(status, body, method, path, headers) {
-  const { code, message, details, requestId: bodyRequestId, docUrl } = extractError(body, status);
+  const { code, message, details, requestId: bodyRequestId, docUrl, nextStep } = extractError(body, status);
   const requestId = bodyRequestId || (headers && typeof headers.get === "function" ? headers.get("x-request-id") : null) || undefined;
   let exitCode = EXIT.API;
   if (status === 401) exitCode = EXIT.AUTH;
   else if (status >= 500 || status === 0) exitCode = EXIT.NETWORK;
-  let hint = KNOWN_HINTS[code];
+  // A hint that names the CLI command wins; otherwise the API's own advice.
+  let hint = KNOWN_HINTS[code] || nextStep;
   if (!hint && status === 401) hint = "Run `openfiliate login` again (or check OPENFILIATE_API_KEY).";
   if (!hint && status === 404) hint = `Nothing at ${method} ${path} for this workspace/mode. Check the id, the program and --test/--live.`;
   if (!hint && status === 429) hint = KNOWN_HINTS.rate_limited;

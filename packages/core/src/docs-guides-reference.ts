@@ -113,6 +113,7 @@ export const ERRORS_GUIDE: DocGuideEntry = {
       heading: "What an error looks like",
       paragraphs: [
         "Errors come back with an HTTP status and a JSON body `{ \"error\": { \"code\": \"…\", \"message\": \"…\", \"doc_url\": \"…\", \"request_id\": \"…\" } }`. Branch on `code`; `message` is plain English for people and may change. `doc_url` links straight to that code on this page. Validation errors add `errors: [{ field, message }]` listing every field to fix. When `Retry-After` is set, wait that many seconds before retrying.",
+        "Each error also has `next_step`, one or two sentences on what to do about it, and `retryable`: `true` means the same request may work if you send it again with the same `Idempotency-Key`.",
         "Every response also carries an `X-Request-Id` header with the same value as `request_id`. Log it, and quote `request_id` when you contact support so we can find the exact request. You may send your own `X-Request-Id` (8 to 128 letters, digits, `.`, `_`, `:` or `-`) to match our logs with yours.",
         "Retry only `429`, `409 idempotency_in_progress` and `5xx` responses, with the same `Idempotency-Key`. Other errors need a change to the request first.",
       ],
@@ -126,6 +127,8 @@ export const ERRORS_GUIDE: DocGuideEntry = {
     "code": "validation_failed",
     "message": "Request validation failed",
     "errors": [{ "field": "currency", "message": "Use a 3-letter ISO 4217 code, e.g. USD." }],
+    "retryable": false,
+    "next_step": "Fix each field listed in error.errors[].",
     "doc_url": "https://docs.openfiliate.com/errors#validation_failed",
     "request_id": "req_8f2c1d9a4b7e"
   }

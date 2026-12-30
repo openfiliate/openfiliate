@@ -722,6 +722,33 @@ describe("resources, JSON output and exit codes", () => {
     expect(JSON.parse(b.out.stderr).error.request_id).toBe("req_hdr");
   });
 
+  it("lists the fields a refused request got wrong, and passes on the API's next step", async () => {
+    signedIn();
+    const a = makeIo({ fetch: () => json({ error: { code: "validation_failed", message: "Request validation failed", errors: [{ field: "currency", message: "Use a 3-letter code" }], next_step: "Fix each field." } }, 400) });
+    expect(await run(["programs", "list"], a.io)).toBe(4);
+    expect(a.out.stderr).toContain("currency: Use a 3-letter code");
+    const b = makeIo({ fetch: () => json({ error: { code: "program_inactive", message: "Paused", next_step: "Turn the program back on." } }, 403) });
+    expect(await run(["programs", "list", "--json"], b.io)).toBe(4);
+    expect(JSON.parse(b.out.stderr).error.hint).toBe("Turn the program back on.");
+  });
+
+  it("docs: searches and reads pages without signing in", async () => {
+    const result = { title: "Webhooks", section: "Verify", url: "https://docs.openfiliate.com/webhooks#verify", markdown_url: "https://docs.openfiliate.com/webhooks.md", snippet: "Check the signature" };
+    const a = makeIo({ fetch: () => json({ query: "verify webhook", results: [result] }) });
+    expect(await run(["docs", "verify", "webhook"], a.io)).toBe(0);
+    expect(String(a.calls[0].url)).toBe("https://docs.openfiliate.com/.well-known/search?q=verify%20webhook");
+    expect(a.calls[0].headers.Authorization).toBeUndefined();
+    expect(a.out.stdout).toContain("openfiliate docs read webhooks");
+    const b = makeIo({ fetch: () => new Response("# Webhooks", { status: 200 }) });
+    expect(await run(["docs", "read", "https://docs.openfiliate.com/webhooks#verify"], b.io)).toBe(0);
+    expect(String(b.calls[0].url)).toBe("https://docs.openfiliate.com/webhooks.md");
+    expect(b.out.stdout).toContain("# Webhooks");
+    const c = makeIo({ fetch: () => json({}, 404) });
+    expect(await run(["docs", "read", "nope", "--json"], c.io)).toBe(4);
+    expect(JSON.parse(c.out.stderr).error.code).toBe("doc_not_found");
+    expect(await run(["docs"], makeIo().io)).toBe(2);
+  });
+
   it("not signed in → exit 3 with a next step", async () => {
     const { io, out } = makeIo();
     expect(await run(["programs", "list"], io)).toBe(3);
@@ -776,7 +803,36 @@ describe("resources, JSON output and exit codes", () => {
   });
 });
 
+describe("programs create --url", () => {
+  it("is the program's site: neither a stored key nor OPENFILIATE_API_KEY is ever sent there", async () => {
+    seedProfile({ apiUrl: API, mode: "test", auth: { type: "api_key", key: SK_TEST } });
+    for (const env of [{}, { OPENFILIATE_API_KEY: SK_TEST }] as Array<Record<string, string>>) {
+      for (const flag of ["--url", "--site-url"]) {
+        const { io, calls } = makeIo({ env, fetch: () => json({ data: { id: "prg_new" } }, 201) });
+        expect(await run(["programs", "create", "--name", "Shop", flag, "https://my-shop.example"], io)).toBe(0);
+        expect(calls.map((x) => x.url.origin)).toEqual([API]);
+        expect(JSON.parse(calls[0].body)).toMatchObject({ name: "Shop", primaryLandingUrl: "https://my-shop.example" });
+      }
+    }
+  });
+});
+
 describe("doctor and test conversion", () => {
+  it("test conversion fails when the fraud checks rejected the sale", async () => {
+    seedProfile({ apiUrl: API, mode: "test", programId: "prg_1", auth: { type: "api_key", key: SK_TEST } });
+    const a = makeIo({
+      fetch: (url) => {
+        if (url.pathname === "/v1/programs") return json({ data: [{ id: "prg_1" }] });
+        if (url.pathname === "/v1/publishable-key") return json({ data: { publishableKey: PK_TEST } });
+        if (url.pathname === "/v1/affiliates") return json({ data: [{ id: "aff_1", referral_handle: "ana" }] });
+        if (url.pathname === "/v1/sdk/clicks") return json({ clickId: "clk_1" });
+        if (url.pathname === "/v1/conversions") return json({ attributed: true, conversion: { id: "cnv_1", affiliate_id: "aff_1", status: "rejected" }, warnings: [{ code: "conversion_rejected", message: "rejected by the fraud checks (click_to_conversion_too_fast)" }] }, 201);
+      },
+    });
+    expect(await run(["test", "conversion"], a.io)).toBe(6);
+    expect(a.out.stderr).toContain("click_to_conversion_too_fast");
+  });
+
   it("test conversion records a click with the publishable key and a conversion credited to the partner", async () => {
     seedProfile({ apiUrl: API, mode: "test", programId: "prg_1", auth: { type: "api_key", key: SK_TEST } });
     let clickAuth = "";

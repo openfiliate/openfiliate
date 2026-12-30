@@ -17,7 +17,7 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { signPayloadToken } from "../packages/core/src/index.js";
+import { apiErrorHint, docTableRowAnchors, getDocGuideById, signPayloadToken } from "../packages/core/src/index.js";
 import { buildOpenFiliateOpenApiSpec } from "../packages/core/src/openapi-spec.js";
 import { resolveRequiredPermission } from "../packages/api-engine/src/extended-routes.js";
 import { CouponCoordinatorDO } from "../packages/durable-objects/src/index.js";
@@ -99,6 +99,54 @@ describe("request ids and documented error bodies", () => {
     const missing = await call("/v1/no-such-route", { headers: owner });
     expect(missing.status).toBe(404);
     expect(missing.json.error.doc_url).toBe("https://docs.openfiliate.com/errors#not_found");
+  });
+
+  it("tells a client what to do next and whether a retry can work", async () => {
+    const { call, owner } = await buildEnv();
+    const unauth = await call("/v1/programs");
+    expect(unauth.json.error).toMatchObject({ retryable: false, next_step: expect.stringContaining("Authorization: Bearer") });
+    const route = await call("/v1/no-such-route", { headers: owner });
+    expect(route.json.error).toMatchObject({ retryable: false, next_step: expect.stringContaining("/openapi.json") });
+    const problem = await call("/v1/programs", { headers: { Accept: "application/problem+json" } });
+    expect(problem.json).toMatchObject({ status: 401, retryable: false, next_step: expect.any(String) });
+  });
+
+  it("warns when a sale is accepted but probably not as meant", async () => {
+    const { call, owner, programId } = await buildEnv();
+    const partner = await call("/v1/affiliates", { method: "POST", headers: owner, body: JSON.stringify({ programId, email: "maya@example.com", displayName: "Maya", referralHandle: "maya", autoApprove: true }) });
+    expect(partner.status).toBe(201);
+    const sale = (order: string, extra: Record<string, unknown>) =>
+      call("/v1/conversions", { method: "POST", headers: owner, body: JSON.stringify({ programId, externalOrderId: order, customerExternalId: `cus_${order}`, currency: "USD", ...extra }) });
+    const codes = (r: { json: { warnings?: Array<{ code: string }> } }) => (r.json.warnings ?? []).map((w) => w.code);
+
+    const good = await sale("o1", { amountMinor: 4900, referralHandle: "maya" });
+    expect(good.status).toBe(201);
+    expect(good.json.attributed).toBe(true);
+    expect(good.json.warnings).toBeUndefined();
+    const repeat = await sale("o1", { amountMinor: 4900, referralHandle: "maya" });
+    expect(repeat.status).toBe(200);
+    expect(repeat.json.warnings).toBeUndefined();
+    expect(codes(await sale("o1", { amountMinor: 9900, referralHandle: "maya" }))).toEqual(["duplicate_with_different_amount"]);
+    expect(codes(await sale("o2", { amount: 4900, referralHandle: "maya" }))).toEqual(["amount_missing"]);
+    expect(codes(await sale("o3", { amountMinor: 4900, referralHandle: "nobody" }))).toEqual(["unknown_referral_handle"]);
+  });
+
+  it("takes the advice from the error-codes page, as plain text", () => {
+    expect(apiErrorHint("invalid_api_key", 401)).toEqual({ retryable: false, next_step: "Create a new key under Settings → Developers." });
+    expect(apiErrorHint("rate_limited", 429, 30).retryable).toBe(true);
+    expect(apiErrorHint("idempotency_in_progress", 409, 5).retryable).toBe(true);
+    expect(apiErrorHint("idempotency_key_reused", 422).retryable).toBe(false);
+    expect(apiErrorHint("some_new_code", 503, 30)).toEqual({ retryable: true, next_step: "Wait 30 seconds, then send the same request again with the same Idempotency-Key." });
+    // Every documented fix reads as plain text: no Markdown marks, placeholders or in-app links left over.
+    for (const section of getDocGuideById("errors").sections) {
+      for (const row of section.table?.rows ?? []) {
+        for (const code of docTableRowAnchors(section.table!, row)) {
+          const step = apiErrorHint(code, 400).next_step;
+          expect(step, code).not.toMatch(/`|\*\*|\]\(|\{\{|guide:/);
+          expect(step.length, code).toBeGreaterThan(8);
+        }
+      }
+    }
   });
 
   it("keeps a plain caller-supplied request id and replaces a malformed one", async () => {

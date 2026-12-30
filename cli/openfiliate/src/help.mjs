@@ -52,6 +52,7 @@ ${Object.entries(RESOURCES)
 Agents
   mcp            Install the OpenFiliate MCP server in Claude, Cursor, VS Code…
   skills         Install OpenFiliate agent skills (.claude/skills, .agents/skills)
+  docs           Search the docs and read pages as Markdown (no sign-in)
 
 More
   api            Make an authenticated API request (like gh api)
@@ -122,7 +123,7 @@ page); the person becomes the owner and the sandbox's secret key is revoked, so 
 
 Examples
   $ openfiliate sandbox create --json
-  $ openfiliate programs create --name "My program" --url https://example.com
+  $ openfiliate programs create --name "My program" --site-url https://example.com
   $ openfiliate sandbox status`,
   login: `openfiliate login — sign in
 
@@ -329,6 +330,16 @@ Installs into .claude/skills (or .agents/skills when that is what the project us
 Examples
   $ openfiliate skills install
   $ openfiliate skills install openfiliate-integrate --agents`,
+  docs: `openfiliate docs — search the docs and read pages as Markdown (no sign-in)
+
+Usage
+  openfiliate docs <words>          Best-matching pages
+  openfiliate docs read <page>      One page as Markdown
+
+Examples
+  $ openfiliate docs "verify webhook signature"
+  $ openfiliate docs read webhooks
+  $ openfiliate docs "refund" --json`,
   open: `openfiliate open — open a page
 
 Usage

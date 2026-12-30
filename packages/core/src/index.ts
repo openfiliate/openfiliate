@@ -19,6 +19,7 @@ export * from "./wildcard.js";
 export * from "./qrcode.js";
 export * from "./i18n.js";
 export * from "./docs-catalog.js";
+export * from "./error-hints.js";
 export { PROVIDER_GUIDE_IDS, SDK_GUIDE_IDS, SIGNUP_GUIDE_IDS } from "./docs-guides-split.js";
 export * from "./docs-locales/index.js";
 export * from "./oss-docs-catalog.js";

@@ -30,6 +30,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
       paragraphs: [
         "You need Node.js 18 or newer for the CLI, and a workspace on OpenFiliate Cloud. Everything below runs in [test mode](guide:test-mode) until the last step, so nothing you try pays anyone. Self-hosting? Sign in with `--url` and your instance's address plus a test key (`--api-key -`), because self-hosted instances have no OAuth sign-in; the other commands work the same (see [Migration & self-hosting](guide:migration)).",
         "Using an AI coding agent? Give it this page (`{{DOCS_ORIGIN}}/developer-quickstart.md`) or install the agent skills first (see below): the `openfiliate-quickstart` skill walks the agent through the same steps.",
+        "No account yet? Run `npx @openfiliate/cli@latest sandbox create` instead of step 1. It makes a test workspace with its own keys and prints a link to keep it; without that it is erased after 7 days. Then create a program with `npx @openfiliate/cli@latest api POST /v1/programs -d '{\"name\":\"My shop\",\"primaryLandingUrl\":\"https://example.com\"}'`, add a partner with `npx @openfiliate/cli@latest partners create --name \"Maya\" --handle maya --email maya@example.com --auto-approve`, and go on with step 2.",
       ],
     },
     {
@@ -183,6 +184,7 @@ url = "{{API_ORIGIN}}/v1/mcp"`,
       paragraphs: [
         "Agent skills are short instruction files that coding agents load when a task needs them. OpenFiliate publishes six: `openfiliate-quickstart`, `openfiliate-cli`, `openfiliate-integrate`, `openfiliate-mobile-iap`, `openfiliate-webhooks-s2s` and `openfiliate-revops-mcp`. Install them in the project with the CLI, or with any tool that reads `{{DOCS_ORIGIN}}/.well-known/agent-skills/index.json`.",
         "Claude Code users can install everything at once as a plugin: the skills plus the MCP server. Agents that read docs directly should start at `{{DOCS_ORIGIN}}/llms.txt`; add `.md` to any docs page URL for Markdown.",
+        "Agents can search these docs without an account: `{{DOCS_ORIGIN}}/.well-known/search?q=verify+webhook` answers in Markdown. Every way to sign in or get a key is listed in `https://openfiliate.com/auth.md`.",
       ],
       codeTabs: [
         {

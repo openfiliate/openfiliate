@@ -99,7 +99,7 @@ async function trigger(c, ctx, eventArg) {
     throw new CliError("No webhook signing secret to sign with", {
       exitCode: EXIT.USAGE,
       code: "missing_secret",
-      hint: "Pass --secret whsec_… (shown once when the endpoint was created; `openfiliate webhooks rotate-secret <id>` issues a new one), or set OPENFILIATE_WEBHOOK_SECRET in .env.",
+      hint: "Testing on this machine? Any secret works if your app uses the same one: set OPENFILIATE_WEBHOOK_SECRET=whsec_local_test in .env, restart your app and run this again. For a registered endpoint, pass --secret whsec_… (shown once when the endpoint was created; `openfiliate webhooks rotate-secret <id>` issues a new one), or set OPENFILIATE_WEBHOOK_SECRET in .env.",
     });
   }
   const data = await readJsonArg(c, c.flags.data);

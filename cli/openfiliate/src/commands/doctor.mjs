@@ -7,7 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { configPermissions, configPath, keyMode, profileOriginMismatchError, resolveContext } from "../config.mjs";
 import { request, rowsOf } from "../http.mjs";
-import { detectFrameworks, envPlan, FRAMEWORKS, parseEnvFile } from "../frameworks.mjs";
+import { sleep } from "../common.mjs";
+import { detectFrameworks, envPlan, FRAMEWORKS, parseEnvFile, webhookPath } from "../frameworks.mjs";
 import { CliError, EXIT, usageError } from "../output.mjs";
 
 const SCAN_SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", ".nuxt", ".svelte-kit", ".output", "vendor", ".venv", "venv", "__pycache__", "coverage", ".turbo"]);
@@ -92,7 +93,7 @@ export async function doctor(c) {
 
   let program = null;
   if (authed) {
-    if (!programs.length) add("Program", "fail", "no programs", 'Create one: openfiliate programs create --name "My program" --url https://example.com');
+    if (!programs.length) add("Program", "fail", "no programs", 'Create one: openfiliate programs create --name "My program" --site-url https://example.com');
     else {
       program = ctx.programId ? programs.find((p) => p.id === ctx.programId) : programs.length === 1 ? programs[0] : null;
       if (ctx.programId && !program) add("Program", "fail", `${ctx.programId} not found`, "Run `openfiliate programs list` and `openfiliate programs use <id>`.");
@@ -124,7 +125,7 @@ export async function doctor(c) {
           // optional
         }
       }
-      else add("Webhooks", "warn", `no ${ctx.mode} endpoints (optional)`, "openfiliate webhooks create --url https://<host>/api/openfiliate/webhook --write-env");
+      else add("Webhooks", "warn", `no ${ctx.mode} endpoints (optional)`, `openfiliate webhooks create --url https://<host>${webhookPath((detectFrameworks(io.cwd)[0] || {}).id)} --write-env`);
     } catch (err) {
       add("Webhooks", "warn", err.message, err.hint);
     }
@@ -164,7 +165,7 @@ export async function doctor(c) {
       }
     }
     Object.assign(vars, Object.fromEntries(Object.entries(io.env).filter(([k]) => k.includes("OPENFILIATE"))));
-    const missing = plan.filter((v) => !vars[v.name] || /REPLACE_ME/.test(vars[v.name]));
+    const missing = plan.filter((v) => !v.optional && (!vars[v.name] || /REPLACE_ME/.test(vars[v.name])));
     if (missing.length) add(`Project env (${fw.name})`, "warn", `missing ${missing.map((m) => m.name).join(", ")}`, "openfiliate init --yes");
     else add(`Project env (${fw.name})`, "ok", plan.map((v) => v.name).join(", ") || "nothing needed");
     if (def.client) {
@@ -224,7 +225,7 @@ export async function testCommand(c) {
   try {
     const programs = rowsOf((await request(io, ctx, "GET", "/v1/programs")).body);
     program = programs.find((p) => p.id === (c.flags.program || ctx.programId)) || (programs.length === 1 ? programs[0] : null);
-    if (!program) throw usageError(programs.length ? "Choose a program first" : "No programs yet", programs.length ? "openfiliate programs use <id>  (or pass --program)" : 'openfiliate programs create --name "My program" --url https://example.com');
+    if (!program) throw usageError(programs.length ? "Choose a program first" : "No programs yet", programs.length ? "openfiliate programs use <id>  (or pass --program)" : 'openfiliate programs create --name "My program" --site-url https://example.com');
     step("Program", true, `${program.name || program.id} (${program.id})`);
   } catch (err) {
     return fail("Program", err);
@@ -281,6 +282,8 @@ export async function testCommand(c) {
   } catch (err) {
     return fail("Click", err);
   }
+  // A sale within 2 seconds of the click is what bots do, and the fraud check rejects it. People take longer.
+  await sleep(io, 2500);
   // 5. conversion from "your server"
   let conversion;
   let commission = null;
@@ -307,7 +310,14 @@ export async function testCommand(c) {
         hint: "Check the program's attribution rules and that the partner is active.",
       });
     }
-    step("Conversion", true, `${conversion.id} credited to ${handle}`);
+    if (conversion.status === "rejected") {
+      const why = res && Array.isArray(res.warnings) ? res.warnings.find((w) => w.code === "conversion_rejected") : null;
+      throw new CliError(why ? why.message : "The sale was credited but the fraud checks rejected it, so no commission was created", {
+        exitCode: EXIT.CHECK_FAILED,
+        hint: "Open the order in the console (Orders) to see which signals added up.",
+      });
+    }
+    step("Conversion", true, `${conversion.id} credited to ${handle}${conversion.status === "flagged_hold" ? ", held for review" : ""}`);
   } catch (err) {
     return fail("Conversion", err);
   }

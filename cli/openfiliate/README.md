@@ -28,6 +28,7 @@ Package `@openfiliate/cli`, command `openfiliate` (`npm install -g @openfiliate/
 | `doctor` | Credential, mode, program, keys, webhooks + latest delivery, setup checklist, project env, tracking script. |
 | `mcp install [--client claude-code\|claude-desktop\|cursor\|vscode\|windsurf\|codex]`, `mcp stdio`, `mcp url` | Writes/prints client config for `https://app.openfiliate.com/v1/mcp` (OAuth); Cursor/VS Code install links; stdio bridge for Claude Desktop, API-key profiles and self-hosted. |
 | `skills list\|install` | Copies the agent skills into `.claude/skills` or `.agents/skills`. |
+| `docs <words>`, `docs read <page>` | Search the docs and read pages as Markdown. No sign-in needed. |
 | `open`, `completion bash\|zsh\|fish`, `update` | Misc. `update` only prints. |
 
 Every command has `--help` with examples.

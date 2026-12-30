@@ -1,3 +1,4 @@
+import { conversionWarnings } from "./conversion-warnings.js";
 import { readIdempotencyKey } from "./idempotency-key.js";
 import { tenantContextForOrg } from "./tenant-context.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
@@ -114,6 +115,7 @@ import {
   isConnectorCustomerId,
   extractUtmTags,
   nullIfMissingSchema,
+  apiErrorHint,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -958,7 +960,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   });
 
   // Request ids (Stripe-style): every response carries `X-Request-Id`, and every `/v1/*` JSON error
-  // body `{ error: { code, message } }` also gets `request_id` and a `doc_url` for its code, so a failed
+  // body `{ error: { code, message } }` also gets `request_id`, `doc_url`, `retryable` and `next_step`, so a failed
   // call can be quoted to support and an agent can look the code up. A caller-supplied id that is
   // short and plain is kept (to correlate with the caller's own logs); otherwise one is generated.
   app.use("*", async (c, next) => {
@@ -982,11 +984,17 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         const e = err as Record<string, unknown>;
         // Scope refusals name the missing scope in a field, not only in prose, so an agent can ask for it.
         const requiredScope = REST_SCOPE_ERROR_CODES.has(String(e.code)) && typeof e.required_scope !== "string" ? requiredScopeFromMessage(String(e.message ?? "")) : null;
+        // What to do next, so a client or agent can act without reading the page behind `doc_url`.
+        const retryAfter = Number(res.headers.get("Retry-After"));
+        const hint = apiErrorHint(String(e.code), res.status, retryAfter);
         body = {
           ...parsed,
           error: {
             ...e,
             ...(requiredScope ? { required_scope: requiredScope } : {}),
+            retryable: typeof e.retryable === "boolean" ? e.retryable : hint.retryable,
+            ...(hint.retryable && retryAfter > 0 ? { retry_after: retryAfter } : {}),
+            next_step: typeof e.next_step === "string" ? e.next_step : hint.next_step,
             doc_url: typeof e.doc_url === "string" ? e.doc_url : `${PUBLIC_ERRORS_DOC_URL}#${encodeURIComponent(String(e.code))}`,
             request_id: typeof e.request_id === "string" ? e.request_id : requestId,
           },
@@ -1082,7 +1090,20 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     console.error(JSON.stringify({ message: "unhandled_route_error", path: new URL(c.req.url).pathname, error: message.slice(0, 500) }));
     return c.json({ error: { code: "internal_error", message: "Something went wrong on our side. Please retry; if it persists, contact support." } }, 500);
   });
-  app.notFound((c) => c.json({ error: { code: "not_found", message: `No route for ${c.req.method} ${new URL(c.req.url).pathname}` } }, 404));
+  app.notFound((c) => {
+    const url = new URL(c.req.url);
+    return c.json(
+      {
+        error: {
+          code: "not_found",
+          message: `No route for ${c.req.method} ${url.pathname}`,
+          // A wrong path, not a wrong ID (the documented fix for this code): say where the paths are listed.
+          ...(url.pathname.startsWith("/v1/") ? { next_step: `Check the method and path. Every route is listed in ${url.origin}/openapi.json.` } : {}),
+        },
+      },
+      404,
+    );
+  });
 
   // Generic Idempotency-Key support for create endpoints (IETF draft-ietf-httpapi-idempotency-key):
   // a retried request with the same key returns the original response instead of creating a
@@ -4558,7 +4579,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         body.displayName.trim(),
         pwHash,
         body.payoutMethodType ?? "manual",
-        extractIpSubnet(c.req.header("cf-connecting-ip")),
+        // The brand is calling, not the partner: its address would make the partner look like a buyer on
+        // the brand's own network (self-referral check). Set when the partner opens the portal.
+        null,
         now,
       )
       .run();
@@ -4650,7 +4673,11 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       {
         id: "first_partner",
         done: Boolean(row?.partners),
-        next: row?.partners ? null : "Switch to live mode and invite or add your first partner.",
+        next: row?.partners
+          ? null
+          : ctx.visitorSurfacesDisabled
+            ? "Open the claim link to keep this test workspace, then switch to live mode and add your first partner."
+            : "Switch to live mode and invite or add your first partner.",
       },
       {
         id: "billing_and_payouts",
@@ -6405,7 +6432,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       referrerDomain: body.referrerDomain,
       countryCode: body.countryCode ?? c.req.header("cf-ipcountry") ?? null,
     });
-    return c.json(res, res.duplicate ? 200 : 201);
+    // Never let a failed extra lookup turn a recorded sale into an error the caller would retry.
+    const warnings = await conversionWarnings(db, { orgId: ctx.orgId, programId: body.programId, envMode: ctx.envMode }, body, res).catch(() => []);
+    return c.json(warnings.length ? { ...res, warnings } : res, res.duplicate ? 200 : 201);
   });
 
   app.post("/v1/conversions/:id/refund", async (c) => {

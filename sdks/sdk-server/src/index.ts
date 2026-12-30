@@ -95,6 +95,16 @@ export function resolveVisitorIp(request: Request, clientIp?: string | null): st
   return null;
 }
 
+/** A web-standard `Request`, or a Node.js request (Express, Fastify, `http`), whose headers are a plain object. */
+export type CookieRequest = Request | { headers: Headers | Record<string, string | string[] | undefined> };
+
+function cookieHeaderOf(request: CookieRequest): string | null {
+  const headers = request.headers as Headers | Record<string, string | string[] | undefined>;
+  if (typeof (headers as Headers).get === "function") return (headers as Headers).get("Cookie");
+  const value = (headers as Record<string, string | string[] | undefined>).cookie;
+  return (Array.isArray(value) ? value.join("; ") : value) || null;
+}
+
 function sanitizeTrackingLandingUrl(rawUrl: string): string {
   try {
     const u = new URL(rawUrl);
@@ -156,8 +166,8 @@ export class OpenFiliateServer {
     return (await res.json()) as T;
   }
 
-  readClickCookie(request: Request, cookieName = "_of_clk"): string | null {
-    const cookieHeader = request.headers.get("Cookie");
+  readClickCookie(request: CookieRequest, cookieName = "_of_clk"): string | null {
+    const cookieHeader = cookieHeaderOf(request);
     if (!cookieHeader) return null;
     for (const part of cookieHeader.split(";")) {
       const idx = part.indexOf("=");
@@ -174,13 +184,14 @@ export class OpenFiliateServer {
     return null;
   }
 
-  readCouponCookie(request: Request, cookieName = "_of_cpn"): string | null {
+  readCouponCookie(request: CookieRequest, cookieName = "_of_cpn"): string | null {
     const raw = this.readClickCookie(request, cookieName);
     return raw ? normalizeCouponCode(raw) : null;
   }
 
+  /** The visitor's click and code. Takes a web `Request` or a Node.js one (Express, Fastify, `http`). */
   readAttributionCookies(
-    request: Request,
+    request: CookieRequest,
     options: { clickCookieName?: string; couponCookieName?: string } = {},
   ): { clickId: string | null; firstClickId: string | null; couponCode: string | null } {
     const baseName = options.clickCookieName ?? "_of_clk";
@@ -662,7 +673,8 @@ export class OpenFiliateServer {
       "/v1/conversions",
       {
         ...input,
-        amountMinor: input.amountMinor ?? input.grossAmountMinor ?? 0,
+        // A forgotten amount stays missing, so the answer's `warnings` can say so.
+        amountMinor: input.amountMinor ?? input.grossAmountMinor,
       },
       idem,
     );

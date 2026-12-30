@@ -30,7 +30,7 @@ Mobile creators on TikTok, Reels, and YouTube Shorts drive conversions via **spo
 - **Secret keys stay on the server**: browser and mobile code may use only a publishable key (`of_pk_…`). Never put `of_sk_…` in client code, `NEXT_PUBLIC_*`/`VITE_*` variables, the repo, or logs.
 - **Money is integer minor units** (`4900` = $49.00). **Every sale carries an `Idempotency-Key`** (the upstream order or invoice id) so retries never count twice.
 - **Verify webhook signatures** on the raw request body before trusting an event (skill `openfiliate-webhooks-s2s`).
-- Errors are `{ "error": { "code", "message", "doc_url", "request_id" } }`: follow `doc_url` for the fix and quote `request_id` when reporting a problem. Every code: `https://docs.openfiliate.com/errors.md`. Scopes per route: `https://docs.openfiliate.com/scopes.md`. `GET https://app.openfiliate.com/v1/whoami` shows which workspace, mode and scopes a credential has.
+- Errors are `{ "error": { "code", "message", "retryable", "next_step", "doc_url", "request_id" } }`: do what `next_step` says (more at `doc_url`), retry unchanged only when `retryable` is true, and quote `request_id` when reporting a problem. Every code: `https://docs.openfiliate.com/errors.md`. Scopes per route: `https://docs.openfiliate.com/scopes.md`. `GET https://app.openfiliate.com/v1/whoami` shows which workspace, mode and scopes a credential has.
 - OAuth tokens (CLI, MCP) can reach live data: send `X-OpenFiliate-Env: test` with API calls made under one until the user goes live. Test keys are always test mode.
 
 ## 2. Client Redemption Implementation

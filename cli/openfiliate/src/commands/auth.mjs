@@ -64,7 +64,7 @@ export async function pickProgram(c, ctx, { preferred } = {}) {
   }
   const active = programs.filter((p) => p.status !== "archived");
   if (!active.length) {
-    c.out.info("No programs yet. Create one with `openfiliate programs create --name \"My program\" --url https://example.com`.");
+    c.out.info("No programs yet. Create one with `openfiliate programs create --name \"My program\" --site-url https://example.com`.");
     return null;
   }
   const chosen = await choose(c, "Which program should commands use by default?", active, programLabel);

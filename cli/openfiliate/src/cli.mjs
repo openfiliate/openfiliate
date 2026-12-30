@@ -13,6 +13,7 @@ import { realpathSync } from "node:fs";
 import { parseArgs } from "./args.mjs";
 import { api } from "./commands/api.mjs";
 import { login, logout, mode, profiles, whoami, workspaces } from "./commands/auth.mjs";
+import { docs } from "./commands/docs.mjs";
 import { doctor, testCommand } from "./commands/doctor.mjs";
 import { init } from "./commands/init.mjs";
 import { mcp } from "./commands/mcp.mjs";
@@ -46,6 +47,7 @@ const COMMANDS = {
   webhook: webhooks,
   logs,
   log: logs,
+  docs,
   open,
   completion,
   update,

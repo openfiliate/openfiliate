@@ -111,12 +111,17 @@ export function detectFrameworks(dir) {
   return found;
 }
 
+/** Where `init` puts the webhook route for this framework. */
+export const webhookPath = (serverFramework) => (serverFramework === "nextjs" ? "/api/openfiliate/webhook" : "/webhooks/openfiliate");
+
 /** Environment variables the integration needs, in the order they are written to .env. */
 export function envPlan(frameworkId, { publishableKey, secretKey, programId, webhookSecret, apiUrl, isCloud }) {
   const fw = FRAMEWORKS[frameworkId] || FRAMEWORKS.node;
   const vars = [];
   if (fw.client && fw.publicEnv) vars.push({ name: fw.publicEnv, value: publishableKey || "of_pk_test_REPLACE_ME", public: true, note: "Publishable key (safe in the browser)" });
   if (fw.lang) {
+    // A server that renders its own pages needs the key for the script tag.
+    if (!fw.client) vars.push({ name: "OPENFILIATE_PUBLISHABLE_KEY", value: publishableKey || "of_pk_test_REPLACE_ME", optional: true, note: "Publishable key for the script tag (safe in the browser)" });
     vars.push({ name: "OPENFILIATE_SECRET_KEY", value: secretKey || "of_sk_test_REPLACE_ME", note: "Secret key: server only, never in client code" });
     vars.push({ name: "OPENFILIATE_PROGRAM_ID", value: programId || "prg_REPLACE_ME", note: "Program the conversions belong to" });
     vars.push({ name: "OPENFILIATE_WEBHOOK_SECRET", value: webhookSecret || "whsec_REPLACE_ME", note: "Signing secret of your webhook endpoint" });

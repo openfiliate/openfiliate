@@ -23,6 +23,7 @@ export const SHORT = Object.freeze({
 export const VALUE_FLAGS = new Set([
   "profile",
   "url",
+  "site-url",
   "api-key",
   "program",
   "workspace",

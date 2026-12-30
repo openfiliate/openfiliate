@@ -341,7 +341,7 @@ export function buildOpenFiliateOpenApiSpec(opts?: OpenApiSpecOptions): Record<s
         "Unified web affiliate links, post-ATT iOS & Android promo codes, double-entry commission ledger, global payouts, and Remote MCP server.",
       description: `Complete OpenAPI 3.1 specification for OpenFiliate. Full guides and LLM context files are available at ${docsOrigin}/llms.txt and ${docsOrigin}/llms-full.txt.
 
-Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth token>\`; \`GET /v1/whoami\` shows what a credential is. Test and live data are separate: \`of_sk_test_\` keys only see test data. Money is integer minor units. Every response carries \`X-Request-Id\`; every \`/v1\` error is \`{ "error": { "code", "message", "doc_url", "request_id" } }\`. Create endpoints accept \`Idempotency-Key\` (a retry with the same key returns the first result for 24 hours). A \`429\` always says when to retry (\`Retry-After\`, \`RateLimit-*\`).`,
+Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth token>\`; \`GET /v1/whoami\` shows what a credential is. Test and live data are separate: \`of_sk_test_\` keys only see test data. Money is integer minor units. Every response carries \`X-Request-Id\`; every \`/v1\` error is \`{ "error": { "code", "message", "doc_url", "request_id", "retryable", "next_step" } }\`. Create endpoints accept \`Idempotency-Key\` (a retry with the same key returns the first result for 24 hours). A \`429\` always says when to retry (\`Retry-After\`, \`RateLimit-*\`).`,
       contact: {
         name: "OpenFiliate Engineering",
         url: docsOrigin,
@@ -489,6 +489,12 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                   type: "string",
                   description: "Same value as the `X-Request-Id` response header. Quote it to support. Present on every `/v1` error.",
                 },
+                retryable: {
+                  type: "boolean",
+                  description: "True when sending the same request again (same `Idempotency-Key`) may work. False means change the request first. Present on every `/v1` error.",
+                },
+                retry_after: { type: "integer", description: "Seconds to wait before retrying; same as the `Retry-After` header. Only on retryable errors that say when." },
+                next_step: { type: "string", description: "What to do about this error, in one or two sentences. Present on every `/v1` error." },
                 field: { type: "string", description: "The input field at fault, when there is one." },
                 errors: {
                   type: "array",
@@ -591,20 +597,23 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           type: "object",
           required: [
             "programId",
-            "externalEventId",
             "externalOrderId",
             "customerExternalId",
-            "grossAmountMinor",
-            "currency",
+            "amountMinor",
           ],
+          description: "A partner is credited from `clickId` or `couponCode` (the program's settings decide when both are sent), else from `referralHandle`. A returning customer keeps their partner.",
           properties: {
             programId: { type: "string", examples: ["prg_01JEY..."] },
-            externalEventId: { type: "string", description: "Unique webhook/billing event ID for idempotency" },
-            externalOrderId: { type: "string", description: "Invoice, charge, or order ID" },
-            customerExternalId: { type: "string" },
-            clickId: { type: ["string", "null"] },
-            couponCode: { type: ["string", "null"] },
-            grossAmountMinor: { type: "integer", minimum: 0, description: "Minor currency units (e.g. cents)" },
+            externalOrderId: { type: "string", description: "Your order or invoice id. One order is recorded once." },
+            externalEventId: { type: "string", description: "Billing event id used to recognise retries. Defaults to `idempotencyKey`, then the `Idempotency-Key` header, then the order id." },
+            idempotencyKey: { type: "string", description: "Used when there is no `externalEventId`." },
+            customerExternalId: { type: "string", description: "Your id for the buyer, so renewals and refunds find the same customer." },
+            clickId: { type: ["string", "null"], description: "The `_of_clk` cookie, or `OpenFiliate.getClickId()`." },
+            firstClickId: { type: ["string", "null"], description: "The `_of_fclk` cookie, for first-click programs." },
+            couponCode: { type: ["string", "null"], description: "The partner's promo code the buyer used." },
+            referralHandle: { type: ["string", "null"], description: "The partner's handle, when there is no click or code." },
+            amountMinor: { type: "integer", minimum: 0, description: "What the buyer paid, tax included, in minor units (4900 = $49.00). Without it the order is recorded as 0 and the answer carries a warning." },
+            grossAmountMinor: { type: "integer", minimum: 0, description: "Another name for `amountMinor`." },
             taxAmountMinor: { type: "integer", minimum: 0, default: 0 },
             storeFeeAmountMinor: {
               type: "integer",
@@ -612,9 +621,31 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
               default: 0,
               description: "Apple App Store / Google Play 15%–30% fee deducted prior to commission calculation",
             },
-            currency: { type: "string", minLength: 3, maxLength: 3, examples: ["USD", "EUR", "JPY"] },
+            currency: { type: "string", minLength: 3, maxLength: 3, default: "USD", examples: ["USD", "EUR", "JPY"] },
             countryCode: { type: "string", minLength: 2, maxLength: 2, examples: ["US", "DE", "JP"] },
             eventKind: { type: "string", enum: ["initial", "renewal", "upgrade", "downgrade", "one_time", "lead"] },
+          },
+        },
+        ConversionResult: {
+          type: "object",
+          properties: {
+            attributed: { type: "boolean", description: "True when a partner was credited." },
+            duplicate: { type: "boolean" },
+            reason: { type: "string", description: "Why no partner was credited." },
+            conversion: { type: ["object", "null"], description: "The recorded order. `status: rejected` means the fraud checks refused it and no commission exists." },
+            commissions: { type: "array", items: { type: "object" } },
+            warnings: {
+              type: "array",
+              description: "The order was accepted, but probably not the way you meant.",
+              items: {
+                type: "object",
+                required: ["code", "message"],
+                properties: {
+                  code: { type: "string", enum: ["amount_missing", "duplicate_with_different_amount", "unknown_referral_handle", "conversion_rejected"] },
+                  message: { type: "string" },
+                },
+              },
+            },
           },
         },
         RefundIngestRequest: {
@@ -1109,8 +1140,14 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             content: { "application/json": { schema: { $ref: "#/components/schemas/ConversionIngestRequest" } } },
           },
           responses: {
-            "201": { description: "Conversion recorded and balanced journal written to ProgramLedgerDO" },
-            "200": { description: "Idempotent replay returned existing conversion" },
+            "201": {
+              description: "Recorded. `attributed` says whether a partner was credited. `warnings` lists anything that probably isn't what you meant.",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/ConversionResult" } } },
+            },
+            "200": {
+              description: "This order was already recorded: the first result, with `duplicate: true`.",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/ConversionResult" } } },
+            },
             "400": { description: "`validation_failed` (e.g. `currency` is not a 3-letter ISO 4217 code)" },
             "422": { description: "`unsupported_currency`: send `fxRateMicros` or use a supported currency" },
           },
