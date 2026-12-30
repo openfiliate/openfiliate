@@ -38,7 +38,7 @@ Cloud plan limits and fees are listed at <https://openfiliate.com/pricing>.
 
 The authoritative texts are [LICENSE](../LICENSE) and [sdks/LICENSE](../sdks/LICENSE). In summary:
 
-**Server code** (`packages/*`, `apps/self-host` and everything else outside `sdks/`) is under the standard, unmodified Elastic License 2.0 (ELv2). You may use, copy, modify, distribute and self-host it freely; you may not provide it to others as a hosted or managed service that gives them access to a substantial set of its features, circumvent its license-key functionality, or remove its licensing or copyright notices.
+**Server code** (`packages/*`, `apps/self-host` and everything else outside `sdks/` and `cli/openfiliate/`) is under the standard, unmodified Elastic License 2.0 (ELv2). You may use, copy, modify, distribute and self-host it freely; you may not provide it to others as a hosted or managed service that gives them access to a substantial set of its features, circumvent its license-key functionality, or remove its licensing or copyright notices.
 
 **SDKs** (everything in `sdks/`): the MIT License. That covers the 13 SDKs and the tracking script; each package directory includes a copy of the license, so you can bundle them in any web, mobile or backend app.
 

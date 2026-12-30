@@ -19,7 +19,7 @@ license: "ELv2 (Server) / MIT (SDKs)"
 Changes to `@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations` or `@openfiliate/api-engine` must keep all of these. The test suite checks them and CI runs it on every push and pull request.
 
 1. **Money is integer minor units.** Never use floating-point math for amounts (`4900` means $49.00). Use the helpers in `packages/core/src/money.ts`: `divRoundHalfEven` (banker's rounding), `mulBps` for rates in basis points, and FX rates as integer micros (`resolveFxRateMicros`, `convertCurrencyMinor`).
-2. **Ledger postings balance.** Every `ProgramLedgerDO` posting satisfies `SUM(debits) === SUM(credits)` and never takes `pending`, `payable` or `locked` below zero.
+2. **Ledger postings balance.** Every `ProgramLedgerDO` posting satisfies `SUM(debits) === SUM(credits)` and a payout never takes more than the available balance (a refund after the hold can make `payable` negative).
 3. **Webhooks are verified on raw bytes.** Check HMAC / RSA / ECDSA signatures over the exact request body with a constant-time comparison before parsing JSON.
 4. **Outbound URLs pass the SSRF guard.** Validate every outbound webhook or callback URL with `isSafePublicHttpUrl` (`packages/core/src/crypto.ts`). It blocks loopback, private (RFC 1918), link-local (including `169.254.169.254`), IPv4-mapped IPv6, NAT64 (`64:ff9b::/96`), Teredo and documentation ranges.
 5. **All 10 locales stay in sync.** A UI string added to `en.json` is added to all 10 locale files (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).

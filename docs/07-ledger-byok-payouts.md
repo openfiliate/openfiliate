@@ -26,14 +26,14 @@ curl -X POST "https://affiliates.example.com/v1/workflows/mature" \
   -H "Content-Type: application/json" \
   -d '{"programId":"prg_flagship"}'
 
-# Export a payout batch (PayoutExportWorkflow)
+# Save a report of payable balances to R2; pays nobody (PayoutExportWorkflow)
 curl -X POST "https://affiliates.example.com/v1/workflows/payout-export" \
   -H "Authorization: Bearer of_sk_live_your_key" \
   -H "Content-Type: application/json" \
-  -d '{"programId":"prg_flagship","batchId":"pbt_01"}'
+  -d ''{"programId":"prg_flagship"}'
 ```
 
-Both return `202` with a Workflow `instanceId`; check progress with `GET /v1/workflows/mature/<instanceId>` or `GET /v1/workflows/payout-export/<instanceId>`.
+Both return `202` with a Workflow `instanceId`; check progress with `GET /v1/workflows/mature/<instanceId>` or `GET /v1/workflows/payout-export/<instanceId>`. To download a payout batch as CSV, use `GET /v1/payout-batches/{id}/export.csv`.
 
 ## Paying partners
 

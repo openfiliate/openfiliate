@@ -737,7 +737,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           operationId: "serveFirstPartyProxyScript",
           summary: "First-party subpath proxy for `of.js` (bypasses third-party ad-block filter lists)",
           responses: {
-            "200": { description: "Minified sub-4 KB Brotli `of.js` script" },
+            "200": { description: "Minified sub-5 KB Brotli `of.js` script" },
           },
         },
       },
@@ -1521,7 +1521,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             },
           },
           responses: {
-            "201": { description: "`{ id, url, signingSecret, signatureFormat, subscribedEvents }` (the `whsec_...` secret is shown once)" },
+            "201": { description: "`{ id, url, signingSecret, signatureFormat, subscribedEvents }` (the `of_whsec_...` secret, or `whsec_...` for the Standard Webhooks format, is shown once)" },
             "400": { description: "`unsafe_webhook_url`" },
             "403": { description: "`forbidden_program_scope`" },
             "404": { description: "`program_not_found`" },
@@ -1532,7 +1532,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
         post: {
           tags: ["Webhooks & S2S Postbacks"],
           operationId: "rotateWebhookSecret",
-          summary: "Zero-downtime dual-secret webhook rotation (`whsec_...` with configurable grace window)",
+          summary: "Zero-downtime dual-secret webhook rotation (with a configurable grace window)",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["developers:write"] }],
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           requestBody: {

@@ -30,9 +30,9 @@ Core tracking, the portal, the console and the ledger need only `DB`, the three 
 | `LEDGER_DO`, `COUPON_DO`, `LIVE_DO` | Durable Objects (SQLite) | Required | Ledger, atomic coupon limits, live activity feed. |
 | `ASSETS` | Workers Static Assets | Recommended | Serves the built console, portal and docs; server-rendered fallback pages are used without it. |
 | `MATURATION_WF`, `PAYOUT_WF`, `PARTNER_WF`, `WEBHOOK_WF` | Workflows | Recommended | Commission maturation, payout export, partner lifecycle, outbound webhook delivery. Their trigger routes return `503 workflow_unbound` without them. |
-| `EVENTS_QUEUE` | Queue (+ `-dlq` dead-letter queue) | Optional | Buffers background events such as platform imports. |
+| `EVENTS_QUEUE` | Queue (+ `-dlq` dead-letter queue) | Optional | Runs platform imports in the background and records events in the activity log. |
 | `ASSETS_R2` | R2 bucket | Optional | Creative files and archived raw provider webhooks. |
-| `CACHE_KV` | KV namespace | Optional | Edge cache for short links and config. |
+| `CACHE_KV` | KV namespace | Optional | Reserved for caching; not used yet. |
 | `AI` | Workers AI | Optional | Advisory scoring of partner applications when a program sets criteria. |
 
 Secrets and text variables are listed in [Environment and security](./05-env-security.md).

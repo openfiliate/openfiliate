@@ -45,7 +45,7 @@ node cli/create-openfiliate/src/cli.mjs export \
   --out ./backups/snapshot-$(date +%F).json
 ```
 
-The file contains partner personal data and payout details; it is written with owner-only permissions (`0600`), so store it like any other secret backup. The same file is used to [move to OpenFiliate Cloud](./12-cloud-migration.md).
+The file holds partners' personal data and balances, but not full payout details, tax IDs or secrets. It is written with owner-only permissions (`0600`), so store it like any other secret backup. It can be imported into OpenFiliate Cloud; a self-hosted instance has no import, so it can't restore a ledger from this file. The same file is used to [move to OpenFiliate Cloud](./12-cloud-migration.md).
 
 ## Upgrade
 

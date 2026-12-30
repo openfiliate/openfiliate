@@ -11,7 +11,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. Was du brauchst",
           "paragraphs": [
-            "Node.js 22.18 oder neuer, pnpm 10 oder neuer und ein Cloudflare-Konto mit dem Workers-Paid-Tarif (Durable Objects, Queues und Workflows setzen ihn voraus). Alles läuft in deinem Cloudflare-Konto: ein Worker, eine D1-Datenbank, drei Durable Objects, ein R2-Bucket, ein KV-Namespace, eine Queue und Workers AI. Du musst keinen eigenen Server und keine eigene Datenbank betreiben."
+            "Node.js 22.18 oder neuer, die in `package.json` angegebene pnpm-Version und ein Cloudflare-Konto mit dem Workers-Paid-Tarif (Durable Objects, Queues und Workflows setzen ihn voraus). Alles läuft in deinem Cloudflare-Konto: ein Worker, eine D1-Datenbank, drei Durable Objects, ein R2-Bucket, ein KV-Namespace, eine Queue und Workers AI. Du musst keinen eigenen Server und keine eigene Datenbank betreiben."
           ]
         },
         "deploy-cloudflare": {
@@ -43,16 +43,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Das Repository enthält eine Bootstrap-CLI, die nicht auf npm veröffentlicht ist. Führe sie in deinem Klon mit `node cli/create-openfiliate/src/cli.mjs <command>` aus: `doctor` prüft deine Node.js-Version und ob eine Cloudflare-CLI (`cf` oder `wrangler`) verfügbar ist, und `export` / `import-cloud` übertragen deine Daten (siehe [Backups und Upgrades]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Der Befehl `init` erzeugt ein eigenständiges Projekt, das vom noch nicht veröffentlichten Paket `@openfiliate/self-host` abhängt; deploye daher wie oben beschrieben aus dem Repository."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "Installation aus dem GitHub-Repository",
-          "body": "Self-Hosting läuft aus einem Klon des öffentlichen GitHub-Repositorys [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Die Pakete `create-openfiliate` und `@openfiliate/self-host` sind nicht auf npm veröffentlicht, folge also den Repository-Schritten unten. Die Entwickler-CLI zum Anbinden von Apps gibt es auf npm als `@openfiliate/cli`."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Produktions-Deployment auf Cloudflare (`cf`-CLI & `wrangler.jsonc`)",
+      "title": "In Produktion auf Cloudflare deployen",
       "shortTitle": "Cloudflare-Deployment",
       "summary": "Schritt-für-Schritt-Produktions-Deployment wahlweise mit `cloudflare.config.ts` (`cf deploy`) oder `wrangler.jsonc` (`wrangler deploy`), einschließlich D1, R2, Queues, Workflows und eigenen Domains.",
       "sections": {
@@ -97,13 +91,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "Optional",
-                "Asynchroner Puffer für Klick- und Webhook-Erfassung mit Dead-Letter-Queue-Schutz (`*-dlq`)."
+                "Führt Plattform-Importe im Hintergrund aus und schreibt Ereignisse ins Aktivitätsprotokoll, mit einer Dead-Letter-Queue (`*-dlq`)."
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "R2-Bucket & KV",
                 "Optional",
-                "Speicher für Media-Kit-Werbemittel sowie latenzarmes Edge-Caching für Kurzlinks und Konfigurationen."
+                "R2 speichert Media-Kit-Dateien. Der KV-Namespace ist für Caching reserviert und wird noch nicht genutzt."
               ],
               [
                 "`AI`",
@@ -124,14 +118,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "Umgebungsvariablen, Secrets & Day-1-Sicherheitshärtung",
+      "title": "Umgebungsvariablen, Secrets und Sicherheit",
       "shortTitle": "Secrets & Härtung",
       "summary": "Vollständige Referenz der SelfHostEnv-Variablen sowie verbindliche Sicherheitschecks für die Produktion, bevor du deine selbstgehostete Instanz für öffentlichen Internet-Traffic freigibst.",
       "sections": {
         "env-reference": {
           "heading": "Vollständige Referenz der `SelfHostEnv`-Secrets & -Variablen",
           "paragraphs": [
-            "Halte Secrets aus Konfigurationsdateien heraus: Mit Wrangler nutzt du `npx wrangler secret put NAME`; mit `cf` listest du sie in einer von Git ignorierten `.env.production` und übergibst sie mit `cf deploy --secrets-file .env.production`. Einfache Einstellungen (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) gehören in `vars` in `wrangler.jsonc` oder in deine Shell-Umgebung, wenn du `cf deploy` ausführst. Lege Secrets niemals in `vars` ab:"
+            "Halte Secrets aus Konfigurationsdateien heraus: Mit Wrangler nutzt du `npx wrangler secret put NAME`; mit `cf` listest du sie in einer von Git ignorierten `.env.production` und übergibst sie mit `cf deploy --secrets-file .env.production`. Einfache Einstellungen (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) gehören in `vars` in `wrangler.jsonc`. Mit `cf` setzt du `OF_PUBLIC_ORIGIN` in deiner Shell, trägst `EMAIL_FROM` in `.env.production` ein und änderst `BRAND_NAME` in `cloudflare.config.ts`. Lege Secrets niemals in `vars` ab:"
           ],
           "table": {
             "headers": [
@@ -177,8 +171,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "Optional (Text)",
-                "Verifizierter Absender, z. B. `Acme Partners <partners@yourdomain.com>`."
+                "Erforderlich mit `RESEND_API_KEY` (Text)",
+                "Ein Absender auf einer Domain, die du bei deinem E-Mail-Anbieter verifiziert hast, z. B. `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -238,13 +232,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "Niemals mit einem Platzhalter-SIGNING_SECRET deployen",
-          "body": "SIGNING_SECRET signiert Händler-/Partner-JWTs sowie Client-Conversion-Tokens und leitet AES-256-GCM-Schlüssel für verschlüsselte W-9-/W-8BEN-Steuernummern und BYOK-Auszahlungszugangsdaten ab. Die Produktionslaufzeit von OpenFiliate lehnt schwache oder Standard-Platzhalter-Secrets auf öffentlichen Origins ab."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "Backups und Upgrades",
@@ -255,7 +243,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Datenbank und Ledger sichern",
           "paragraphs": [
             "Deine Daten liegen an zwei Orten: in der D1-Datenbank (Programme, Partner, Klicks, Verkäufe, Einstellungen) und in je einem Durable Object pro Programm und Modus, das das Ledger enthält (Salden und Journalbuchungen). D1 Time Travel und `wrangler d1 export` erfassen nur die D1-Datenbank, **nicht** die Ledger-Durable-Objects. Sichere beides.",
-            "Das Export-Bundle (`GET /v1/export-bundle`) enthält die D1-Daten plus den vollständigen Ledger-Stand jedes Programms, live und test. Dafür brauchst du einen workspaceweiten Secret Key mit `developers:write`, `ledger:read`, `payouts:execute`; bewahre die Datei an einem privaten Ort auf, da sie personenbezogene Daten enthält. Führe beide Exporte nach Zeitplan aus (zum Beispiel als täglichen CI-Job) und vor jedem Upgrade. D1 Time Travel kann die Datenbank auf jede Minute der letzten 30 Tage zurücksetzen; für die Wiederherstellung eines Ledgers brauchst du das Export-Bundle (importiere es in eine neue Instanz oder in OpenFiliate Cloud)."
+            "Das Export-Bundle (`GET /v1/export-bundle`) enthält die D1-Daten plus den vollständigen Ledger-Stand jedes Programms, live und test. Dafür brauchst du einen workspaceweiten Secret Key mit `developers:write`, `ledger:read`, `payouts:execute`; bewahre die Datei an einem privaten Ort auf, da sie personenbezogene Daten enthält. Führe beide Exporte nach Zeitplan aus (zum Beispiel als täglichen CI-Job) und vor jedem Upgrade. D1 Time Travel kann die Datenbank auf jede Minute der letzten 30 Tage zurücksetzen. Das Export-Bundle kann in OpenFiliate Cloud importiert werden. Eine selbst gehostete Instanz hat keinen Import, kann also aus dieser Datei kein Ledger wiederherstellen. Passwörter, Steuer-IDs, Auszahlungsdaten, Anbieter-Schlüssel und Webhook-Secrets sind im Bundle nicht enthalten."
           ]
         },
         "upgrade-steps": {
@@ -284,9 +272,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Partner-Handles und Promo-Codes bleiben gleich, sodass bereits geteilte Links und Codes weiter funktionieren. Importierte Partnerdatensätze enthalten nie Passwörter: Partner melden sich erneut über einen per E-Mail gesendeten Link an."
           ],
           "steps": [
-            "Erstelle auf deiner Instanz unter **Einstellungen** → **Entwickler** einen workspaceweiten Secret Key mit `developers:write`.",
+            "Erstelle auf deiner Instanz unter **Einstellungen** → **Entwickler** einen workspaceweiten Live-Secret-Key mit `developers:write`, `ledger:read` und `payouts:execute`.",
             "Exportieren: `GET /v1/export-bundle` liefert Programme, Partner, Links, Promo-Codes, Verkäufe und die Ledger-Salden jedes Programms, mit einer Prüfsumme.",
-            "Erstelle deinen OpenFiliate-Cloud-Workspace und dort einen Owner-Key und importiere die Datei dann mit `POST /control/orgs/{orgId}/import-oss`. Der Import prüft die Prüfsumme und kann gefahrlos wiederholt werden.",
+            "Erstelle deinen OpenFiliate-Cloud-Workspace und dort einen Owner-Key und importiere die Datei dann mit `POST /control/orgs/{orgId}/import-oss`. Der Import prüft die Prüfsumme. Die Datei darf bis zu 2 MB groß sein, und dein Cloud-Tarif muss die Anzahl der enthaltenen Programme und Automatisierungen erlauben. Wiederholst du den Import, entstehen keine Duplikate. Er wird abgelehnt, wenn es in der Cloud bereits neuere Verkäufe oder Auszahlungen gibt.",
             "Prüfe den importierten Workspace (Partner, Salden, ein Testverkauf im Testmodus) und richte dann deine Tracking- oder Kurzlink-Domain auf OpenFiliate Cloud aus (siehe [Eigene Domains]({{DOCS_ORIGIN}}/domains))."
           ]
         }
@@ -315,7 +303,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "Selbstgehostete Endpunkte für eingehende Billing- & Store-Webhooks",
           "paragraphs": [
-            "Hinterlege deine selbstgehosteten Webhook-URLs im jeweiligen Billing- oder App-Store-Dashboard und speichere das zugehörige Signatur-Secret in den Programmeinstellungen unter `/app`:"
+            "Hinterlege deine selbstgehosteten Webhook-URLs im jeweiligen Billing- oder App-Store-Dashboard und speichere das zugehörige Signatur-Secret in der Konsole unter **Einstellungen** → **Entwickler** (wo eine Anbieter-Anleitung **Integrationen** nennt, nutze diese Seite):"
           ],
           "table": {
             "headers": [
@@ -343,6 +331,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / `X-Signature` HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "Benutzername und Passwort (Basic Authentication)"
               ],
               [
                 "Apple App Store V2",
@@ -381,7 +374,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. Ce dont vous avez besoin",
           "paragraphs": [
-            "Node.js 22.18 ou plus récent, pnpm 10 ou plus récent, et un compte Cloudflare avec l’offre Workers Paid (requise par Durable Objects, Queues et Workflows). Tout s’exécute dans votre compte Cloudflare : un Worker, une base de données D1, trois Durable Objects, un bucket R2, un namespace KV, une file d’attente et Workers AI. Vous n’avez aucun serveur ni aucune base de données à gérer vous-même."
+            "Node.js 22.18 ou plus récent, la version de pnpm indiquée dans `package.json`, et un compte Cloudflare avec l’offre Workers Paid (requise par Durable Objects, Queues et Workflows). Tout s’exécute dans votre compte Cloudflare : un Worker, une base de données D1, trois Durable Objects, un bucket R2, un namespace KV, une file d’attente et Workers AI. Vous n’avez aucun serveur ni aucune base de données à gérer vous-même."
           ]
         },
         "deploy-cloudflare": {
@@ -413,16 +406,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Le dépôt inclut une CLI d’amorçage qui n’est pas publiée sur npm. Lancez-la depuis votre clone avec `node cli/create-openfiliate/src/cli.mjs <command>` : `doctor` vérifie votre version de Node.js et la présence d’une CLI Cloudflare (`cf` ou `wrangler`), et `export` / `import-cloud` transfèrent vos données (voir [Sauvegardes et mises à niveau]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Sa commande `init` génère un projet autonome qui dépend du paquet `@openfiliate/self-host`, pas encore publié ; déployez donc depuis le dépôt comme décrit ci-dessus."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "Installation depuis le dépôt GitHub",
-          "body": "L’auto-hébergement s’exécute depuis un clone du dépôt GitHub public [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Les paquets `create-openfiliate` et `@openfiliate/self-host` ne sont pas publiés sur npm : suivez donc les étapes du dépôt ci-dessous. La CLI développeur qui permet de connecter vos applications est disponible sur npm sous le nom `@openfiliate/cli`."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Déploiement en production sur Cloudflare (CLI `cf` et `wrangler.jsonc`)",
+      "title": "Déployer en production sur Cloudflare",
       "shortTitle": "Déploiement Cloudflare",
       "summary": "Déploiement pas à pas en production via `cloudflare.config.ts` (`cf deploy`) ou `wrangler.jsonc` (`wrangler deploy`), incluant D1, R2, Queues, Workflows et les domaines personnalisés.",
       "sections": {
@@ -467,13 +454,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "Optionnel",
-                "Tampon d’ingestion asynchrone des clics et webhooks avec protection par file de lettres mortes (`*-dlq`)."
+                "Exécute les imports de plateformes en arrière-plan et enregistre les événements dans le journal d’activité, avec une file de lettres mortes (`*-dlq`)."
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "Bucket R2 et KV",
                 "Optionnel",
-                "Stockage des visuels du kit média et mise en cache edge à faible latence des liens courts et de la configuration."
+                "R2 stocke les fichiers du kit média. Le namespace KV est réservé à la mise en cache et n’est pas encore utilisé."
               ],
               [
                 "`AI`",
@@ -494,14 +481,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "Variables d’environnement, secrets et durcissement de sécurité dès le Jour 1",
+      "title": "Variables d’environnement, secrets et sécurité",
       "shortTitle": "Secrets et durcissement",
       "summary": "Référence complète des variables SelfHostEnv et vérifications de sécurité obligatoires en production avant d’exposer votre instance auto-hébergée au trafic public sur Internet.",
       "sections": {
         "env-reference": {
           "heading": "Référence complète des secrets et variables `SelfHostEnv`",
           "paragraphs": [
-            "Gardez les secrets hors des fichiers de configuration : avec Wrangler, utilisez `npx wrangler secret put NAME` ; avec `cf`, listez-les dans un `.env.production` ignoré par Git et passez-le avec `cf deploy --secrets-file .env.production`. Les réglages simples (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) vont dans `vars` de `wrangler.jsonc`, ou dans l’environnement de votre shell lorsque vous lancez `cf deploy`. Ne mettez jamais de secrets dans `vars` :"
+            "Gardez les secrets hors des fichiers de configuration : avec Wrangler, utilisez `npx wrangler secret put NAME` ; avec `cf`, listez-les dans un `.env.production` ignoré par Git et passez-le avec `cf deploy --secrets-file .env.production`. Les réglages simples (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) vont dans `vars` de `wrangler.jsonc`. Avec `cf`, définissez `OF_PUBLIC_ORIGIN` dans votre shell, mettez `EMAIL_FROM` dans `.env.production` et modifiez `BRAND_NAME` dans `cloudflare.config.ts`. Ne mettez jamais de secrets dans `vars` :"
           ],
           "table": {
             "headers": [
@@ -547,8 +534,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "Optionnel (texte)",
-                "Expéditeur vérifié, par ex. `Acme Partners <partners@yourdomain.com>`."
+                "Requis avec `RESEND_API_KEY` (texte)",
+                "Un expéditeur sur un domaine que vous avez vérifié auprès de votre fournisseur d’e-mail, par ex. `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -608,13 +595,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "Ne déployez jamais avec un SIGNING_SECRET par défaut",
-          "body": "SIGNING_SECRET signe les JWT marchands et partenaires ainsi que les jetons de conversion clients, et dérive les clés AES-256-GCM protégeant les numéros fiscaux W-9/W-8BEN chiffrés et les identifiants de paiement BYOK. L’exécution en production d’OpenFiliate rejette tout secret faible ou générique sur les origines publiques."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "Sauvegardes et mises à jour",
@@ -625,7 +606,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Sauvegarder la base de données et le grand livre",
           "paragraphs": [
             "Vos données se trouvent à deux endroits : la base de données D1 (programmes, partenaires, clics, ventes, paramètres) et un Durable Object par programme et par mode qui contient le grand livre (soldes et écritures comptables). D1 Time Travel et `wrangler d1 export` ne couvrent que la base de données D1, **pas** les Durable Objects du grand livre. Sauvegardez les deux.",
-            "Le bundle d’export (`GET /v1/export-bundle`) contient les données D1 ainsi que l’état complet du grand livre de chaque programme, en live et en test. Il nécessite une clé secrète valable pour tout l’espace de travail avec `developers:write`, `ledger:read`, `payouts:execute` ; conservez le fichier en lieu sûr, car il contient des données personnelles. Planifiez les deux exports (par exemple une tâche CI quotidienne) et lancez-les avant chaque mise à jour. D1 Time Travel peut restaurer la base de données à n’importe quelle minute des 30 derniers jours ; restaurer un grand livre nécessite le bundle d’export (importez-le dans une nouvelle instance ou dans OpenFiliate Cloud)."
+            "Le bundle d’export (`GET /v1/export-bundle`) contient les données D1 ainsi que l’état complet du grand livre de chaque programme, en live et en test. Il nécessite une clé secrète valable pour tout l’espace de travail avec `developers:write`, `ledger:read`, `payouts:execute` ; conservez le fichier en lieu sûr, car il contient des données personnelles. Planifiez les deux exports (par exemple une tâche CI quotidienne) et lancez-les avant chaque mise à jour. D1 Time Travel peut restaurer la base de données à n’importe quelle minute des 30 derniers jours. Le bundle d’export peut être importé dans OpenFiliate Cloud. Une instance auto-hébergée n’a pas de fonction d’import et ne peut donc pas restaurer un grand livre à partir de ce fichier. Le bundle ne contient pas les mots de passe, les identifiants fiscaux, les coordonnées de versement, les clés des prestataires ni les secrets de webhook."
           ]
         },
         "upgrade-steps": {
@@ -654,9 +635,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Les identifiants des partenaires et les codes promo restent identiques : les liens et codes déjà partagés continuent donc de fonctionner. Les fiches partenaires importées ne contiennent jamais de mot de passe : les partenaires se reconnectent via un lien reçu par e-mail."
           ],
           "steps": [
-            "Sur votre instance, créez une clé secrète valable pour tout l’espace de travail avec `developers:write` dans **Paramètres** → **Développeurs**.",
+            "Sur votre instance, créez une clé secrète de production valable pour tout l’espace de travail avec `developers:write`, `ledger:read` et `payouts:execute` dans **Paramètres** → **Développeurs**.",
             "Export : `GET /v1/export-bundle` renvoie les programmes, partenaires, liens, codes promo, ventes et les soldes du grand livre de chaque programme, avec une somme de contrôle.",
-            "Créez votre espace de travail OpenFiliate Cloud et une clé propriétaire sur celui-ci, puis importez le fichier avec `POST /control/orgs/{orgId}/import-oss`. L’import vérifie la somme de contrôle et peut être relancé sans risque.",
+            "Créez votre espace de travail OpenFiliate Cloud et une clé propriétaire sur celui-ci, puis importez le fichier avec `POST /control/orgs/{orgId}/import-oss`. L’import vérifie la somme de contrôle. Le fichier peut faire jusqu’à 2 Mo, et votre forfait Cloud doit autoriser le nombre de programmes et d’automatisations qu’il contient. Relancer l’import ne crée pas de doublons. Il est refusé si le Cloud contient déjà des ventes ou des versements plus récents.",
             "Vérifiez l’espace de travail importé (partenaires, soldes, une vente de test en mode test), puis faites pointer votre domaine de suivi ou de liens courts vers OpenFiliate Cloud (voir [Domaines personnalisés]({{DOCS_ORIGIN}}/domains))."
           ]
         }
@@ -685,7 +666,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "Points de terminaison entrants pour les webhooks de facturation et d’app stores",
           "paragraphs": [
-            "Enregistrez les URL de webhooks auto-hébergés dans chaque tableau de bord de facturation ou de boutique d’applications, puis sauvegardez le secret de signature correspondant dans les paramètres de votre Programme sur `/app` :"
+            "Enregistrez les URL de webhooks auto-hébergés dans chaque tableau de bord de facturation ou de boutique d’applications, puis sauvegardez le secret de signature correspondant dans la console, sous **Paramètres** → **Développeurs** (quand le guide d’un prestataire indique **Intégrations**, utilisez cette page) :"
           ],
           "table": {
             "headers": [
@@ -713,6 +694,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / `X-Signature` HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "Nom d’utilisateur et mot de passe (authentification basique)"
               ],
               [
                 "Apple App Store V2",
@@ -751,7 +737,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. Qué necesitas",
           "paragraphs": [
-            "Node.js 22.18 o posterior, pnpm 10 o posterior y una cuenta de Cloudflare con el plan Workers Paid (lo requieren Durable Objects, Queues y Workflows). Todo se ejecuta en tu cuenta de Cloudflare: un Worker, una base de datos D1, tres Durable Objects, un bucket R2, un namespace KV, una cola y Workers AI. No tienes que mantener ningún servidor ni base de datos propios."
+            "Node.js 22.18 o posterior, la versión de pnpm indicada en `package.json` y una cuenta de Cloudflare con el plan Workers Paid (lo requieren Durable Objects, Queues y Workflows). Todo se ejecuta en tu cuenta de Cloudflare: un Worker, una base de datos D1, tres Durable Objects, un bucket R2, un namespace KV, una cola y Workers AI. No tienes que mantener ningún servidor ni base de datos propios."
           ]
         },
         "deploy-cloudflare": {
@@ -783,16 +769,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "El repositorio incluye una CLI de arranque que no está publicada en npm. Ejecútala desde tu clon con `node cli/create-openfiliate/src/cli.mjs <command>`: `doctor` comprueba tu versión de Node.js y si tienes disponible una CLI de Cloudflare (`cf` o `wrangler`), y `export` / `import-cloud` trasladan tus datos (consulta [Copias de seguridad y actualizaciones]({{DOCS_ORIGIN}}/oss/backups-upgrades)). Su comando `init` genera un proyecto independiente que depende del paquete `@openfiliate/self-host`, que aún no está publicado, así que despliega desde el repositorio como se describe arriba."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "Instalación desde el repositorio de GitHub",
-          "body": "El autoalojamiento se ejecuta desde un clon del repositorio público de GitHub [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Los paquetes `create-openfiliate` y `@openfiliate/self-host` no están publicados en npm, así que sigue los pasos del repositorio que aparecen abajo. La CLI para desarrolladores con la que conectas tus aplicaciones está en npm como `@openfiliate/cli`."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Despliegue en producción en Cloudflare (CLI `cf` y `wrangler.jsonc`)",
+      "title": "Desplegar en producción en Cloudflare",
       "shortTitle": "Despliegue en Cloudflare",
       "summary": "Despliegue paso a paso en producción utilizando `cloudflare.config.ts` (`cf deploy`) o `wrangler.jsonc` (`wrangler deploy`), incluyendo D1, R2, Queues, Workflows y dominios personalizados.",
       "sections": {
@@ -837,13 +817,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "Opcional",
-                "Búfer asíncrono de ingesta de clics y webhooks con protección de cola de mensajes fallidos (`*-dlq`)."
+                "Ejecuta las importaciones de plataformas en segundo plano y registra eventos en el registro de actividad, con una cola de mensajes fallidos (`*-dlq`)."
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "Bucket R2 y KV",
                 "Opcional",
-                "Almacenamiento de creatividades del kit de medios y caché en el edge de baja latencia para enlaces cortos y configuración."
+                "R2 guarda los archivos del kit de medios. El namespace KV está reservado para caché y aún no se usa."
               ],
               [
                 "`AI`",
@@ -864,14 +844,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "Variables de entorno, secretos y endurecimiento de seguridad del Día 1",
+      "title": "Variables de entorno, secretos y seguridad",
       "shortTitle": "Secretos y seguridad",
       "summary": "Referencia completa de las variables de SelfHostEnv y controles obligatorios de seguridad en producción antes de exponer tu instancia autoalojada al tráfico público de Internet.",
       "sections": {
         "env-reference": {
           "heading": "Referencia completa de secretos y variables de `SelfHostEnv`",
           "paragraphs": [
-            "Mantén los secretos fuera de los archivos de configuración: con Wrangler, usa `npx wrangler secret put NAME`; con `cf`, inclúyelos en un `.env.production` ignorado por Git y pásalo con `cf deploy --secrets-file .env.production`. Los ajustes simples (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) van en `vars` de `wrangler.jsonc`, o en el entorno de tu shell al ejecutar `cf deploy`. Nunca pongas secretos en `vars`:"
+            "Mantén los secretos fuera de los archivos de configuración: con Wrangler, usa `npx wrangler secret put NAME`; con `cf`, inclúyelos en un `.env.production` ignorado por Git y pásalo con `cf deploy --secrets-file .env.production`. Los ajustes simples (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) van en `vars` de `wrangler.jsonc`. Con `cf`, define `OF_PUBLIC_ORIGIN` en tu shell, pon `EMAIL_FROM` en `.env.production` y cambia `BRAND_NAME` en `cloudflare.config.ts`. Nunca pongas secretos en `vars`:"
           ],
           "table": {
             "headers": [
@@ -917,8 +897,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "Opcional (texto)",
-                "Remitente verificado, p. ej. `Acme Partners <partners@yourdomain.com>`."
+                "Obligatorio con `RESEND_API_KEY` (texto)",
+                "Un remitente de un dominio que verificaste con tu proveedor de correo, p. ej. `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -978,13 +958,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "Nunca despliegues con un SIGNING_SECRET de ejemplo",
-          "body": "SIGNING_SECRET firma los JWT de comercios y socios, los tokens de conversión del cliente y deriva las claves AES-256-GCM para los números fiscales W-9/W-8BEN cifrados y las credenciales de pago BYOK. El entorno de producción de OpenFiliate rechaza secretos débiles o marcadores por defecto en orígenes públicos."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "Copias de seguridad y actualizaciones",
@@ -995,7 +969,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Copia de seguridad de la base de datos y del libro mayor",
           "paragraphs": [
             "Tus datos están en dos sitios: la base de datos D1 (programas, socios, clics, ventas, configuración) y un Durable Object por programa y modo que guarda el libro mayor (saldos y asientos contables). D1 Time Travel y `wrangler d1 export` solo cubren la base de datos D1, **no** los Durable Objects del libro mayor. Haz copia de seguridad de ambos.",
-            "El paquete de exportación (`GET /v1/export-bundle`) contiene los datos de D1 y el estado completo del libro mayor de cada programa, en modo live y test. Necesita una clave secreta de todo el espacio de trabajo con `developers:write`, `ledger:read`, `payouts:execute`; guarda el archivo en un lugar privado, ya que contiene datos personales. Programa ambas exportaciones (por ejemplo, un job de CI diario) y ejecútalas antes de cada actualización. D1 Time Travel puede restaurar la base de datos a cualquier minuto de los últimos 30 días; para restaurar un libro mayor necesitas el paquete de exportación (impórtalo en una instancia nueva o en OpenFiliate Cloud)."
+            "El paquete de exportación (`GET /v1/export-bundle`) contiene los datos de D1 y el estado completo del libro mayor de cada programa, en modo live y test. Necesita una clave secreta de todo el espacio de trabajo con `developers:write`, `ledger:read`, `payouts:execute`; guarda el archivo en un lugar privado, ya que contiene datos personales. Programa ambas exportaciones (por ejemplo, un job de CI diario) y ejecútalas antes de cada actualización. D1 Time Travel puede restaurar la base de datos a cualquier minuto de los últimos 30 días. El paquete de exportación se puede importar en OpenFiliate Cloud. Una instancia autoalojada no tiene importación, así que no puede restaurar un libro mayor a partir de este archivo. El paquete no incluye contraseñas, identificaciones fiscales, datos de pago, claves de proveedores ni secretos de webhook."
           ]
         },
         "upgrade-steps": {
@@ -1024,9 +998,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Los identificadores de los socios y los códigos promocionales no cambian, así que los enlaces y códigos ya compartidos siguen funcionando. Los registros de socios importados nunca incluyen contraseñas: los socios vuelven a iniciar sesión con un enlace enviado por correo."
           ],
           "steps": [
-            "En tu instancia, crea una clave secreta de todo el espacio de trabajo con `developers:write` en **Configuración** → **Desarrolladores**.",
+            "En tu instancia, crea una clave secreta de producción de todo el espacio de trabajo con `developers:write`, `ledger:read` y `payouts:execute` en **Configuración** → **Desarrolladores**.",
             "Exporta: `GET /v1/export-bundle` devuelve programas, socios, enlaces, códigos promocionales, ventas y los saldos del libro mayor de cada programa, con una suma de verificación.",
-            "Crea tu espacio de trabajo en OpenFiliate Cloud y una clave de propietario allí, y luego importa el archivo con `POST /control/orgs/{orgId}/import-oss`. La importación comprueba la suma de verificación y se puede repetir sin riesgo.",
+            "Crea tu espacio de trabajo en OpenFiliate Cloud y una clave de propietario allí, y luego importa el archivo con `POST /control/orgs/{orgId}/import-oss`. La importación comprueba la suma de verificación. El archivo puede ocupar hasta 2 MB, y tu plan de Cloud debe permitir el número de programas y automatizaciones que contiene. Repetir la importación no crea duplicados. Se rechaza si Cloud ya tiene ventas o pagos más recientes.",
             "Revisa el espacio de trabajo importado (socios, saldos, una venta de prueba en modo de prueba) y luego apunta tu dominio de seguimiento o de enlaces cortos a OpenFiliate Cloud (consulta [Dominios personalizados]({{DOCS_ORIGIN}}/domains))."
           ]
         }
@@ -1055,7 +1029,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "Endpoints entrantes de webhooks de facturación y tiendas de apps (Autoalojado)",
           "paragraphs": [
-            "Registra las URLs de webhooks autoalojados dentro del panel de cada pasarela de pagos o tienda de aplicaciones y guarda el secreto de firma correspondiente en la configuración de tu Programa en `/app`:"
+            "Registra las URLs de webhooks autoalojados dentro del panel de cada pasarela de pagos o tienda de aplicaciones y guarda el secreto de firma correspondiente en la consola, en **Configuración** → **Desarrolladores** (donde la guía de un proveedor diga **Integraciones**, usa esta página):"
           ],
           "table": {
             "headers": [
@@ -1083,6 +1057,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / HMAC-SHA256 `X-Signature`"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "Usuario y contraseña (autenticación básica)"
               ],
               [
                 "Apple App Store V2",
@@ -1121,7 +1100,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. O que você precisa",
           "paragraphs": [
-            "Node.js 22.18 ou mais recente, pnpm 10 ou mais recente e uma conta Cloudflare no plano Workers Paid (necessário para Durable Objects, Queues e Workflows). Tudo roda na sua conta Cloudflare: um Worker, um banco de dados D1, três Durable Objects, um bucket R2, um namespace KV, uma fila e o Workers AI. Não há servidor nem banco de dados para você manter."
+            "Node.js 22.18 ou mais recente, a versão do pnpm indicada em `package.json` e uma conta Cloudflare no plano Workers Paid (necessário para Durable Objects, Queues e Workflows). Tudo roda na sua conta Cloudflare: um Worker, um banco de dados D1, três Durable Objects, um bucket R2, um namespace KV, uma fila e o Workers AI. Não há servidor nem banco de dados para você manter."
           ]
         },
         "deploy-cloudflare": {
@@ -1153,16 +1132,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "O repositório inclui uma CLI de bootstrap que não está publicada no npm. Execute-a a partir do seu clone com `node cli/create-openfiliate/src/cli.mjs <command>`: `doctor` verifica sua versão do Node.js e se há uma CLI da Cloudflare (`cf` ou `wrangler`) disponível, e `export` / `import-cloud` transferem seus dados (veja [Backups e atualizações]({{DOCS_ORIGIN}}/oss/backups-upgrades)). O comando `init` cria um projeto independente que depende do pacote `@openfiliate/self-host`, que ainda não foi publicado; por isso, faça o deploy a partir do repositório, como descrito acima."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "Instalação a partir do repositório no GitHub",
-          "body": "A hospedagem própria roda a partir de um clone do repositório público no GitHub, [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). Os pacotes `create-openfiliate` e `@openfiliate/self-host` não estão publicados no npm, então siga os passos do repositório abaixo. A CLI para desenvolvedores que conecta seus apps está no npm como `@openfiliate/cli`."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Implantação em Produção na Cloudflare (CLI `cf` e `wrangler.jsonc`)",
+      "title": "Implantar em produção na Cloudflare",
       "shortTitle": "Deploy na Cloudflare",
       "summary": "Implantação passo a passo em produção usando `cloudflare.config.ts` (`cf deploy`) ou `wrangler.jsonc` (`wrangler deploy`), incluindo D1, R2, Queues, Workflows e domínios personalizados.",
       "sections": {
@@ -1207,13 +1180,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "Opcional",
-                "Buffer assíncrono de ingestão de cliques e webhooks com proteção de fila dead-letter (`*-dlq`)."
+                "Executa importações de plataformas em segundo plano e registra eventos no log de atividades, com uma fila dead-letter (`*-dlq`)."
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "Bucket R2 e KV",
                 "Opcional",
-                "Armazenamento dos criativos do media kit e cache na edge, de baixa latência, para links curtos e configurações."
+                "O R2 armazena os arquivos do mídia kit. O namespace KV está reservado para cache e ainda não é usado."
               ],
               [
                 "`AI`",
@@ -1234,14 +1207,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "Variáveis de Ambiente, Segredos e Blindagem de Segurança no Dia 1",
+      "title": "Variáveis de ambiente, segredos e segurança",
       "shortTitle": "Segredos e Blindagem",
       "summary": "Referência completa das variáveis de SelfHostEnv e verificações de segurança obrigatórias em produção antes de expor sua instância auto-hospedada ao tráfego público da internet.",
       "sections": {
         "env-reference": {
           "heading": "Referência Completa de Segredos e Variáveis do `SelfHostEnv`",
           "paragraphs": [
-            "Mantenha segredos fora dos arquivos de configuração: com Wrangler, use `npx wrangler secret put NAME`; com `cf`, liste-os em um `.env.production` ignorado pelo Git e passe-o com `cf deploy --secrets-file .env.production`. Configurações comuns (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) vão em `vars` no `wrangler.jsonc`, ou no ambiente do seu shell quando você executar `cf deploy`. Nunca coloque segredos em `vars`:"
+            "Mantenha segredos fora dos arquivos de configuração: com Wrangler, use `npx wrangler secret put NAME`; com `cf`, liste-os em um `.env.production` ignorado pelo Git e passe-o com `cf deploy --secrets-file .env.production`. Configurações comuns (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) vão em `vars` no `wrangler.jsonc`. Com `cf`, defina `OF_PUBLIC_ORIGIN` no seu shell, coloque `EMAIL_FROM` em `.env.production` e altere `BRAND_NAME` em `cloudflare.config.ts`. Nunca coloque segredos em `vars`:"
           ],
           "table": {
             "headers": [
@@ -1287,8 +1260,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "Opcional (texto)",
-                "Remetente verificado, por exemplo `Acme Partners <partners@yourdomain.com>`."
+                "Obrigatório com `RESEND_API_KEY` (texto)",
+                "Um remetente em um domínio que você verificou no seu provedor de e-mail, por exemplo `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -1348,13 +1321,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "Nunca Implante com um SIGNING_SECRET de Exemplo",
-          "body": "O SIGNING_SECRET assina JWTs de lojistas/parceiros e tokens de conversão do cliente, além de derivar chaves AES-256-GCM para TINs criptografados de W-9/W-8BEN e credenciais de repasse BYOK. O runtime de produção do OpenFiliate rejeita segredos fracos ou valores padrão de exemplo em origens públicas."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "Backups e Upgrades",
@@ -1365,7 +1332,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "Faça backup do banco de dados e do ledger",
           "paragraphs": [
             "Seus dados ficam em dois lugares: o banco de dados D1 (programas, parceiros, cliques, vendas, configurações) e um Durable Object por programa e modo que guarda o ledger (saldos e lançamentos contábeis). O D1 Time Travel e o `wrangler d1 export` cobrem apenas o banco de dados D1, **não** os Durable Objects do ledger. Faça backup dos dois.",
-            "O pacote de exportação (`GET /v1/export-bundle`) contém os dados do D1 mais o estado completo do ledger de cada programa, em produção e em teste. Ele exige uma chave secreta válida para todo o workspace com `developers:write`, `ledger:read`, `payouts:execute`; guarde o arquivo em local privado, pois ele contém dados pessoais. Execute as duas exportações de forma agendada (por exemplo, um job diário de CI) e antes de cada upgrade. O D1 Time Travel pode restaurar o banco de dados para qualquer minuto dos últimos 30 dias; restaurar um ledger exige o pacote de exportação (importe-o em uma nova instância ou no OpenFiliate Cloud)."
+            "O pacote de exportação (`GET /v1/export-bundle`) contém os dados do D1 mais o estado completo do ledger de cada programa, em produção e em teste. Ele exige uma chave secreta válida para todo o workspace com `developers:write`, `ledger:read`, `payouts:execute`; guarde o arquivo em local privado, pois ele contém dados pessoais. Execute as duas exportações de forma agendada (por exemplo, um job diário de CI) e antes de cada upgrade. O D1 Time Travel pode restaurar o banco de dados para qualquer minuto dos últimos 30 dias. O pacote de exportação pode ser importado no OpenFiliate Cloud. Uma instância auto-hospedada não tem importação, então não consegue restaurar um ledger a partir desse arquivo. O pacote não inclui senhas, identificações fiscais, dados de pagamento, chaves de provedores nem segredos de webhook."
           ]
         },
         "upgrade-steps": {
@@ -1394,9 +1361,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "Os identificadores dos parceiros e os cupons continuam os mesmos, então links e códigos já compartilhados continuam funcionando. Os registros de parceiros importados nunca trazem senhas: os parceiros entram de novo com um link enviado por e-mail."
           ],
           "steps": [
-            "Na sua instância, crie uma chave secreta válida para todo o workspace com `developers:write` em **Configurações** → **Desenvolvedores**.",
+            "Na sua instância, crie uma chave secreta de produção, válida para todo o workspace com `developers:write`, `ledger:read` e `payouts:execute` em **Configurações** → **Desenvolvedores**.",
             "Exporte: `GET /v1/export-bundle` retorna programas, parceiros, links, cupons, vendas e os saldos do ledger de cada programa, com um checksum.",
-            "Crie seu workspace no OpenFiliate Cloud e uma chave de proprietário lá, depois importe o arquivo com `POST /control/orgs/{orgId}/import-oss`. A importação confere o checksum e pode ser repetida com segurança.",
+            "Crie seu workspace no OpenFiliate Cloud e uma chave de proprietário lá, depois importe o arquivo com `POST /control/orgs/{orgId}/import-oss`. A importação confere o checksum. O arquivo pode ter até 2 MB, e seu plano do Cloud precisa permitir a quantidade de programas e automações que ele contém. Repetir a importação não cria duplicatas. Ela é recusada se o Cloud já tiver vendas ou repasses mais recentes.",
             "Confira o workspace importado (parceiros, saldos, uma venda de teste no modo de teste) e depois aponte seu domínio de rastreamento ou de links curtos para o OpenFiliate Cloud (veja [Domínios personalizados]({{DOCS_ORIGIN}}/domains))."
           ]
         }
@@ -1425,7 +1392,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "Endpoints Auto-Hospedados de Webhooks de Billing e Lojas de Apps",
           "paragraphs": [
-            "Registre as URLs de webhook da sua instância auto-hospedada no painel de cada provedor de cobrança ou loja de aplicativos e salve o segredo de assinatura correspondente nas configurações do seu Programa em `/app`:"
+            "Registre as URLs de webhook da sua instância auto-hospedada no painel de cada provedor de cobrança ou loja de aplicativos e salve o segredo de assinatura correspondente no console em **Configurações** → **Desenvolvedores** (onde um guia de provedor diz **Integrações**, use esta página):"
           ],
           "table": {
             "headers": [
@@ -1453,6 +1420,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / `X-Signature` HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "Nome de usuário e senha (autenticação básica)"
               ],
               [
                 "Apple App Store V2",
@@ -1491,7 +1463,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. 必要なもの",
           "paragraphs": [
-            "Node.js 22.18 以降、pnpm 10 以降、そして Workers Paid プランの Cloudflare アカウント（Durable Objects、Queues、Workflows に必要です）。すべてがお使いの Cloudflare アカウント内で動作します。Worker、D1 データベース、3 つの Durable Objects、R2 バケット、KV 名前空間、キュー、Workers AI です。自分で運用するサーバーやデータベースはありません。"
+            "Node.js 22.18 以降、`package.json` に記載されたバージョンの pnpm、そして Workers Paid プランの Cloudflare アカウント（Durable Objects、Queues、Workflows に必要です）。すべてがお使いの Cloudflare アカウント内で動作します。Worker、D1 データベース、3 つの Durable Objects、R2 バケット、KV 名前空間、キュー、Workers AI です。自分で運用するサーバーやデータベースはありません。"
           ]
         },
         "deploy-cloudflare": {
@@ -1523,16 +1495,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "リポジトリには、npm に公開されていないブートストラップ CLI が含まれています。クローンしたリポジトリで `node cli/create-openfiliate/src/cli.mjs <command>` として実行します。`doctor` は Node.js のバージョンと Cloudflare CLI（`cf` または `wrangler`）が使えるかを確認し、`export` / `import-cloud` はデータを移行します（[バックアップとアップグレード]({{DOCS_ORIGIN}}/oss/backups-upgrades)を参照）。`init` コマンドはまだ公開されていない `@openfiliate/self-host` パッケージに依存するスタンドアロンのプロジェクトを生成するため、上記のとおりリポジトリからデプロイしてください。"
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "GitHub リポジトリからインストール",
-          "body": "セルフホストは、公開 GitHub リポジトリ [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) のクローンから実行します。`create-openfiliate` と `@openfiliate/self-host` パッケージは npm に公開されていないため、以下のリポジトリの手順に従ってください。アプリを接続するための開発者向け CLI は、npm で `@openfiliate/cli` として公開されています。"
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Cloudflare への本番デプロイ（`cf` CLI & `wrangler.jsonc`）",
+      "title": "Cloudflare の本番環境にデプロイする",
       "shortTitle": "Cloudflare デプロイ",
       "summary": "`cloudflare.config.ts`（`cf deploy`）または `wrangler.jsonc`（`wrangler deploy`）を使った本番デプロイの手順を、D1、R2、Queues、Workflows、独自ドメインを含めて順に説明します。",
       "sections": {
@@ -1577,13 +1543,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "任意",
-                "デッドレターキュー（`*-dlq`）で保護された、クリック／Webhook 取り込み用の非同期バッファ。"
+                "プラットフォームからのインポートをバックグラウンドで実行し、イベントをアクティビティログに記録します。デッドレターキュー（`*-dlq`）があります。"
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "R2 バケット & KV",
                 "任意",
-                "メディアキットの素材保存と、短縮リンク／設定の低遅延エッジキャッシュ。"
+                "R2 には素材キットのファイルを保存します。KV 名前空間はキャッシュ用に確保されており、まだ使用されていません。"
               ],
               [
                 "`AI`",
@@ -1604,14 +1570,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "環境変数、シークレット、Day-1 セキュリティ強化",
+      "title": "環境変数、シークレット、セキュリティ",
       "shortTitle": "シークレットとセキュリティ強化",
       "summary": "SelfHostEnv 変数の完全なリファレンスと、セルフホスト環境をインターネットに公開する前に必ず行う本番セキュリティチェックです。",
       "sections": {
         "env-reference": {
           "heading": "`SelfHostEnv` シークレットと変数の完全リファレンス",
           "paragraphs": [
-            "シークレットは設定ファイルに書かないでください。Wrangler では `npx wrangler secret put NAME` を使います。`cf` では Git 管理外の `.env.production` に記載し、`cf deploy --secrets-file .env.production` で渡します。通常の設定（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）は `wrangler.jsonc` の `vars` に書くか、`cf deploy` を実行するシェル環境で設定します。シークレットは絶対に `vars` に入れないでください："
+            "シークレットは設定ファイルに書かないでください。Wrangler では `npx wrangler secret put NAME` を使います。`cf` では Git 管理外の `.env.production` に記載し、`cf deploy --secrets-file .env.production` で渡します。通常の設定（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）は `wrangler.jsonc` の `vars` に書きます。`cf` では、`OF_PUBLIC_ORIGIN` をシェルで設定し、`EMAIL_FROM` を `.env.production` に書き、`BRAND_NAME` を `cloudflare.config.ts` で変更します。シークレットは絶対に `vars` に入れないでください："
           ],
           "table": {
             "headers": [
@@ -1657,8 +1623,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "任意（テキスト）",
-                "認証済みの送信元（例：`Acme Partners <partners@yourdomain.com>`）。"
+                "`RESEND_API_KEY` を使う場合は必須（テキスト）",
+                "メールプロバイダーで認証したドメインの送信元（例：`Acme Partners <partners@yourdomain.com>`）。"
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -1718,13 +1684,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "プレースホルダーの SIGNING_SECRET のままデプロイしないでください",
-          "body": "SIGNING_SECRET はマーチャント／パートナーの JWT とクライアントのコンバージョントークンに署名し、暗号化された W-9/W-8BEN の TIN と BYOK 送金用認証情報のための AES-256-GCM 鍵を導出します。OpenFiliate の本番ランタイムは、公開オリジン上の弱いシークレットやデフォルトのプレースホルダーを拒否します。"
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "バックアップとアップグレード",
@@ -1735,7 +1695,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "データベースと台帳をバックアップする",
           "paragraphs": [
             "データは 2 か所にあります。D1 データベース（プログラム、パートナー、クリック、売上、設定）と、プログラムとモードごとに 1 つずつあり台帳（残高と仕訳）を保持する Durable Object です。D1 Time Travel と `wrangler d1 export` の対象は D1 データベースだけで、台帳の Durable Objects は**含まれません**。両方をバックアップしてください。",
-            "エクスポートバンドル（`GET /v1/export-bundle`）には、D1 のデータに加えて、全プログラムの台帳の完全な状態（本番とテストの両方）が含まれます。`developers:write`, `ledger:read`, `payouts:execute` を持つワークスペース全体のシークレットキーが必要です。個人データを含むため、ファイルは非公開の場所に保管してください。両方のエクスポートを定期的に（例：毎日の CI ジョブで）実行し、アップグレードの前にも必ず実行してください。D1 Time Travel では過去 30 日間の任意の時点（分単位）にデータベースを復元できます。台帳の復元にはエクスポートバンドルが必要です（新しいインスタンスまたは OpenFiliate Cloud にインポートします）。"
+            "エクスポートバンドル（`GET /v1/export-bundle`）には、D1 のデータに加えて、全プログラムの台帳の完全な状態（本番とテストの両方）が含まれます。`developers:write`, `ledger:read`, `payouts:execute` を持つワークスペース全体のシークレットキーが必要です。個人データを含むため、ファイルは非公開の場所に保管してください。両方のエクスポートを定期的に（例：毎日の CI ジョブで）実行し、アップグレードの前にも必ず実行してください。D1 Time Travel では過去 30 日間の任意の時点（分単位）にデータベースを復元できます。エクスポートバンドルは OpenFiliate Cloud にインポートできます。セルフホストのインスタンスにはインポート機能がないため、このファイルから台帳を復元することはできません。バンドルには、パスワード、納税者番号、支払い先情報、プロバイダーのキー、Webhook シークレットは含まれません。"
           ]
         },
         "upgrade-steps": {
@@ -1764,9 +1724,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "パートナーのハンドルとプロモコードは変わらないため、すでに共有したリンクやコードは引き続き機能します。インポートされたパートナーのレコードにパスワードは含まれません。パートナーはメールで届くリンクから再度サインインします。"
           ],
           "steps": [
-            "自分のインスタンスで、**設定** → **開発者** から `developers:write` を持つワークスペース全体のシークレットキーを作成します。",
+            "自分のインスタンスで、**設定** → **開発者** から `developers:write`、`ledger:read`、`payouts:execute` を持つワークスペース全体の本番用シークレットキーを作成します。",
             "エクスポート：`GET /v1/export-bundle` は、プログラム、パートナー、リンク、プロモコード、売上、全プログラムの台帳残高をチェックサム付きで返します。",
-            "OpenFiliate Cloud のワークスペースと、そこでのオーナーキーを作成し、`POST /control/orgs/{orgId}/import-oss` でファイルをインポートします。インポート時にチェックサムが検証され、何度実行しても安全です。",
+            "OpenFiliate Cloud のワークスペースと、そこでのオーナーキーを作成し、`POST /control/orgs/{orgId}/import-oss` でファイルをインポートします。インポート時にチェックサムが検証されます。ファイルは最大 2 MB で、含まれるプログラムと自動化の数が Cloud プランの上限内である必要があります。繰り返し実行しても重複は作成されません。Cloud 側にすでにより新しい売上や支払いがある場合、インポートは拒否されます。",
             "インポートしたワークスペース（パートナー、残高、テストモードでのテスト売上）を確認してから、トラッキング用または短縮リンク用のドメインを OpenFiliate Cloud に向けます（[独自ドメイン]({{DOCS_ORIGIN}}/domains) を参照）。"
           ]
         }
@@ -1795,7 +1755,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "セルフホスト環境の決済・アプリストア受信 Webhook エンドポイント一覧",
           "paragraphs": [
-            "各決済プロバイダやアプリストアの管理画面にセルフホスト環境の Webhook URL を登録し、対応する署名シークレットを `/app` コンソールのプログラム設定に保存してください："
+            "各決済プロバイダやアプリストアの管理画面にセルフホスト環境の Webhook URL を登録し、対応する署名シークレットを コンソールの **設定** → **開発者** に保存してください（決済サービスのガイドに **連携** と書かれている場合は、このページを使ってください）："
           ],
           "table": {
             "headers": [
@@ -1823,6 +1783,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / `X-Signature` HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "ユーザー名とパスワード（Basic 認証）"
               ],
               [
                 "Apple App Store V2",
@@ -1861,7 +1826,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. 준비물",
           "paragraphs": [
-            "Node.js 22.18 이상, pnpm 10 이상, 그리고 Workers Paid 플랜의 Cloudflare 계정이 필요합니다(Durable Objects, Queues, Workflows에 필요). 모든 것이 여러분의 Cloudflare 계정 안에서 실행됩니다. Worker, D1 데이터베이스, Durable Objects 3개, R2 버킷, KV 네임스페이스, 큐, Workers AI가 사용됩니다. 직접 운영해야 할 서버나 데이터베이스는 없습니다."
+            "Node.js 22.18 이상, `package.json`에 지정된 버전의 pnpm, 그리고 Workers Paid 플랜의 Cloudflare 계정이 필요합니다(Durable Objects, Queues, Workflows에 필요). 모든 것이 여러분의 Cloudflare 계정 안에서 실행됩니다. Worker, D1 데이터베이스, Durable Objects 3개, R2 버킷, KV 네임스페이스, 큐, Workers AI가 사용됩니다. 직접 운영해야 할 서버나 데이터베이스는 없습니다."
           ]
         },
         "deploy-cloudflare": {
@@ -1893,16 +1858,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "저장소에는 npm에 게시되지 않은 부트스트랩 CLI가 들어 있습니다. 클론한 저장소에서 `node cli/create-openfiliate/src/cli.mjs <command>`로 실행하세요. `doctor`는 Node.js 버전과 Cloudflare CLI(`cf` 또는 `wrangler`) 사용 가능 여부를 확인하고, `export` / `import-cloud`는 데이터를 옮깁니다([백업 및 업그레이드]({{DOCS_ORIGIN}}/oss/backups-upgrades) 참고). `init` 명령은 아직 게시되지 않은 `@openfiliate/self-host` 패키지에 의존하는 독립 프로젝트를 만들므로, 위에 설명한 대로 저장소에서 배포하세요."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "GitHub 저장소에서 설치",
-          "body": "셀프 호스팅은 공개 GitHub 저장소 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate)를 클론해서 실행합니다. `create-openfiliate`와 `@openfiliate/self-host` 패키지는 npm에 게시되어 있지 않으므로 아래 저장소 단계를 따르세요. 앱을 연결하는 개발자 CLI는 npm에 `@openfiliate/cli`로 게시되어 있습니다."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "Cloudflare 프로덕션 배포 (`cf` CLI 및 `wrangler.jsonc`)",
+      "title": "Cloudflare 프로덕션에 배포하기",
       "shortTitle": "Cloudflare 배포",
       "summary": "`cloudflare.config.ts`(`cf deploy`) 또는 `wrangler.jsonc`(`wrangler deploy`)를 사용해 D1, R2, Queues, Workflows, 커스텀 도메인을 포함한 프로덕션 환경을 단계별로 배포합니다.",
       "sections": {
@@ -1947,13 +1906,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "선택",
-                "데드레터 큐(`*-dlq`)로 보호되는 비동기 클릭/웹훅 수집 버퍼."
+                "플랫폼 가져오기를 백그라운드에서 실행하고 활동 로그에 이벤트를 기록하며, 데드레터 큐(`*-dlq`)가 있습니다."
               ],
               [
                 "`ASSETS_R2` & `CACHE_KV`",
                 "R2 버킷 및 KV",
                 "선택",
-                "미디어 킷 크리에이티브 저장소와 저지연 단축 링크 / 설정 엣지 캐싱."
+                "R2에는 미디어 키트 파일이 저장됩니다. KV 네임스페이스는 캐싱용으로 예약되어 있으며 아직 사용되지 않습니다."
               ],
               [
                 "`AI`",
@@ -1974,14 +1933,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "환경 변수, 시크릿 및 Day-1 보안 강화",
+      "title": "환경 변수, 시크릿 및 보안",
       "shortTitle": "시크릿 및 보안 강화",
       "summary": "SelfHostEnv 변수 전체 레퍼런스와, 셀프 호스팅 인스턴스를 퍼블릭 인터넷 트래픽에 노출하기 전에 반드시 거쳐야 할 프로덕션 보안 점검 항목입니다.",
       "sections": {
         "env-reference": {
           "heading": "전체 `SelfHostEnv` 시크릿 및 변수 레퍼런스",
           "paragraphs": [
-            "시크릿은 설정 파일에 넣지 마세요. Wrangler에서는 `npx wrangler secret put NAME`을 사용하고, `cf`에서는 Git 무시 대상인 `.env.production`에 적은 뒤 `cf deploy --secrets-file .env.production`으로 전달합니다. 일반 설정(`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`)은 `wrangler.jsonc`의 `vars`에 넣거나, `cf deploy`를 실행할 때 셸 환경에 설정합니다. 시크릿은 절대 `vars`에 넣지 마세요:"
+            "시크릿은 설정 파일에 넣지 마세요. Wrangler에서는 `npx wrangler secret put NAME`을 사용하고, `cf`에서는 Git 무시 대상인 `.env.production`에 적은 뒤 `cf deploy --secrets-file .env.production`으로 전달합니다. 일반 설정(`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`)은 `wrangler.jsonc`의 `vars`에 넣습니다. `cf`에서는 `OF_PUBLIC_ORIGIN`을 셸에 설정하고, `EMAIL_FROM`을 `.env.production`에 넣고, `BRAND_NAME`은 `cloudflare.config.ts`에서 변경합니다. 시크릿은 절대 `vars`에 넣지 마세요:"
           ],
           "table": {
             "headers": [
@@ -2027,8 +1986,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "선택 (텍스트)",
-                "검증된 발신자, 예: `Acme Partners <partners@yourdomain.com>`."
+                "`RESEND_API_KEY` 사용 시 필수(텍스트)",
+                "이메일 제공업체에서 인증한 도메인의 발신자, 예: `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -2088,13 +2047,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "절대 플레이스홀더 SIGNING_SECRET으로 배포하지 마세요",
-          "body": "SIGNING_SECRET은 머천트/파트너 JWT와 클라이언트 전환 토큰에 서명하며, 암호화된 W-9/W-8BEN 납세자 번호(TIN)와 BYOK 정산 자격 증명을 위한 AES-256-GCM 키를 파생합니다. OpenFiliate 프로덕션 런타임은 퍼블릭 오리진에서 취약하거나 기본값인 플레이스홀더 시크릿을 거부합니다."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "백업 및 업그레이드",
@@ -2105,7 +2058,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "데이터베이스와 원장 백업",
           "paragraphs": [
             "데이터는 두 곳에 있습니다. D1 데이터베이스(프로그램, 파트너, 클릭, 판매, 설정)와, 프로그램 및 모드마다 하나씩 있으며 원장(잔액과 분개)을 보관하는 Durable Object입니다. D1 Time Travel과 `wrangler d1 export`는 D1 데이터베이스만 다루며 원장 Durable Objects는 **포함하지 않습니다**. 둘 다 백업하세요.",
-            "내보내기 번들(`GET /v1/export-bundle`)에는 D1 데이터와 모든 프로그램의 전체 원장 상태(라이브와 테스트 모두)가 들어 있습니다. `developers:write`, `ledger:read`, `payouts:execute` 권한이 있는 워크스페이스 전체 시크릿 키가 필요합니다. 개인 데이터가 담겨 있으므로 파일은 비공개 장소에 보관하세요. 두 가지 내보내기를 정기적으로(예: 매일 실행되는 CI 작업) 그리고 업그레이드할 때마다 그 전에 실행하세요. D1 Time Travel은 최근 30일 이내의 어느 분 단위 시점으로든 데이터베이스를 복원할 수 있습니다. 원장을 복원하려면 내보내기 번들이 필요합니다(새 인스턴스나 OpenFiliate Cloud로 가져오기)."
+            "내보내기 번들(`GET /v1/export-bundle`)에는 D1 데이터와 모든 프로그램의 전체 원장 상태(라이브와 테스트 모두)가 들어 있습니다. `developers:write`, `ledger:read`, `payouts:execute` 권한이 있는 워크스페이스 전체 시크릿 키가 필요합니다. 개인 데이터가 담겨 있으므로 파일은 비공개 장소에 보관하세요. 두 가지 내보내기를 정기적으로(예: 매일 실행되는 CI 작업) 그리고 업그레이드할 때마다 그 전에 실행하세요. D1 Time Travel은 최근 30일 이내의 어느 분 단위 시점으로든 데이터베이스를 복원할 수 있습니다. 내보내기 번들은 OpenFiliate Cloud로 가져올 수 있습니다. 셀프 호스팅 인스턴스에는 가져오기 기능이 없으므로 이 파일로 원장을 복원할 수 없습니다. 번들에는 비밀번호, 납세자 번호, 지급 정보, 제공업체 키, 웹훅 시크릿이 포함되지 않습니다."
           ]
         },
         "upgrade-steps": {
@@ -2134,9 +2087,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "파트너 핸들과 프로모션 코드가 그대로 유지되므로 이미 공유한 링크와 코드는 계속 작동합니다. 가져온 파트너 레코드에는 비밀번호가 포함되지 않으며, 파트너는 이메일로 받은 링크로 다시 로그인합니다."
           ],
           "steps": [
-            "인스턴스의 **설정** → **개발자**에서 `developers:write` 권한이 있는 워크스페이스 전체 시크릿 키를 만듭니다.",
+            "인스턴스의 **설정** → **개발자**에서 `developers:write`, `ledger:read`, `payouts:execute` 권한이 있는 워크스페이스 전체 라이브 시크릿 키를 만듭니다.",
             "내보내기: `GET /v1/export-bundle`은 프로그램, 파트너, 링크, 프로모션 코드, 판매, 모든 프로그램의 원장 잔액을 체크섬과 함께 반환합니다.",
-            "OpenFiliate Cloud 워크스페이스와 그곳의 소유자 키를 만든 다음, `POST /control/orgs/{orgId}/import-oss`로 파일을 가져옵니다. 가져오기는 체크섬을 확인하며 반복해서 실행해도 안전합니다.",
+            "OpenFiliate Cloud 워크스페이스와 그곳의 소유자 키를 만든 다음, `POST /control/orgs/{orgId}/import-oss`로 파일을 가져옵니다. 가져오기는 체크섬을 확인합니다. 파일은 최대 2 MB까지 가능하며, 파일에 담긴 프로그램과 자동화 수가 Cloud 요금제에서 허용되어야 합니다. 반복해서 실행해도 중복이 생기지 않습니다. Cloud에 더 최신 판매나 지급이 이미 있으면 가져오기가 거부됩니다.",
             "가져온 워크스페이스(파트너, 잔액, 테스트 모드의 테스트 판매)를 확인한 다음, 트래킹 또는 단축 링크 도메인을 OpenFiliate Cloud로 연결하세요([커스텀 도메인]({{DOCS_ORIGIN}}/domains) 참고)."
           ]
         }
@@ -2165,7 +2118,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "셀프 호스팅 인바운드 결제 및 앱 스토어 웹훅 엔드포인트",
           "paragraphs": [
-            "각 결제 대행사 또는 앱 스토어 대시보드에 셀프 호스팅 웹훅 URL을 등록하고, `/app`의 프로그램 설정에 일치하는 서명 시크릿을 저장하세요:"
+            "각 결제 대행사 또는 앱 스토어 대시보드에 셀프 호스팅 웹훅 URL을 등록하고, 콘솔의 **설정** → **개발자**에 일치하는 서명 시크릿을 저장하세요(결제 서비스 가이드에 **연동**이라고 되어 있으면 이 페이지를 사용하세요):"
           ],
           "table": {
             "headers": [
@@ -2193,6 +2146,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / `X-Signature` HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "사용자 이름과 비밀번호(기본 인증)"
               ],
               [
                 "Apple App Store V2",
@@ -2231,7 +2189,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. 准备工作",
           "paragraphs": [
-            "Node.js 22.18 或更高版本、pnpm 10 或更高版本，以及一个开通了 Workers Paid 计划的 Cloudflare 账户（Durable Objects、Queues 和 Workflows 需要该计划）。所有组件都运行在你的 Cloudflare 账户中：一个 Worker、一个 D1 数据库、三个 Durable Objects、一个 R2 存储桶、一个 KV 命名空间、一个队列以及 Workers AI。你无需自己运行任何服务器或数据库。"
+            "Node.js 22.18 或更高版本、`package.json` 中指定的 pnpm 版本，以及一个开通了 Workers Paid 计划的 Cloudflare 账户（Durable Objects、Queues 和 Workflows 需要该计划）。所有组件都运行在你的 Cloudflare 账户中：一个 Worker、一个 D1 数据库、三个 Durable Objects、一个 R2 存储桶、一个 KV 命名空间、一个队列以及 Workers AI。你无需自己运行任何服务器或数据库。"
           ]
         },
         "deploy-cloudflare": {
@@ -2263,16 +2221,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "仓库中包含一个未发布到 npm 的引导 CLI。请在克隆的仓库中用 `node cli/create-openfiliate/src/cli.mjs <command>` 运行：`doctor` 检查 Node.js 版本以及是否可用 Cloudflare CLI（`cf` 或 `wrangler`），`export` / `import-cloud` 用于迁移数据（参见[备份与升级]({{DOCS_ORIGIN}}/oss/backups-upgrades)）。它的 `init` 命令会生成一个依赖 `@openfiliate/self-host` 软件包的独立项目，而该软件包尚未发布，因此请按上文所述从仓库部署。"
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "从 GitHub 仓库安装",
-          "body": "自托管通过克隆公开的 GitHub 仓库 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) 来运行。`create-openfiliate` 和 `@openfiliate/self-host` 软件包没有发布到 npm，因此请按照下方的仓库步骤操作。用于接入应用的开发者 CLI 已在 npm 上以 `@openfiliate/cli` 发布。"
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "在 Cloudflare 上进行生产部署（`cf` CLI 与 `wrangler.jsonc`）",
+      "title": "在 Cloudflare 上部署到生产环境",
       "shortTitle": "Cloudflare 部署",
       "summary": "使用 `cloudflare.config.ts`（`cf deploy`）或 `wrangler.jsonc`（`wrangler deploy`）逐步完成生产部署，涵盖 D1、R2、Queues、Workflows 和自定义域名。",
       "sections": {
@@ -2317,13 +2269,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "可选",
-                "异步的点击/Webhook 写入缓冲，带死信队列（`*-dlq`）保护。"
+                "在后台运行平台导入，并将事件记录到活动日志，带死信队列（`*-dlq`）。"
               ],
               [
                 "`ASSETS_R2` 与 `CACHE_KV`",
                 "R2 存储桶与 KV",
                 "可选",
-                "媒体素材包存储，以及低延迟的短链/配置边缘缓存。"
+                "R2 存储媒体资料包文件。KV 命名空间预留给缓存，目前尚未使用。"
               ],
               [
                 "`AI`",
@@ -2344,14 +2296,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "环境变量、密钥与首日安全加固",
+      "title": "环境变量、密钥与安全",
       "shortTitle": "密钥与安全加固",
       "summary": "SelfHostEnv 变量的完整参考，以及在将自托管实例开放给公网流量之前必须完成的生产安全检查。",
       "sections": {
         "env-reference": {
           "heading": "完整的 `SelfHostEnv` 密钥与变量参考",
           "paragraphs": [
-            "不要把密钥写进配置文件：使用 Wrangler 时运行 `npx wrangler secret put NAME`；使用 `cf` 时，把密钥列在被 Git 忽略的 `.env.production` 中，并通过 `cf deploy --secrets-file .env.production` 传入。普通设置（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）放在 `wrangler.jsonc` 的 `vars` 中，或在运行 `cf deploy` 时放在 shell 环境中。切勿把密钥放进 `vars`："
+            "不要把密钥写进配置文件：使用 Wrangler 时运行 `npx wrangler secret put NAME`；使用 `cf` 时，把密钥列在被 Git 忽略的 `.env.production` 中，并通过 `cf deploy --secrets-file .env.production` 传入。普通设置（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）放在 `wrangler.jsonc` 的 `vars` 中。使用 `cf` 时，在 shell 中设置 `OF_PUBLIC_ORIGIN`，把 `EMAIL_FROM` 放进 `.env.production`，并在 `cloudflare.config.ts` 中修改 `BRAND_NAME`。切勿把密钥放进 `vars`："
           ],
           "table": {
             "headers": [
@@ -2397,8 +2349,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "可选（文本）",
-                "已验证的发件人，例如 `Acme Partners <partners@yourdomain.com>`。"
+                "与 `RESEND_API_KEY` 一起使用时必填（文本）",
+                "发件人地址，其域名须已在你的邮件服务商处验证，例如 `Acme Partners <partners@yourdomain.com>`。"
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -2458,13 +2410,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "切勿使用占位 SIGNING_SECRET 部署",
-          "body": "SIGNING_SECRET 用于签发商家/合作伙伴 JWT 和客户端转化令牌，并派生 AES-256-GCM 密钥，用于加密 W-9/W-8BEN 纳税人识别号和 BYOK 打款凭证。OpenFiliate 的生产运行时会在公网域名上拒绝弱密钥或默认占位密钥。"
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "备份与升级",
@@ -2475,7 +2421,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "备份数据库和账本",
           "paragraphs": [
             "你的数据存放在两个地方：D1 数据库（计划、合作伙伴、点击、销售、设置），以及每个计划在每种模式下各一个、保存账本（余额和日记账分录）的 Durable Object。D1 Time Travel 和 `wrangler d1 export` 只覆盖 D1 数据库，**不**包括账本 Durable Objects。两者都要备份。",
-            "导出包（`GET /v1/export-bundle`）包含 D1 数据，以及每个计划正式和测试模式下完整的账本状态。它需要一个具有 `developers:write`, `ledger:read`, `payouts:execute` 权限的工作区级私密密钥；导出文件包含个人数据，请妥善私密保存。请定期运行这两种导出（例如每日 CI 任务），并在每次升级前运行。D1 Time Travel 可以把数据库恢复到过去 30 天内的任意一分钟；恢复账本则需要导出包（将其导入新实例或 OpenFiliate Cloud）。"
+            "导出包（`GET /v1/export-bundle`）包含 D1 数据，以及每个计划正式和测试模式下完整的账本状态。它需要一个具有 `developers:write`, `ledger:read`, `payouts:execute` 权限的工作区级私密密钥；导出文件包含个人数据，请妥善私密保存。请定期运行这两种导出（例如每日 CI 任务），并在每次升级前运行。D1 Time Travel 可以把数据库恢复到过去 30 天内的任意一分钟。导出包可以导入 OpenFiliate Cloud。自托管实例没有导入功能，因此无法用此文件恢复账本。导出包不包含密码、税号、收款信息、服务商密钥和 Webhook 密钥。"
           ]
         },
         "upgrade-steps": {
@@ -2504,9 +2450,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "合作伙伴的推荐标识和优惠码保持不变，因此已经分享出去的链接和优惠码会继续有效。导入的合作伙伴记录不包含密码：合作伙伴需通过邮件中的链接重新登录。"
           ],
           "steps": [
-            "在你的实例上，于 **设置** → **开发者** 中创建一个具有 `developers:write` 权限的工作区级私密密钥。",
+            "在你的实例上，于 **设置** → **开发者** 中创建一个具有 `developers:write`、`ledger:read` 和 `payouts:execute` 权限的正式环境工作区级私密密钥。",
             "导出：`GET /v1/export-bundle` 会返回计划、合作伙伴、链接、优惠码、销售以及每个计划的账本余额，并附带校验和。",
-            "创建你的 OpenFiliate Cloud 工作区，并在其中创建一个所有者密钥，然后用 `POST /control/orgs/{orgId}/import-oss` 导入文件。导入时会核对校验和，可以安全地重复执行。",
+            "创建你的 OpenFiliate Cloud 工作区，并在其中创建一个所有者密钥，然后用 `POST /control/orgs/{orgId}/import-oss` 导入文件。导入时会核对校验和。文件最大 2 MB，并且你的 Cloud 套餐必须允许文件中的计划和自动化数量。重复导入不会产生重复数据。如果 Cloud 中已有更新的销售或付款，导入会被拒绝。",
             "检查导入后的工作区（合作伙伴、余额，以及测试模式下的一笔测试销售），然后把你的追踪或短链域名指向 OpenFiliate Cloud（参见[自定义域名]({{DOCS_ORIGIN}}/domains)）。"
           ]
         }
@@ -2535,7 +2481,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "自托管入站计费与应用商店 Webhook 接收端点",
           "paragraphs": [
-            "请在对应的支付服务商或应用商店开发者后台注册您的自托管 Webhook URL，并在 `/app` 控制台的「推广计划设置」中保存匹配的签名验证密钥："
+            "请在对应的支付服务商或应用商店开发者后台注册您的自托管 Webhook URL，并在控制台的 **设置** → **开发者** 中保存匹配的签名密钥（如果服务商指南中写的是 **集成**，请使用此页面）："
           ],
           "table": {
             "headers": [
@@ -2563,6 +2509,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks 规范 / `X-Signature` HMAC-SHA256 验签"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "用户名和密码（基本身份验证）"
               ],
               [
                 "Apple App Store V2",
@@ -2601,7 +2552,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. 事前準備",
           "paragraphs": [
-            "Node.js 22.18 以上版本、pnpm 10 以上版本，以及一個已啟用 Workers Paid 方案的 Cloudflare 帳戶（Durable Objects、Queues 與 Workflows 都需要這個方案）。所有元件都在你的 Cloudflare 帳戶中執行：一個 Worker、一個 D1 資料庫、三個 Durable Objects、一個 R2 儲存貯體、一個 KV 命名空間、一個佇列以及 Workers AI。你不需要自行維運任何伺服器或資料庫。"
+            "Node.js 22.18 以上版本、`package.json` 中指定的 pnpm 版本，以及一個已啟用 Workers Paid 方案的 Cloudflare 帳戶（Durable Objects、Queues 與 Workflows 都需要這個方案）。所有元件都在你的 Cloudflare 帳戶中執行：一個 Worker、一個 D1 資料庫、三個 Durable Objects、一個 R2 儲存貯體、一個 KV 命名空間、一個佇列以及 Workers AI。你不需要自行維運任何伺服器或資料庫。"
           ]
         },
         "deploy-cloudflare": {
@@ -2633,16 +2584,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "儲存庫內含一個未發布到 npm 的引導 CLI。請在複製下來的儲存庫中以 `node cli/create-openfiliate/src/cli.mjs <command>` 執行：`doctor` 會檢查 Node.js 版本以及是否有可用的 Cloudflare CLI（`cf` 或 `wrangler`），`export` / `import-cloud` 則用來搬移資料（請參閱[備份與升級]({{DOCS_ORIGIN}}/oss/backups-upgrades)）。它的 `init` 指令會產生一個相依於 `@openfiliate/self-host` 套件的獨立專案，而該套件尚未發布，因此請依上文所述從儲存庫部署。"
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "從 GitHub 儲存庫安裝",
-          "body": "自行託管透過複製公開的 GitHub 儲存庫 [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate) 來執行。`create-openfiliate` 與 `@openfiliate/self-host` 套件並未發布到 npm，因此請依照下方的儲存庫步驟操作。用來串接應用程式的開發者 CLI 已在 npm 上以 `@openfiliate/cli` 發布。"
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "在 Cloudflare 上進行正式環境部署（`cf` CLI 與 `wrangler.jsonc`）",
+      "title": "在 Cloudflare 上部署到正式環境",
       "shortTitle": "Cloudflare 部署",
       "summary": "使用 `cloudflare.config.ts`（`cf deploy`）或 `wrangler.jsonc`（`wrangler deploy`）逐步完成正式環境部署，涵蓋 D1、R2、Queues、Workflows 與自訂網域。",
       "sections": {
@@ -2687,13 +2632,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "選用",
-                "非同步的點擊／Webhook 寫入緩衝，具備死信佇列（`*-dlq`）保護。"
+                "在背景執行平台匯入，並將事件記錄到活動記錄，具備死信佇列（`*-dlq`）。"
               ],
               [
                 "`ASSETS_R2` 與 `CACHE_KV`",
                 "R2 儲存貯體與 KV",
                 "選用",
-                "媒體素材包儲存，以及低延遲的短網址／設定邊緣快取。"
+                "R2 儲存媒體素材包檔案。KV 命名空間保留給快取使用，目前尚未使用。"
               ],
               [
                 "`AI`",
@@ -2714,14 +2659,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "環境變數、密鑰與首日資安強化",
+      "title": "環境變數、密鑰與安全性",
       "shortTitle": "密鑰與資安強化",
       "summary": "SelfHostEnv 變數的完整參考，以及將自架執行個體開放給公開網際網路流量之前必做的正式環境資安檢查。",
       "sections": {
         "env-reference": {
           "heading": "完整的 `SelfHostEnv` 密鑰與變數參考",
           "paragraphs": [
-            "不要把密鑰寫進設定檔：使用 Wrangler 時執行 `npx wrangler secret put NAME`；使用 `cf` 時，將密鑰列在被 Git 忽略的 `.env.production` 中，並透過 `cf deploy --secrets-file .env.production` 傳入。一般設定（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）放在 `wrangler.jsonc` 的 `vars` 中，或在執行 `cf deploy` 時放在 shell 環境中。切勿把密鑰放進 `vars`："
+            "不要把密鑰寫進設定檔：使用 Wrangler 時執行 `npx wrangler secret put NAME`；使用 `cf` 時，將密鑰列在被 Git 忽略的 `.env.production` 中，並透過 `cf deploy --secrets-file .env.production` 傳入。一般設定（`OF_PUBLIC_ORIGIN`、`BRAND_NAME`、`EMAIL_FROM`）放在 `wrangler.jsonc` 的 `vars` 中。使用 `cf` 時，請在 shell 中設定 `OF_PUBLIC_ORIGIN`，將 `EMAIL_FROM` 放進 `.env.production`，並在 `cloudflare.config.ts` 中變更 `BRAND_NAME`。切勿把密鑰放進 `vars`："
           ],
           "table": {
             "headers": [
@@ -2767,8 +2712,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "選用（文字）",
-                "已驗證的寄件者，例如 `Acme Partners <partners@yourdomain.com>`。"
+                "與 `RESEND_API_KEY` 搭配使用時必填（文字）",
+                "寄件者地址，其網域須已在你的電子郵件服務商完成驗證，例如 `Acme Partners <partners@yourdomain.com>`。"
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -2828,13 +2773,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "切勿使用預留位置的 SIGNING_SECRET 部署",
-          "body": "SIGNING_SECRET 負責簽署商家／合作夥伴 JWT 與用戶端轉換權杖，並衍生 AES-256-GCM 金鑰，用來加密 W-9/W-8BEN 稅籍編號與 BYOK 撥款憑證。OpenFiliate 的正式環境執行階段會在公開網域上拒絕過弱或預設的預留位置密鑰。"
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "備份與升級",
@@ -2845,7 +2784,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "備份資料庫與帳本",
           "paragraphs": [
             "你的資料存放在兩個地方：D1 資料庫（計畫、合作夥伴、點擊、銷售、設定），以及每個計畫在每種模式下各一個、存放帳本（餘額與日記帳分錄）的 Durable Object。D1 Time Travel 與 `wrangler d1 export` 只涵蓋 D1 資料庫，**不**包含帳本 Durable Objects。兩者都要備份。",
-            "匯出套件（`GET /v1/export-bundle`）包含 D1 資料，以及每個計畫正式與測試模式下完整的帳本狀態。它需要一把具有 `developers:write`, `ledger:read`, `payouts:execute` 權限的工作區層級私密金鑰；匯出檔案含有個人資料，請存放在不公開的地方。請排程定期執行這兩種匯出（例如每日的 CI 工作），並在每次升級前執行。D1 Time Travel 可將資料庫還原到過去 30 天內的任一分鐘；還原帳本則需要匯出套件（將它匯入新的執行個體或 OpenFiliate Cloud）。"
+            "匯出套件（`GET /v1/export-bundle`）包含 D1 資料，以及每個計畫正式與測試模式下完整的帳本狀態。它需要一把具有 `developers:write`, `ledger:read`, `payouts:execute` 權限的工作區層級私密金鑰；匯出檔案含有個人資料，請存放在不公開的地方。請排程定期執行這兩種匯出（例如每日的 CI 工作），並在每次升級前執行。D1 Time Travel 可將資料庫還原到過去 30 天內的任一分鐘。匯出套件可以匯入 OpenFiliate Cloud。自架執行個體沒有匯入功能，因此無法用這個檔案還原帳本。匯出套件不包含密碼、稅籍編號、收款資料、服務商金鑰與 webhook 密鑰。"
           ]
         },
         "upgrade-steps": {
@@ -2874,9 +2813,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "合作夥伴的推薦代號與優惠碼維持不變，因此已分享出去的連結與優惠碼會繼續有效。匯入的合作夥伴紀錄不含密碼：合作夥伴需透過電子郵件中的連結重新登入。"
           ],
           "steps": [
-            "在你的執行個體上，於 **設定** → **開發者** 建立一把具有 `developers:write` 權限的工作區層級私密金鑰。",
+            "在你的執行個體上，於 **設定** → **開發者** 建立一把具有 `developers:write`、`ledger:read` 與 `payouts:execute` 權限的正式環境、工作區層級私密金鑰。",
             "匯出：`GET /v1/export-bundle` 會回傳計畫、合作夥伴、連結、優惠碼、銷售以及每個計畫的帳本餘額，並附上校驗碼。",
-            "建立你的 OpenFiliate Cloud 工作區，並在其中建立一把擁有者金鑰，然後用 `POST /control/orgs/{orgId}/import-oss` 匯入檔案。匯入時會核對校驗碼，可以安全地重複執行。",
+            "建立你的 OpenFiliate Cloud 工作區，並在其中建立一把擁有者金鑰，然後用 `POST /control/orgs/{orgId}/import-oss` 匯入檔案。匯入時會核對校驗碼。檔案最大 2 MB，且你的 Cloud 方案必須允許檔案中的計畫與自動化數量。重複匯入不會產生重複資料。如果 Cloud 中已有更新的銷售或撥款，匯入會被拒絕。",
             "檢查匯入後的工作區（合作夥伴、餘額，以及測試模式下的一筆測試銷售），然後將你的追蹤或短網址網域指向 OpenFiliate Cloud（請參閱[自訂網域]({{DOCS_ORIGIN}}/domains)）。"
           ]
         }
@@ -2905,7 +2844,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "自架入站金流計費與應用程式商店 Webhook 接收端點",
           "paragraphs": [
-            "請至各家金流平台或雙平台商店後台註冊您的自架 Webhook 網址，並於 `/app` 控制台的「推廣計畫設定」中儲存對應的簽章驗證金鑰："
+            "請至各家金流平台或應用程式商店後台註冊您的自架 Webhook 網址，並於控制台的 **設定** → **開發者** 中儲存對應的簽章密鑰（若服務商指南中寫的是 **整合**，請使用此頁面）："
           ],
           "table": {
             "headers": [
@@ -2933,6 +2872,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks 規範 / `X-Signature` HMAC-SHA256 驗章"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "使用者名稱與密碼（基本驗證）"
               ],
               [
                 "Apple App Store V2",
@@ -2971,7 +2915,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "requirements": {
           "heading": "1. ما تحتاج إليه",
           "paragraphs": [
-            "Node.js 22.18 أو أحدث، وpnpm 10 أو أحدث، وحساب Cloudflare مشترك في خطة Workers Paid (تحتاج إليها Durable Objects وQueues وWorkflows). يعمل كل شيء داخل حساب Cloudflare الخاص بك: Worker واحد، وقاعدة بيانات D1، وثلاثة Durable Objects، وحاوية R2، ومساحة أسماء KV، وطابور، وWorkers AI. لا يوجد خادم أو قاعدة بيانات عليك تشغيلها بنفسك."
+            "Node.js 22.18 أو أحدث، وإصدار pnpm المحدد في `package.json`، وحساب Cloudflare مشترك في خطة Workers Paid (تحتاج إليها Durable Objects وQueues وWorkflows). يعمل كل شيء داخل حساب Cloudflare الخاص بك: Worker واحد، وقاعدة بيانات D1، وثلاثة Durable Objects، وحاوية R2، ومساحة أسماء KV، وطابور، وWorkers AI. لا يوجد خادم أو قاعدة بيانات عليك تشغيلها بنفسك."
           ]
         },
         "deploy-cloudflare": {
@@ -3003,16 +2947,10 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "يتضمن المستودع واجهة سطر أوامر للتهيئة غير منشورة على npm. شغّلها من نسختك المستنسخة باستخدام `node cli/create-openfiliate/src/cli.mjs <command>`: يتحقق `doctor` من إصدار Node.js لديك ومن توفر واجهة سطر أوامر Cloudflare (`cf` أو `wrangler`)، وينقل `export` / `import-cloud` بياناتك (راجع [النسخ الاحتياطي والترقيات]({{DOCS_ORIGIN}}/oss/backups-upgrades)). أما الأمر `init` فينشئ مشروعًا مستقلًا يعتمد على الحزمة `@openfiliate/self-host` التي لم تُنشر بعد، لذا انشر من المستودع كما هو موضح أعلاه."
           ]
         }
-      },
-      "callouts": [
-        {
-          "title": "التثبيت من مستودع GitHub",
-          "body": "تعمل الاستضافة الذاتية من نسخة مستنسخة من مستودع GitHub العام [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate). الحزمتان `create-openfiliate` و`@openfiliate/self-host` غير منشورتين على npm، لذا اتبع خطوات المستودع أدناه. أما واجهة سطر الأوامر للمطورين التي تربط بها تطبيقاتك فمتاحة على npm باسم `@openfiliate/cli`."
-        }
-      ]
+      }
     },
     "oss-cloudflare-deploy": {
-      "title": "النشر الإنتاجي على Cloudflare (أداة `cf` CLI وملف `wrangler.jsonc`)",
+      "title": "النشر في بيئة الإنتاج على Cloudflare",
       "shortTitle": "النشر على Cloudflare",
       "summary": "نشر إنتاجي خطوة بخطوة باستخدام `cloudflare.config.ts` (`cf deploy`) أو `wrangler.jsonc` (`wrangler deploy`)، بما يشمل D1 وR2 وQueues وWorkflows والنطاقات المخصصة.",
       "sections": {
@@ -3057,13 +2995,13 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "`EVENTS_QUEUE`",
                 "Cloudflare Queue",
                 "اختياري",
-                "مخزن مؤقت غير متزامن لاستقبال النقرات والويبهوك، مع حماية عبر طابور الرسائل المتعثرة (`*-dlq`)."
+                "يشغّل عمليات الاستيراد من المنصات في الخلفية ويسجّل الأحداث في سجل النشاط، مع طابور للرسائل المتعثرة (`*-dlq`)."
               ],
               [
                 "`ASSETS_R2` و`CACHE_KV`",
                 "حاوية R2 ومخزن KV",
                 "اختياري",
-                "تخزين المواد التسويقية، وتخزين مؤقت منخفض الكمون على الحافة للروابط القصيرة والإعدادات."
+                "يخزّن R2 ملفات المواد الإعلامية. مساحة أسماء KV محجوزة للتخزين المؤقت ولا تُستخدم بعد."
               ],
               [
                 "`AI`",
@@ -3084,14 +3022,14 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
       }
     },
     "oss-env-security": {
-      "title": "متغيرات البيئة والأسرار وتحصين الأمان في اليوم الأول",
+      "title": "متغيرات البيئة والأسرار والأمان",
       "shortTitle": "الأسرار وتحصين الأمان",
       "summary": "مرجع كامل لمتغيرات SelfHostEnv وفحوصات الأمان الإنتاجية الإلزامية قبل إتاحة نسختك المستضافة ذاتيًا لحركة الإنترنت العامة.",
       "sections": {
         "env-reference": {
           "heading": "المرجع الكامل لأسرار ومتغيرات `SelfHostEnv`",
           "paragraphs": [
-            "أبقِ الأسرار خارج ملفات الإعداد: مع Wrangler استخدم `npx wrangler secret put NAME`؛ ومع `cf` أدرجها في ملف `.env.production` يتجاهله Git ومرّره عبر `cf deploy --secrets-file .env.production`. أما الإعدادات العادية (`OF_PUBLIC_ORIGIN` و`BRAND_NAME` و`EMAIL_FROM`) فتوضع في `vars` داخل `wrangler.jsonc`، أو في بيئة الطرفية عند تشغيل `cf deploy`. لا تضع الأسرار أبدًا في `vars`:"
+            "أبقِ الأسرار خارج ملفات الإعداد: مع Wrangler استخدم `npx wrangler secret put NAME`؛ ومع `cf` أدرجها في ملف `.env.production` يتجاهله Git ومرّره عبر `cf deploy --secrets-file .env.production`. أما الإعدادات العادية (`OF_PUBLIC_ORIGIN` و`BRAND_NAME` و`EMAIL_FROM`) فتوضع في `vars` داخل `wrangler.jsonc`. ومع `cf`، اضبط `OF_PUBLIC_ORIGIN` في بيئة الطرفية، وضع `EMAIL_FROM` في `.env.production`، وغيّر `BRAND_NAME` في `cloudflare.config.ts`. لا تضع الأسرار أبدًا في `vars`:"
           ],
           "table": {
             "headers": [
@@ -3137,8 +3075,8 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
               ],
               [
                 "`EMAIL_FROM`",
-                "اختياري (نص)",
-                "المرسل الموثّق، مثل `Acme Partners <partners@yourdomain.com>`."
+                "مطلوب مع `RESEND_API_KEY` (نص)",
+                "مرسل على نطاق وثّقته لدى مزوّد البريد الإلكتروني، مثل `Acme Partners <partners@yourdomain.com>`."
               ],
               [
                 "`EMAIL_API_BASE`",
@@ -3198,13 +3136,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             ]
           }
         }
-      },
-      "callouts": [
-        {
-          "title": "لا تنشر أبدًا بقيمة مؤقتة لـ SIGNING_SECRET",
-          "body": "يوقّع SIGNING_SECRET رموز JWT للتجار والشركاء ورموز التحويل الخاصة بالعملاء، ويشتق مفاتيح AES-256-GCM لتشفير الأرقام الضريبية في نماذج W-9/W-8BEN وبيانات اعتماد الدفع BYOK. وترفض بيئة التشغيل الإنتاجية في OpenFiliate الأسرار الضعيفة أو القيم المؤقتة الافتراضية على النطاقات العامة."
-        }
-      ]
+      }
     },
     "oss-backups-upgrades": {
       "title": "النسخ الاحتياطي والترقيات",
@@ -3215,7 +3147,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
           "heading": "النسخ الاحتياطي لقاعدة البيانات والدفتر المحاسبي",
           "paragraphs": [
             "تُحفظ بياناتك في مكانين: قاعدة بيانات D1 (البرامج والشركاء والنقرات والمبيعات والإعدادات)، وDurable Object واحد لكل برنامج ولكل وضع يحتفظ بالدفتر المحاسبي (الأرصدة وقيود اليومية). لا يغطي D1 Time Travel ولا `wrangler d1 export` إلا قاعدة بيانات D1، و**لا** يشملان Durable Objects الخاصة بالدفتر. انسخ الاثنين احتياطيًا.",
-            "تحتوي حزمة التصدير (`GET /v1/export-bundle`) على بيانات D1 بالإضافة إلى الحالة الكاملة لدفتر كل برنامج، في الوضعين المباشر والتجريبي. تتطلب مفتاحًا سريًا على مستوى مساحة العمل بصلاحية `developers:write`, `ledger:read`, `payouts:execute`؛ واحفظ الملف في مكان خاص لأنه يحتوي على بيانات شخصية. شغّل عمليتي التصدير وفق جدول منتظم (مثل مهمة CI يومية) وقبل كل ترقية. يستطيع D1 Time Travel استعادة قاعدة البيانات إلى أي دقيقة خلال آخر 30 يومًا؛ أما استعادة الدفتر فتحتاج إلى حزمة التصدير (استوردها إلى نسخة جديدة أو إلى OpenFiliate Cloud)."
+            "تحتوي حزمة التصدير (`GET /v1/export-bundle`) على بيانات D1 بالإضافة إلى الحالة الكاملة لدفتر كل برنامج، في الوضعين المباشر والتجريبي. تتطلب مفتاحًا سريًا على مستوى مساحة العمل بصلاحية `developers:write`, `ledger:read`, `payouts:execute`؛ واحفظ الملف في مكان خاص لأنه يحتوي على بيانات شخصية. شغّل عمليتي التصدير وفق جدول منتظم (مثل مهمة CI يومية) وقبل كل ترقية. يستطيع D1 Time Travel استعادة قاعدة البيانات إلى أي دقيقة خلال آخر 30 يومًا. يمكن استيراد حزمة التصدير إلى OpenFiliate Cloud. لا تتوفر في النسخة المستضافة ذاتيًا ميزة استيراد، لذا لا يمكنها استعادة دفتر من هذا الملف. لا تتضمن الحزمة كلمات المرور والأرقام الضريبية وبيانات الدفع ومفاتيح المزوّدين وأسرار Webhook."
           ]
         },
         "upgrade-steps": {
@@ -3244,9 +3176,9 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
             "تبقى معرّفات إحالة الشركاء وأكواد الخصم كما هي، لذا تستمر الروابط والأكواد التي سبقت مشاركتها في العمل. لا تحمل سجلات الشركاء المستوردة أي كلمات مرور: يسجّل الشركاء الدخول من جديد عبر رابط يُرسل إليهم بالبريد الإلكتروني."
           ],
           "steps": [
-            "على نسختك، أنشئ مفتاحًا سريًا على مستوى مساحة العمل بصلاحية `developers:write` من **الإعدادات** ← **المطوّرون**.",
+            "على نسختك، أنشئ مفتاحًا سريًا مباشرًا على مستوى مساحة العمل بصلاحيات `developers:write` و`ledger:read` و`payouts:execute` من **الإعدادات** ← **المطوّرون**.",
             "التصدير: يُرجع `GET /v1/export-bundle` البرامج والشركاء والروابط وأكواد الخصم والمبيعات وأرصدة دفتر كل برنامج، مع مجموع اختباري.",
-            "أنشئ مساحة العمل في OpenFiliate Cloud ومفتاح مالك فيها، ثم استورد الملف باستخدام `POST /control/orgs/{orgId}/import-oss`. يتحقق الاستيراد من المجموع الاختباري، ويمكن تكراره بأمان.",
+            "أنشئ مساحة العمل في OpenFiliate Cloud ومفتاح مالك فيها، ثم استورد الملف باستخدام `POST /control/orgs/{orgId}/import-oss`. يتحقق الاستيراد من المجموع الاختباري. يمكن أن يصل حجم الملف إلى 2 MB، ويجب أن تسمح باقتك على Cloud بعدد البرامج وعمليات الأتمتة الموجودة فيه. لا يؤدي تكرار الاستيراد إلى إنشاء نسخ مكررة. ويُرفض إذا كانت لدى Cloud بالفعل مبيعات أو مدفوعات أحدث.",
             "افحص مساحة العمل المستوردة (الشركاء، والأرصدة، وعملية بيع تجريبية في وضع الاختبار)، ثم وجّه نطاق التتبع أو الروابط القصيرة الخاص بك إلى OpenFiliate Cloud (راجع [النطاقات المخصصة]({{DOCS_ORIGIN}}/domains))."
           ]
         }
@@ -3275,7 +3207,7 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
         "inbound-webhook-routes": {
           "heading": "نقاط نهاية الويبهوك الواردة للفوترة ومتاجر التطبيقات في الاستضافة الذاتية",
           "paragraphs": [
-            "سجّل عناوين الويبهوك المستضافة ذاتياً داخل لوحة تحكم كل مزوّد فوترة أو متجر تطبيقات، واحفظ سر التوقيع المطابق في إعدادات البرنامج داخل `/app`:"
+            "سجّل عناوين الويبهوك المستضافة ذاتياً داخل لوحة تحكم كل مزوّد فوترة أو متجر تطبيقات، واحفظ سر التوقيع المطابق في لوحة التحكم ضمن **الإعدادات** ← **المطوّرون** (حيث يذكر دليل المزوّد **التكاملات**، استخدم هذه الصفحة):"
           ],
           "table": {
             "headers": [
@@ -3303,6 +3235,11 @@ export const OSS_DOCS_SUPPLEMENTS: Partial<Record<SupportedLocaleCode, Record<st
                 "Polar.sh / Lemon Squeezy",
                 "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`",
                 "Standard Webhooks / الترويسة `X-Signature` عبر HMAC-SHA256"
+              ],
+              [
+                "Chargebee",
+                "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`",
+                "اسم المستخدم وكلمة المرور (مصادقة أساسية)"
               ],
               [
                 "Apple App Store V2",

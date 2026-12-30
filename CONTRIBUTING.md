@@ -63,4 +63,4 @@ ruby sdks/sdk-ruby/test/test_openfiliate.rb  # if you changed the Ruby SDK
 
 ## 5. License
 
-You contribute under the same licenses the project uses. Changes outside `sdks/` are licensed under the Elastic License 2.0 in [LICENSE](./LICENSE). Changes under `sdks/` are licensed under the MIT License in [sdks/LICENSE](./sdks/LICENSE), so developers can embed the SDKs in any application.
+You contribute under the same licenses the project uses. Changes outside `sdks/` and `cli/openfiliate/` are licensed under the Elastic License 2.0 in [LICENSE](./LICENSE). Changes under `sdks/` and `cli/openfiliate/` are licensed under the MIT License ([sdks/LICENSE](./sdks/LICENSE), [cli/openfiliate/LICENSE](./cli/openfiliate/LICENSE)), so developers can embed the SDKs in any application.

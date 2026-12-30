@@ -58,7 +58,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-edition-comparison": {
-      title: "오픈소스 vs. 클라우드 기능 매트릭스 및 라이선스 (ELv2 + MIT)",
+      title: "셀프 호스팅 vs. 클라우드: 기능 및 라이선스",
       shortTitle: "에디션 비교 및 라이선스",
       summary:
         "OpenFiliate 셀프 호스팅과 OpenFiliate Cloud에 포함된 기능을 투명하게 비교하고, ELv2 서버 라이선스 및 MIT SDK 라이선스 작동 방식을 설명합니다.",
@@ -77,11 +77,11 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           table: {
             headers: ["기능", "오픈소스 셀프 호스팅 (`openfiliate`)", "OpenFiliate Cloud (`openfiliate.com`)"],
             rows: [
-              ["퍼스트파티 웹 트래킹 (`of.js` < 4 KB) 및 Safari ITP 미들웨어", "✅ 기본 포함 (클릭 수 무제한)", "✅ 기본 포함 (클릭 초과 요금 $0)"],
+              ["퍼스트파티 웹 트래킹 (`of.js` < 5 KB) 및 Safari ITP 미들웨어", "✅ 기본 포함 (클릭 수 무제한)", "✅ 기본 포함 (클릭 초과 요금 $0)"],
               ["웹 및 모바일 크리에이터 프로모션 코드 (`StoreKit 2`, `Play Billing`, `RevenueCat`)", "✅ 기본 포함 (15%/30% 스토어 수수료 차감 순액 계산)", "✅ 기본 포함"],
               ["직렬화된 복식부기 원장 (`ProgramLedgerDO`) 및 원자적 쿠폰 한도 제어", "✅ 기본 포함", "✅ 기본 포함 (격리된 테넌트 셀)"],
               ["공식 SDK 13종 + 트래킹 스크립트 (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT 라이선스 (동일한 `baseUrl` 재정의 지원)", "✅ MIT 라이선스"],
-              ["원격 MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 및 `llms.txt`", "✅ 자체 도메인에서 기본 포함", "✅ 기본 포함 + 호스팅형 OAuth 2.1 DCR"],
+              ["원격 MCP (`/v1/mcp`), OpenAPI 3.1 및 `llms.txt`", "✅ 자체 도메인에서 기본 포함", "✅ 기본 포함 + 호스팅형 OAuth 2.1 DCR"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 세무 금고 및 1099-NEC 내보내기", "✅ 기본 포함", "✅ 기본 포함 + 브랜드 간 재사용"],
               ["파트너 정산 지급", "BYOK 직접 API (Stripe/Wise/PayPal/USDC) + 대량 지급 CSV", "BYOK 직접 지급 (수수료 $0) + 통합 단일 인보이스 정산"],
               ["결제 및 RevOps 연동", "서명된 웹훅 (`whsec_...`) 및 API 키", "Stripe 앱, Shopify 앱, WordPress 플러그인도 제공 (Cloud 콘솔에서 연결, 스토어 등록 심사 중)"],
@@ -94,7 +94,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "licensing-elv2-and-mit": {
           heading: "ELv2 서버 라이선스 및 MIT SDK 라이선스",
           paragraphs: [
-            "OpenFiliate 서버 엔진(`packages/*`, `apps/self-host` 및 `sdks/` 외부의 모든 코드)은 수정되지 않은 표준 **Elastic License 2.0 (ELv2)** 라이선스를 따릅니다:",
+            "OpenFiliate 서버 엔진(`packages/*`, `apps/self-host` 및 `sdks/`와 `cli/openfiliate/` 외부의 모든 코드)은 수정되지 않은 표준 **Elastic License 2.0 (ELv2)** 라이선스를 따릅니다:",
           ],
           bullets: [
             "**허용됨 (로열티 프리)**: OpenFiliate를 자유롭게 사용, 복제, 수정, 배포 및 셀프 호스팅하는 행위.",
@@ -106,13 +106,13 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-architecture": {
-      title: "셀프 호스팅 아키텍처: Workers, D1, SQLite Durable Objects 및 Workflows",
+      title: "셀프 호스팅 인스턴스의 작동 방식",
       shortTitle: "시스템 아키텍처",
       summary:
         "OpenFiliate가 Cloudflare Workers, D1 관계형 스토리지, 단일 스레드 SQLite Durable Objects 및 내구성 Workflows를 결합해 경쟁 조건(Race Condition)과 컨테이너 복잡성을 제거하는 방법을 살펴봅니다.",
       sections: {
         "package-layering": {
-          heading: "깔끔한 헥사고날 패키지 계층 구조 (`openfiliate/`)",
+          heading: "패키지 구성 방식",
           paragraphs: [
             "`openfiliate` 저장소는 순수 재무 및 어트리뷰션 연산이 HTTP나 데이터베이스 전역 상태에 절대 의존하지 않도록 엄격한 의존성 역전(Dependency-Inverted) TypeScript 모노레포로 설계되어 있습니다:",
           ],
@@ -122,9 +122,9 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["`@openfiliate/core`", "무입출력(Zero-IO) 도메인 커널: 은행가 반올림(Banker's rounding), FX 마이크로 단위, 10가지 규칙 어트리뷰션 매트릭스, 부정 탐지 휴리스틱, OKLCH 대비 토큰, AES-256-GCM / HMAC 암호화, 10개 언어 i18n, OpenAPI 3.1."],
               ["`@openfiliate/db`", "멱등성 D1 SQLite 스키마 마이그레이션(`applyDataPlaneSchema`) 및 타입 안전 행 모델."],
               ["`@openfiliate/durable-objects`", "`ProgramLedgerDO`(직렬화된 복식부기 원장 + 트랜잭션 아웃박스), `CouponCoordinatorDO`(원자적 `max_redemptions` 한도 게이트), `LiveStreamDO`(WebSocket 실시간 이벤트)."],
-              ["`@openfiliate/integrations`", "Stripe, Shopify, Apple V2 JWS(`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, WooCommerce용 암호화 웹훅 검증기 및 정규화기."],
+              ["`@openfiliate/integrations`", "Stripe, Shopify, Apple V2 JWS(`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, Chargebee, WooCommerce용 암호화 웹훅 검증기 및 정규화기."],
               ["`@openfiliate/auth`", "PBKDF2-SHA256 / Better Auth 세션 관리, 범위가 지정된 `of_pk_` / `of_sk_` API 키, 6단계 RBAC 역할(`owner`, `admin`, `partner_manager`, `finance`, `developer`, `viewer`)."],
-              ["`@openfiliate/api-engine`", "Hono HTTP 라우터, BYOK 정산 배치 실행기(`executeMerchantByokBatch`), Streamable HTTP 원격 MCP v2.2 서버."],
+              ["`@openfiliate/api-engine`", "Hono HTTP 라우터, BYOK 정산 배치 실행기(`executeMerchantByokBatch`), Streamable HTTP 원격 MCP 서버."],
               ["`@openfiliate/ui` & `@openfiliate/web-app`", "공유 React 19 + TanStack Router 머천트 콘솔(`/app`), 파트너 포털(`/portal`), 문서 허브(`/docs`) 및 SSR 폴백."],
               ["`apps/self-host`", "D1, R2, KV, Queues, 3개의 Durable Objects 및 4개의 Cloudflare Workflows를 바인딩하는 단일 테넌트 Cloudflare Worker 엔트리포인트."],
             ],
@@ -134,14 +134,14 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           heading: "SQLite Durable Objects가 마이너스 잔액 경쟁 조건을 원천 차단하는 원리",
           paragraphs: [
             "Postgres나 MySQL 위에서 동작하는 기존 셀프 호스팅 어필리에이트 앱은 동시 웹훅, 환불, 출금 요청이 충돌할 때 고전적인 `SELECT SUM(...) -> INSERT payout` 경쟁 조건(Race Condition)에 취약합니다.",
-            "OpenFiliate에서는 프로그램의 모든 재무 상태 변경이 `programId`를 키로 하는 단일 스레드 **`ProgramLedgerDO`** 인스턴스를 통과합니다. Durable Object의 내장 SQLite 스토리지 내부에서 OpenFiliate는 `SUM(debits) === SUM(credits)` 불변성과 음수 방지 서브 원장 하한선 가드(`pending`, `payable`, `locked`)를 원자적으로 강제하며, 아웃박스 레코드를 기록해 빠른 다중 파트너 SQL 리포팅을 위해 D1(`DB`)으로 멱등성 있게 플러시합니다.",
+            "OpenFiliate에서는 프로그램의 모든 재무 상태 변경이 `programId`를 키로 하는 단일 스레드 **`ProgramLedgerDO`** 인스턴스를 통과합니다. Durable Object의 내장 SQLite 스토리지 내부에서 OpenFiliate는 `SUM(debits) === SUM(credits)` 불변성을 원자적으로 강제하고, 지급액이 사용 가능한 잔액을 절대 넘지 못하게 하며(보류 기간 이후의 환불로 `payable`이 음수가 될 수 있으며, 이후 수익으로 메워짐), 아웃박스 레코드를 기록해 빠른 다중 파트너 SQL 리포팅을 위해 D1(`DB`)으로 멱등성 있게 플러시합니다.",
           ],
         },
       },
     },
 
     "oss-cloudflare-deploy": {
-      title: "Cloudflare 프로덕션 배포 (`cf` CLI 및 `wrangler.jsonc`)",
+      title: "Cloudflare에 프로덕션 배포하기",
       shortTitle: "Cloudflare 배포",
       summary:
         "`cloudflare.config.ts`(`cf deploy`) 또는 `wrangler.jsonc`(`wrangler deploy`)를 사용해 D1, R2, Queues, Workflows 및 커스텀 도메인을 포함한 프로덕션 환경을 단계별로 배포합니다.",
@@ -173,7 +173,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-env-security": {
-      title: "환경 변수, 시크릿 및 Day-1 보안 강화",
+      title: "환경 변수, 시크릿, 보안",
       shortTitle: "시크릿 및 보안 강화",
       summary:
         "셀프 호스팅 인스턴스를 퍼블릭 인터넷 트래픽에 노출하기 전에 반드시 확인해야 할 SelfHostEnv 변수 전체 레퍼런스와 프로덕션 필수 보안 체크리스트입니다.",
@@ -221,13 +221,13 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-webhooks-sdks": {
-      title: "14개 전체 SDK, Stripe 및 모바일 IAP 웹훅을 셀프 호스팅 인스턴스에 연결하기",
+      title: "SDK와 웹훅을 내 인스턴스에 연결하기",
       shortTitle: "SDK 및 웹훅 설정",
       summary:
         "모든 OpenFiliate SDK와 웹훅 파서는 호스트에 100% 독립적입니다 — 단일 baseUrl 또는 data-endpoint 속성만 재정의하면 셀프 호스팅 Worker로 트래픽이 라우팅됩니다.",
       sections: {
         "sdk-baseurl-override": {
-          heading: "웹, 백엔드 및 모바일 SDK 전반의 통합 `baseUrl` 설정",
+          heading: "SDK가 내 인스턴스를 가리키도록 설정하기",
           paragraphs: [
             "애플리케이션 코드는 OpenFiliate 셀프 호스팅과 OpenFiliate Cloud 간에 100% 동일하게 유지되며, 엔드포인트 오리진(`{{API_ORIGIN}}`)만 변경됩니다:",
           ],
@@ -254,7 +254,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-ledger-byok-payouts": {
-      title: "복식부기 원장 운영, BYOK 직접 정산 및 세무 금고 관리",
+      title: "원장, 지급 및 세금 양식",
       shortTitle: "원장, BYOK 및 세무 운영",
       summary:
         "보류 기간 만기 크론을 관리하고, Stripe Connect, Wise, PayPal 또는 USDC를 통한 BYOK 직접 정산을 실행하며, 대량 지급 CSV를 내보내고 W-9/W-8BEN/DAC7 서식을 검증하세요.",
@@ -262,7 +262,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "maturation-and-workflows": {
           heading: "매시간 만기 처리 크론 및 내구성 Workflows",
           paragraphs: [
-            "셀프 호스팅 Worker의 매시간 크론 트리거(`0 * * * *`)는 환불 보류 기간(`holdDays`, 기본값 30일)이 경과한 대기 중 커미션을 스캔하고, 부정 행위 상태를 재확인한 뒤 `ProgramLedgerDO` 내부에서 자금을 `pending -> payable` 상태로 전환하며 자동 VIP 등급 승급을 평가합니다.",
+            "셀프 호스팅 Worker의 매시간 크론 트리거(`0 * * * *`)는 환불 보류 기간(`holdWindowDays`, 기본값 30일)이 경과한 대기 중 커미션을 스캔하고, 부정 행위 상태를 재확인한 뒤 `ProgramLedgerDO` 내부에서 자금을 `pending -> payable` 상태로 전환하며 자동 VIP 등급 승급을 평가합니다.",
             "인증된 REST 호출을 통해 언제든지 원하는 워크플로를 온디맨드로 직접 실행할 수도 있습니다:",
           ],
         },
@@ -274,22 +274,22 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           bullets: [
             "**자동화된 BYOK 직접 API (`executeMerchantByokBatch`)**: 자체 Stripe 제한 키(`rk_live_...`; Connect 계정·계정 링크·이체 쓰기, 잔액 읽기), Wise API 토큰 + RSA 웹훅 키, PayPal Payouts OAuth 클라이언트/시크릿, Circle USDC 키 또는 커스텀 서명 재무 웹훅을 AES-256-GCM 암호화 제공업체 금고에 저장하세요. 모든 이체는 결정론적 `Idempotency-Key`를 전송하므로 네트워크 재시도 시에도 절대 이중 지급이 발생하지 않습니다.",
             "**대량 지급 CSV 내보내기 및 수동 대사(Reconciliation)**: 콘솔 -> 정산(Payouts)에서 Wise 배치 CSV, PayPal MassPay CSV 또는 범용 회계 CSV 파일을 생성하여 은행/결제 포털에 업로드한 뒤, 배치를 정산 완료로 표시하여 `ProgramLedgerDO`의 상태를 `locked -> paid`로 전환합니다.",
-            "**세무 게이트 및 24% 예비 원천징수**: 정산 지급 전 검증된 W-9 / W-8BEN / EU DAC7 프로필을 필수로 요구하고, 필요한 경우 24% IRS 예비 원천징수 세액을 전용 원장 계정으로 자동 원천징수하며, 연말 1099-NEC(2026년 이후 OBBBA $2,000 기준) 및 DAC7 명세서를 내보냅니다.",
+            "**세무 게이트 및 24% 예비 원천징수**: 정산 지급 전 검증된 W-9 / W-8BEN / EU DAC7 프로필을 필수로 요구하고, 파트너의 세금 프로필에 설정한 세율(예: 24%)로 세금을 원천징수해 전용 원장 계정에 보관하며, 연말 1099-NEC(2026년 이후 OBBBA $2,000 기준) 및 DAC7 명세서를 내보냅니다.",
           ],
         },
       },
     },
 
     "oss-mcp-ai": {
-      title: "셀프 호스팅 원격 MCP 서버 (`/v1/mcp`), OpenAPI 3.1 및 에어갭 AI 문서",
+      title: "내 인스턴스에서 AI 어시스턴트와 MCP 사용하기",
       shortTitle: "셀프 호스팅 MCP 및 AI",
       summary:
-        "모든 셀프 호스팅 OpenFiliate Worker는 자체 오리진에서 완전한 MCP v2.2 서버(`2025-11-25`), OpenAPI 3.1 명세, 다국어 `llms.txt` / `.md` 엔드포인트를 기본 탑재하여 제공합니다.",
+        "모든 셀프 호스팅 OpenFiliate Worker는 자체 오리진에서 완전한 MCP 서버(`2026-07-28` 및 이전 버전), OpenAPI 3.1 명세, 다국어 `llms.txt` / `.md` 엔드포인트를 기본 탑재하여 제공합니다.",
       sections: {
         "connect-mcp-to-self-host": {
           heading: "Claude Code, Cursor 및 Antigravity를 셀프 호스팅 Worker에 연결하기",
           paragraphs: [
-            "AI/MCP 게이트웨이를 엔터프라이즈 클라우드 요금제 전용으로 잠가 두는 일반 SaaS 도구와 달리, `@openfiliate/api-engine`은 28개 도구를 갖춘 완전한 Streamable HTTP MCP v2.2 서버(`POST /v1/mcp` 및 `/mcp`), `skill://` Skills-over-MCP 리소스, 그리고 SEP-1865 Program Pulse UI를 셀프 호스팅 Worker 내부에 직접 내장하고 있습니다.",
+            "AI/MCP 게이트웨이를 엔터프라이즈 클라우드 요금제 전용으로 잠가 두는 일반 SaaS 도구와 달리, `@openfiliate/api-engine`은 28개 도구를 갖춘 완전한 Streamable HTTP MCP 서버(`POST /v1/mcp` 및 `/mcp`), `skill://` Skills-over-MCP 리소스, 그리고 SEP-1865 Program Pulse UI를 셀프 호스팅 Worker 내부에 직접 내장하고 있습니다.",
             "`/app`에서 범위가 지정된 `of_sk_live_...` API 키(예: `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`)를 발급하고 MCP 클라이언트를 `{{API_ORIGIN}}/v1/mcp`에 연결하세요:",
           ],
         },
@@ -324,7 +324,7 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-local-dev-testing": {
-      title: "로컬 개발, 500-라이프사이클 원장 퍼징(Fuzzing) 및 커스텀 커넥터",
+      title: "로컬 개발 및 테스트",
       shortTitle: "로컬 개발 및 확장",
       summary:
         "Node.js SQLite 및 Vitest로 전체 OpenFiliate 모노레포를 오프라인에서 실행하고, 커스텀 결제 웹훅 파서를 작성하며, OKLCH 테마와 10개 언어 사전을 커스터마이징하세요.",
@@ -332,20 +332,20 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "running-tests-and-dev": {
           heading: "모노레포 실행 및 속성 기반(Property-Based) 원장 퍼징 테스트",
           paragraphs: [
-            "OpenFiliate 테스트 스위트는 Node의 네이티브 `node:sqlite`(`DatabaseSync(\":memory:\")`)로 D1을 에뮬레이션하고 실제 `ProgramLedgerDO` 및 `CouponCoordinatorDO` 실행을 결합하여 외부 네트워크 의존성 없이 2초 이내에 완료됩니다:",
+            "OpenFiliate 테스트 스위트는 Node의 네이티브 `node:sqlite`(`DatabaseSync(\":memory:\")`)로 D1을 에뮬레이션하고 실제 `ProgramLedgerDO` 및 `CouponCoordinatorDO` 실행을 결합하여 외부 네트워크 의존성 없이 약 1분 만에 완료됩니다:",
           ],
         },
         "extending-openfiliate": {
           heading: "커스텀 결제 파서 및 다국어 오버라이드 추가하기",
           paragraphs: [
-            "`@openfiliate/integrations`는 모든 결제 대행사를 단일 판별 유니온(`NormalizedBillingEvent`: `payment_succeeded` | `refund_or_dispute` | `ignored`)으로 정규화하므로, 원장이나 커미션 수학 로직을 건드리지 않고도 약 30줄의 순수 TypeScript 코드만으로 사내 결제 시스템을 추가할 수 있습니다. UI 다국어 커스터마이징의 경우 프론트엔드를 다시 빌드할 필요 없이 콘솔 -> 프로그램 설정 -> 로컬라이제이션(`i18n_overrides_json`)에서 로케일별 커스텀 JSON 오버라이드를 업로드하세요.",
+            "`@openfiliate/integrations`는 모든 결제 대행사를 단일 판별 유니온(`NormalizedBillingEvent`, 예: `payment_succeeded`, `refund_or_dispute`, `noop`)으로 정규화하므로, 원장이나 커미션 수학 로직을 건드리지 않고도 약 30줄의 순수 TypeScript 코드만으로 사내 결제 시스템을 추가할 수 있습니다. UI 다국어 커스터마이징의 경우 프론트엔드를 다시 빌드할 필요 없이 콘솔 -> 프로그램 설정 -> 로컬라이제이션(`i18n_overrides_json`)에서 로케일별 커스텀 JSON 오버라이드를 업로드하세요.",
           ],
         },
       },
     },
 
     "oss-contributing-security": {
-      title: "기여 가이드, 원장 불변성 및 보안 취약점 제보 정책 (`SECURITY.md`)",
+      title: "기여 및 보안 문제 제보",
       shortTitle: "기여 및 보안 정책",
       summary:
         "풀 리퀘스트 엔지니어링 표준, 타협할 수 없는 재무 및 암호화 불변성 원칙, 그리고 책임감 있는 보안 취약점 비공개 제보 절차를 안내합니다.",
@@ -362,8 +362,8 @@ export const KO_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             "`@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations` 또는 `@openfiliate/api-engine`을 수정하는 모든 풀 리퀘스트는 CI에서 검증되는 다음 5가지 불변성을 반드시 준수해야 합니다:",
           ],
           bullets: [
-            "**정수 최소 통화 단위(Minor Units) 전용**: 통화 계산에 IEEE-754 부동소수점 연산을 절대 사용하지 마세요. `roundHalfToEven` 은행가 반올림과 `fxRateMicros` 정수 스케일링을 사용해야 합니다.",
-            "**균형 잡힌 복식부기 전표 기록**: 모든 `ProgramLedgerDO` 트랜잭션은 `SUM(debits) === SUM(credits)`를 만족해야 하며, `pending`, `payable`, `locked` 서브 잔액을 절대 0 미만으로 떨어뜨려서는 안 됩니다.",
+            "**정수 최소 통화 단위(Minor Units) 전용**: 통화 계산에 IEEE-754 부동소수점 연산을 절대 사용하지 마세요. `divRoundHalfEven` 은행가 반올림과 `fxRateMicros` 정수 스케일링을 사용해야 합니다.",
+            "**균형 잡힌 복식부기 전표 기록**: 모든 `ProgramLedgerDO` 트랜잭션은 `SUM(debits) === SUM(credits)`를 만족해야 합니다. 지급액은 사용 가능한 잔액을 절대 넘을 수 없습니다. 보류 기간 이후의 환불로 파트너의 `payable` 잔액이 음수가 될 수 있으며, 이후 수익으로 메워집니다.",
             "**원시 바이트 상수 시간 웹훅 검증**: JSON을 파싱하기 전에 항상 정확한 `request.arrayBuffer()` 바이트에 대해 상수 시간 다이제스트 비교를 사용하여 HMAC/RSA/ECDSA 서명을 먼저 검증하세요.",
             "**RFC 6890 SSRF 방어**: 아웃바운드 웹훅 전송은 반드시 `isSafePublicHttpUrl`을 통해 URL을 검증해야 합니다(루프백, RFC 1918 사설망, 링크 로컬 `169.254.169.254`, IPv4 매핑 IPv6, NAT64 `64:ff9b::/96`, Teredo 차단).",
             "**10개 로케일 키 패리티 유지**: `en.json`에 추가되는 모든 UI 문자열은 10개 로케일 카탈로그(`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`) 전체에 동일하게 추가되어야 합니다.",

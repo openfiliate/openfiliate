@@ -108,6 +108,28 @@ export interface DocInterpolationContext {
   /** Fill `{{TEST_PUBLISHABLE_KEY}}` / `{{TEST_SECRET_KEY}}` (examples that must use test keys). */
   testPublishableKey?: string;
   testSecretKey?: string;
+  /** Language of the page: links to other docs pages then stay in that language. */
+  locale?: string | null;
+}
+
+/** Address of a docs page (`path` is "" or "/billing") in a language: `https://docs…/de/billing`. */
+export function docsPageUrl(docsOrigin: string, path: string, locale?: string | null): string {
+  const loc = normalizeLocale(locale);
+  if (loc === "en") return `${docsOrigin}${path}`;
+  // Docs served under `/docs` (self-hosted) have the language in front of it: `/de/docs/billing`.
+  return docsOrigin.endsWith("/docs")
+    ? `${docsOrigin.slice(0, -"/docs".length)}/${loc}/docs${path}`
+    : `${docsOrigin}/${loc}${path}`;
+}
+
+/** Keeps links to other docs pages in the page's language. Files (`.md`, `.txt`, `.json`) keep their URL. */
+function localizeDocsLinks(text: string, docsOrigin: string, locale: string | null | undefined): string {
+  if (normalizeLocale(locale) === "en" || !text.includes(`](${docsOrigin}`)) return text;
+  return text.replace(/\]\(([^)\s]+)\)/g, (whole, url: string) => {
+    if (url !== docsOrigin && !url.startsWith(`${docsOrigin}/`)) return whole;
+    const path = url.slice(docsOrigin.length);
+    return /^\/\.well-known\/|\.[a-z]+(?:[?#]|$)/.test(path) ? whole : `](${docsPageUrl(docsOrigin, path, locale)})`;
+  });
 }
 
 
@@ -142,7 +164,7 @@ export function interpolateDocTokens(text: string, ctx?: DocInterpolationContext
     ctx?.testSecretKey?.trim() || (mode === "test" && ctx?.secretKey?.trim()) || "of_sk_test_your_test_secret_key";
   const programId = ctx?.programId?.trim();
 
-  return text
+  const filled = text
     .replaceAll("{{TEST_PUBLISHABLE_KEY}}", testPk)
     .replaceAll("{{TEST_SECRET_KEY}}", testSk)
     .replaceAll("{{PUBLISHABLE_KEY}}", pk)
@@ -155,6 +177,7 @@ export function interpolateDocTokens(text: string, ctx?: DocInterpolationContext
     .replaceAll("{{ENV_MODE}}", mode)
     // Cross-links between articles: `[Stripe](guide:billing)` → the article's docs URL.
     .replace(/\]\(guide:([a-z0-9-]+)\)/g, (_m, id: string) => `](${docsOrigin}/${id})`);
+  return localizeDocsLinks(filled, docsOrigin, ctx?.locale);
 }
 
 export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
@@ -175,7 +198,7 @@ export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
         id: "before-you-start",
         heading: "Before you start",
         paragraphs: [
-          "The console's **Home** page shows these same five steps as a checklist and ticks each one off when it happens. You need a workspace on OpenFiliate Cloud, or your own [self-hosted]({{DOCS_ORIGIN}}/oss) instance.",
+          "The console's **Home** page has a similar checklist and ticks each step off when it is done. Its order is a little different. You need a workspace on OpenFiliate Cloud, or your own [self-hosted]({{DOCS_ORIGIN}}/oss) instance.",
           "Every workspace has two sets of keys, under **Settings** → **Developers**. Test keys (`of_pk_test_…`, `of_sk_test_…`) work in [test mode](guide:test-mode): its data is kept apart from live data and never pays anyone. Live keys (`of_pk_live_…`, `of_sk_live_…`) record real sales. Use test keys until step 4 works. The publishable key (`of_pk_…`) is safe in web pages and apps; the secret key (`of_sk_…`) belongs only on your server.",
           "In the examples, replace `{{PROGRAM_ID}}` with your program's ID (it starts with `prg_`; `GET /v1/programs` lists them). Amounts are in minor units: `4900` is $49.00.",
         ],
@@ -227,7 +250,7 @@ export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
         id: "add-partner",
         heading: "3. Add a partner",
         paragraphs: [
-          "Go to **Partners** and choose **Add a partner**, or share your signup link so partners can apply. Each partner gets a referral handle (their link is your landing page with `?via=<handle>`) and can get a promo code.",
+          "Go to **Partners** and choose **Add partner**, or share your signup link so partners can apply. Each partner gets a referral handle (their link is your landing page with `?via=<handle>`) and can get a promo code.",
           "Test mode has its own partners. To try step 4, switch to **Test** in the top bar and add a test partner there as well.",
         ],
       },
@@ -511,7 +534,7 @@ export async function POST(request: Request) {
         id: "attribution-priority-matrix",
         heading: "Click vs. Promo Code Attribution Priority",
         paragraphs: [
-          "When Creator A shares a blog link (`?via=alex`) and the buyer later enters Creator B's podcast code (`MAYA20`) at checkout, OpenFiliate resolves attribution deterministically according to your program's `attributionPriority` policy:",
+          "When Creator A shares a blog link (`?via=alex`) and the buyer later enters Creator B's podcast code (`MAYA20`) at checkout, OpenFiliate resolves attribution deterministically according to your program's `couponVsClickPriority` setting:",
         ],
         table: {
           headers: ["Policy", "Winner When Click != Coupon", "Commission Allocation", "Recommended Use Case"],
@@ -542,7 +565,7 @@ export async function POST(request: Request) {
         heading: "First/Last Touch, Recurring Caps & Churn Reset",
         paragraphs: [
           "Within link clicks, choose `last_touch` (most recent valid click inside `cookieWindowDays`) or `first_touch` (locks original referrer until window expiry).",
-          "For subscription programs, set `recurrenceMode` to `one_time` (first invoice only), `recurring_capped` (e.g. first 12 paid renewals via `customers.paid_invoice_count`), or `recurring_lifetime` (for as long as the subscription stays active). Optional `churnReattributionDays` (e.g. 180 days after cancellation) allows a genuinely churned buyer who returns months later via a new creator to be freshly re-attributed. The default cookie window (`cookieWindowDays`) is 30 days.",
+          "For subscription programs, set `recurrenceMode` to `one_time` (first invoice only), `recurring_capped` (for example the first 12 payments, counting the first one; set with `maxRecurringPayments`), or `recurring_lifetime` (for as long as the subscription stays active). Optional `allowReattributionAfterChurnDays` (e.g. 180 days after cancellation) allows a genuinely churned buyer who returns months later via a new creator to be freshly re-attributed. The default cookie window (`cookieWindowDays`) is 30 days.",
           "One-time purchases (credit packs, add-ons, top-ups, lifetime deals; `eventKind: \"one_time\"`) follow the program's `oneTimePurchasePolicy`: `as_payment` (default) treats them like any other payment within the rule's duration, `first_purchase_only` pays only when it is the customer's first purchase, and `exclude` never pays them. `firstPurchaseWindowDays` (for example 90) requires a referred customer's first payment within that many days of being linked to the partner; leave it empty for no limit. Set both under **Programs** → program settings → **Rules**, or with `PATCH /v1/programs/{id}`.",
         ],
       },
@@ -556,7 +579,7 @@ export async function POST(request: Request) {
     title: "Website Tracking (`of.js` & `@openfiliate/sdk-web`)",
     shortTitle: "Website Tracking (of.js)",
     summary:
-      "Add one script tag (under 4 KB) or the typed web SDK to capture partner links, promo codes, sub-IDs and leads, and pass them into checkout automatically.",
+      "Add one script tag (under 5 KB) or the typed web SDK to capture partner links, promo codes, sub-IDs and leads, and pass them into checkout automatically.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     callouts: [
@@ -593,24 +616,22 @@ export async function POST(request: Request) {
             lang: "typescript",
             label: "@openfiliate/sdk-web (SPA / React)",
             filename: "attribution.ts",
-            code: `import { createOpenFiliateClient } from "@openfiliate/sdk-web";
+            code: `import { initOpenFiliateWeb } from "@openfiliate/sdk-web/react";
 
-export const ofWeb = createOpenFiliateClient({
+// Reads ?via= and ?promo= from the page address:
+export const ofWeb = initOpenFiliateWeb({
   publishableKey: "{{PUBLISHABLE_KEY}}",
   endpoint: "{{TRACKING_ORIGIN}}",
   cookieDomain: ".yourbrand.com",
-  consentMode: "opt-in", // Hold cookies in memory until GDPR banner acceptance
+  consentMode: "opt-in", // keep ids in memory until the visitor accepts
 });
 
-// Call once user accepts analytics/referral cookies:
-ofWeb.setConsent(true);
+// Call this from your consent banner's "accept" button:
+export const onConsentAccepted = () => ofWeb.setConsent(true);
 
-// Bind authenticated user on signup (supports CPL lead bounties too!):
-await ofWeb.identifyCustomer({
-  externalId: "usr_8841",
-  email: "founder@acme.io",
-  subscriptionStatus: "trialing",
-});`,
+// Call this after sign-up. It links the user to the partner and pays nothing by itself:
+export const onSignUp = (userId: string, email: string) =>
+  ofWeb.identifyCustomer({ externalId: userId, email, subscriptionStatus: "trialing" });`,
           },
         ],
       },
@@ -652,7 +673,7 @@ const identitySignature = crypto.createHmac("sha256", process.env.OPENFILIATE_ID
           "Short links (`/r/…`) add the click id (`of_cid`) and the program's cookie window in days (`of_w`, kept between 1 and 365) to the landing page URL. The script always stores the latest click and also keeps the first click in the `_of_fclk` cookie (never replaced while it is valid); both are sent with `of(\"identify\")` and `of(\"conversion\")`, and the server credits the one your program's attribution model picks. Checkout links that carry a single id use the latest click unless you set `data-attribution=\"first-touch\"` on the tag.",
           "Recorded landing URLs never include the `#fragment` or sensitive parameters (`code`, `state`, `token`, `access_token`, `id_token`, `email`, `e`, `password`, `pw`, `auth`, `key`, `secret`, `sig`, `signature`, `session`, `sid`, `sso`, `reset`, `invite`), and the server keeps at most 2 KB of each landing URL and of `sub1`–`sub5`.",
           "Events: `openfiliate:attributed` (`detail: { clickId, couponCode }`) fires on `window` when a partner click is stored, and `openfiliate:coupon` when a promo code is applied.",
-          "Content Security Policy: allow the script and API origins, for example `script-src {{TRACKING_ORIGIN}}; connect-src {{API_ORIGIN}}` (or your own tracking subdomain or `/_of/` path if you proxy them). The script URL has no version number: browsers cache it for an hour and the CDN for up to a day, so updates reach your site without changing the tag.",
+          "Content Security Policy: allow the script's address for both scripts and requests: `script-src {{TRACKING_ORIGIN}}; connect-src {{TRACKING_ORIGIN}}`. If you load the script from your own subdomain or `/_of/` path, use that address. If you set `data-endpoint`, allow that address in `connect-src` too. The script URL has no version number: browsers cache it for an hour and the CDN for up to a day, so updates reach your site without changing the tag.",
         ],
         table: {
           headers: ["Attribute", "What it does"],
@@ -661,8 +682,8 @@ const identitySignature = crypto.createHmac("sha256", process.env.OPENFILIATE_ID
             ["`data-endpoint`", "API address, when it differs from where `of.js` loads."],
             ["`data-param`, `data-coupon-param`", "Query parameter names for partner links and promo codes (comma-separated)."],
             ["`data-cookie-domain`", "Cookie domain, for example `.yourbrand.com` to share across subdomains."],
-            ["`data-attribution`", "`first-touch` or `last-touch`; overrides the program's model."],
-            ["`data-consent`", "`opt-in`, `gcm` or `tcf` (see above). Leave it out to store right away."],
+            ["`data-attribution`", "`first-touch` puts the first click on checkout links; `last-touch` stops sending the first click. The program's own model still decides who is credited."],
+            ["`data-consent`", "`opt-in`, `gcm` or `tcf` (see above). If you leave it out, the script stores right away, except for EEA, UK and Swiss visitors when the program asks them first (the default for new programs)."],
             ["`data-gpc`", "`respect` honors the browser's Global Privacy Control signal."],
             ["`data-welcome-banner`", "`true` shows the partner and discount banner."],
             ["`data-clean-url`", "`true` removes tracking parameters from the address bar."],
@@ -696,7 +717,7 @@ const identitySignature = crypto.createHmac("sha256", process.env.OPENFILIATE_ID
         id: "origin-server-middleware",
         heading: "Origin Server `Set-Cookie` Middleware (`withTrackingCookie`)",
         paragraphs: [
-          "`@openfiliate/sdk-server` (see the note above) ships a Web-standard `Request -> Response` middleware (`withTrackingCookie`) that runs in Cloudflare Workers, Next.js Edge Middleware, Remix, Astro, and Hono.",
+          "`@openfiliate/sdk-server` ships a Web-standard `Request -> Response` middleware (`withTrackingCookie`) that runs in Cloudflare Workers, Next.js Edge Middleware, Remix, Astro, and Hono.",
           "Whenever a visitor lands with `?via=`, `?ref=`, `?of_cid=`, or `?promo=`, the middleware resolves the click/coupon at the edge with a 2.5s fail-open timeout and appends real `HttpOnly; Secure; SameSite=Lax` origin cookies that last the whole attribution window (30 days unless you changed it).",
           "No SDK? Put tracking on your own subdomain instead (next section): the cookie is then set by a server response on your domain, which Safari keeps for the whole window.",
         ],
@@ -722,7 +743,11 @@ export async function middleware(request: NextRequest) {
       if (attribution.clickId) res.headers.set("x-of-click-id", attribution.clickId);
       return res;
     },
-    { cookieDomain: ".yourbrand.com", maxAgeDays: 60 },
+    {
+      cookieDomain: ".yourbrand.com",
+      visitorCountry: request.headers.get("x-vercel-ip-country"), // set by Vercel
+      consentGiven: request.cookies.get("marketing_consent")?.value === "yes", // your banner's cookie
+    },
   );
 }`,
           },
@@ -741,10 +766,16 @@ app.use("*", async (c, next) => {
     publishableKey: "{{PUBLISHABLE_KEY}}",
     secretKey: c.env.OPENFILIATE_SECRET_KEY,
   });
-  return ofServer.withTrackingCookie(c.req.raw, async () => {
-    await next();
-    return c.res;
-  });
+  const res = await ofServer.withTrackingCookie(
+    c.req.raw,
+    async () => {
+      await next();
+      return c.res;
+    },
+    { consentGiven: /(?:^|;\\s*)marketing_consent=yes/.test(c.req.header("Cookie") ?? "") }, // your banner's cookie
+  );
+  c.res = undefined; // Hono ignores a returned response after next(), so set it here
+  c.res = res;
 });`,
           },
         ],
@@ -778,7 +809,7 @@ app.use("*", async (c, next) => {
         ],
         steps: [
           "Linkless Native Checkout: Buyers type `MAYA20` directly inside Stripe Checkout (`allow_promotion_codes: true`), Shopify, Polar, Lemon Squeezy, or Paddle — incoming webhooks credit initial and recurring revenue automatically.",
-          "Auto-Apply Promo URLs: Share `https://yourbrand.com/pricing?promo=MAYA20` — `of.js` validates `MAYA20`, stores `_of_cpn` for 30 days, renders the co-branded discount banner, and prefills checkout.",
+          "Auto-Apply Promo URLs: Share `https://yourbrand.com/pricing?promo=MAYA20` — `of.js` validates `MAYA20`, stores it for the program's cookie window (30 days by default), shows the discount banner if you set `data-welcome-banner=\"true\"`, and prefills checkout.",
           "Custom Web Checkout Widget: Drop `<form data-of-coupon-widget>` into any page or call `await window.of(\"coupon\", \"MAYA20\")` in React/Vue.",
         ],
         codeTabs: [
@@ -808,7 +839,7 @@ if (res.valid) {
         heading: "Dynamic Single-Use Safelinks & 1-Click Leaked Code Rotation",
         paragraphs: [
           "Browser coupon-scraper extensions (`joinhoney.com`, `capitaloneshopping.com`, `retailmenot.com`) scrape static creator codes and inject them on organic checkouts, cannibalizing margin.",
-          "Enable **Safelinks** (`/v1/sdk/safelinks/mint`) to mint short-lived, single-use checkout codes on genuine partner clicks while rejecting requests from `blockedReferrers`. If a static podcast code ever leaks onto an aggregator site, trigger `POST /v1/coupons/:id/rotate` (or click **Rotate Leaked Code** in Console / Slack / Raycast / MCP) to retire the old code at once, deactivate it upstream in Stripe/Shopify, and notify the creator of their fresh code.",
+          "Enable **Safelinks** (`/v1/sdk/safelinks/mint`) to mint short-lived, single-use checkout codes on genuine partner clicks while rejecting requests from `blockedReferrers`. If a static podcast code ever leaks onto an aggregator site, trigger `POST /v1/coupons/:id/rotate` (or, on OpenFiliate Cloud, choose **Replace code (it leaked)** in the code's menu under **Partners** → **Promo codes**, or ask an AI assistant to use the `rotate_leaked_coupon` MCP tool) to retire the old code at once, deactivate it upstream in Stripe/Shopify, and notify the creator of their fresh code.",
         ],
       },
       {
@@ -819,17 +850,17 @@ if (res.valid) {
         ],
         steps: [
           "Connect your checkout once: Stripe (add your Stripe secret key and the ID of ONE shared coupon, e.g. 20% off, to the Stripe connector), Shopify, Paddle, Lemon Squeezy, Polar, WooCommerce, or any other provider through the Custom connector.",
-          "Create one code per creator in Console → Partners → Promo codes (or `POST /v1/coupons`). Codes are case-insensitive (`maya20` = `MAYA20`), 3-24 letters/digits, and each code belongs to exactly one partner. With Stripe connected, OpenFiliate creates the matching Stripe promotion code for you (limited to first-time customers by default); codes you created yourself in Stripe or Shopify are matched by their text.",
+          "Create one code per creator in Console → Partners → Promo codes (or `POST /v1/coupons`). Codes are case-insensitive (`maya20` = `MAYA20`), 3-24 letters/digits, and each code belongs to exactly one partner. If you saved a Stripe secret key and a shared Stripe coupon in the Stripe connection, OpenFiliate creates the matching Stripe promotion code for you (limited to first-time customers by default); codes you created yourself in Stripe or Shopify are matched by their text.",
           "Turn on codes at checkout: Stripe Checkout `allow_promotion_codes: true` (Payment Links: \"Allow promotion codes\"), Shopify discount codes, or your own promo box with `of.js` (`<form data-of-coupon-widget>` or `await of(\"coupon\", code)`).",
-          "Give the creator their code and their vanity link `{{SHORT_ORIGIN}}/c/MAYA20` for the bio or description. It opens your site with `?promo=MAYA20`, so the discount is pre-filled and remembered even if the buyer never retypes it.",
+          "Give the creator their code and their vanity link `{{SHORT_ORIGIN}}/c/{{PROGRAM_ID}}/MAYA20` for the bio or description. It opens your site with `?promo=MAYA20`, so the discount is pre-filled and remembered even if the buyer never retypes it.",
           "Buyer pays: the provider webhook (`checkout.session.completed` / `invoice.paid` with `discounts[].promotion_code`, Shopify `discount_codes`, Paddle/Lemon Squeezy/Polar/WooCommerce discount fields) or your server call (`POST /v1/conversions` with `couponCode`) records the sale for the creator. Refunds and chargebacks claw the commission back automatically.",
         ],
       },
       {
         id: "vanity-promo-links",
-        heading: "Vanity Promo Links (`/c/CODE` and `?promo=CODE`)",
+        heading: "Vanity Promo Links (`/c/PROGRAM_ID/CODE` and `?promo=CODE`)",
         paragraphs: [
-          "`{{SHORT_ORIGIN}}/c/MAYA20` redirects to the program's landing URL with `?promo=MAYA20` (campaign tags like `utm_source` and `sub1` are kept). It only works for an active, unexpired code of an active partner in your workspace and never takes a destination from the URL, so it cannot be abused as an open redirect. Unknown or retired codes return 404 (or your domain's not-found URL).",
+          "`{{SHORT_ORIGIN}}/c/{{PROGRAM_ID}}/MAYA20` redirects to the program's landing URL with `?promo=MAYA20` (campaign tags like `utm_source` and `sub1` are kept). It only works for an active, unexpired code of an active partner in your workspace and never takes a destination from the URL, so it cannot be abused as an open redirect. Unknown or retired codes return 404 (or your domain's not-found URL). On your own short link domain you can leave out the program ID: `https://go.yourbrand.com/c/MAYA20`. Test-mode codes don't work in these links.",
           "You can also share `https://yourbrand.com/pricing?promo=MAYA20` directly. On that page `of.js` validates the code, stores it for the cookie window, shows the optional discount banner, fills `<input data-of-coupon-input>` fields, adds `prefilled_promo_code` to Stripe Payment Links, `/discount/CODE` to Shopify checkout links and the discount field to Paddle, Lemon Squeezy and Polar checkouts. Change the query parameter names with `data-coupon-param` on the script tag.",
         ],
       },
@@ -955,13 +986,17 @@ let result = try await product.purchase(options: options)`,
             code: `import com.openfiliate.android.OpenFiliateAndroid
 
 val ofAndroid = OpenFiliateAndroid(publishableKey = "{{PUBLISHABLE_KEY}}", endpoint = "{{TRACKING_ORIGIN}}")
-val redemption = ofAndroid.redeemCode("MAYA20", appUserId = currentUserId)
 
-val billingFlowParams = BillingFlowParams.newBuilder()
-    .setProductDetailsParamsList(productDetailsParamsList)
-    .setObfuscatedAccountId(OpenFiliateAndroid.deriveGoogleObfuscatedAccountId(currentUserId))
-    .build()
-billingClient.launchBillingFlow(activity, billingFlowParams)`,
+// redeemCode is a suspend function: call it from a coroutine
+lifecycleScope.launch {
+    val redemption = ofAndroid.redeemCode("MAYA20", appUserId = currentUserId)
+
+    val billingFlowParams = BillingFlowParams.newBuilder()
+        .setProductDetailsParamsList(productDetailsParamsList)
+        .setObfuscatedAccountId(OpenFiliateAndroid.deriveGoogleObfuscatedAccountId(currentUserId))
+        .build()
+    billingClient.launchBillingFlow(activity, billingFlowParams)
+}`,
           },
           {
             lang: "dart",
@@ -1017,7 +1052,7 @@ if (res.valid) {
             ["[Stripe](guide:billing)", "Connect with Stripe (self-hosted: paste a webhook secret)"],
             ["[Shopify](guide:shopify)", "Install the Shopify app"],
             ["[WordPress & WooCommerce](guide:woocommerce)", "Install the WordPress plugin"],
-            ["[Polar](guide:polar)", "One-click connect"],
+            ["[Polar](guide:polar)", "Paste a webhook secret"],
             ["[Paddle](guide:paddle)", "Paste a webhook secret"],
             ["[Lemon Squeezy](guide:lemonsqueezy)", "Paste a webhook secret"],
             ["[Chargebee](guide:chargebee)", "Paste one webhook address, a username and a password"],
@@ -1025,7 +1060,7 @@ if (res.valid) {
             ["[Dodo Payments](guide:dodo-payments)", "No code: paste one webhook address"],
             ["[Razorpay](guide:razorpay)", "No code: paste one webhook address"],
             ["[Clink, a regional gateway, or any provider with webhooks](guide:any-provider)", "No code: map its fields from a test delivery"],
-            ["[Gumroad, PayPal, Chargebee, Braintree or your own billing](guide:server-events)", "API call or signed event"],
+            ["[Gumroad, PayPal, Braintree or your own billing](guide:server-events)", "API call or signed event"],
             ["[App Store](guide:app-store), [Google Play](guide:google-play), [RevenueCat](guide:revenuecat), [Adapty](guide:adapty)", "Store or billing-service webhooks"],
           ],
         },
@@ -1056,7 +1091,7 @@ if (res.valid) {
         id: "stripe-checkout-and-webhooks",
         heading: "Connect Stripe and pass the referral",
         paragraphs: [
-          "On OpenFiliate Cloud, go to **Integrations** → Stripe → **Connect with Stripe**, sign in to Stripe and approve access. There is no webhook to set up. On a self-hosted instance, add the webhook address and paste its signing secret `whsec_…` under **Settings** → **Developers**. OpenFiliate reads Stripe's payment events, including `checkout.session.completed`, `invoice.paid`, `charge.refunded`, `credit_note.created` and `charge.dispute.closed`.",
+          "On OpenFiliate Cloud, go to **Integrations** → Stripe → **Connect with Stripe**, sign in to Stripe and approve access. There is no webhook to set up. On a self-hosted instance, add the webhook address and paste its signing secret `whsec_…` under **Settings** → **Developers**. Also save a restricted Stripe API key that can read invoices, with `POST /v1/connectors` (`{ \"programId\": \"prg_…\", \"provider\": \"stripe\", \"webhookSecret\": \"\", \"stripeApiKey\": \"rk_live_…\" }`). Without it, on Stripe API versions from 2025-03-31, refunds and disputes of subscription payments don't take the commission back. OpenFiliate reads Stripe's payment events, including `checkout.session.completed`, `invoice.paid`, `charge.refunded`, `credit_note.created` and `charge.dispute.closed`.",
           "If you use Stripe Payment Links or `<stripe-pricing-table>`, `of.js` injects `client_reference_id` automatically. If you create Checkout Sessions on your server, read the `_of_clk` (click ID) and `_of_cpn` (promo code) cookies and pass them as `of_click_id` and `of_coupon_code` in `metadata` and `subscription_data.metadata`. No OpenFiliate package is needed:",
         ],
         codeTabs: [
@@ -1298,7 +1333,7 @@ session = Stripe::Checkout::Session.create(
     aliases: ["ledger", "double-entry", "wise", "usdc", "payout-rails"],
     category: "finance-tax",
     categoryLabel: "Ledger, Payouts & Tax",
-    title: "Double-Entry Financial Ledger & Global Payout Rails",
+    title: "Ledger and Payout Options",
     shortTitle: "Ledger & Global Payouts",
     summary:
       "Every commission is recorded in a balanced double-entry ledger. Pay partners in one batch through Stripe Connect, Wise, PayPal or USDC, or export a file and pay them yourself.",
@@ -1337,8 +1372,8 @@ session = Stripe::Checkout::Session.create(
         id: "consolidated-vs-byok-rails",
         heading: "One-Invoice Cloud Payouts vs. Paying From Your Own Accounts",
         paragraphs: [
-          "On **OpenFiliate Cloud** paid plans, we can **pay all partners for you on one invoice** (2.5% per payout on Growth, 2% on Scale, 1.5% on Enterprise; min $2.50, max $50 per payout): pay a single monthly funding invoice via Stripe Checkout/ACH, and OpenFiliate disburses funds globally across **Stripe Connect Express**, **Wise** (local bank transfers in many currencies), **PayPal Payouts** and **USDC**. A run is paid only once its funding invoice is paid.",
-          "Prefer to **pay partners from your own Stripe, Wise, PayPal or USDC account**? It is free on **every Cloud plan, including Free**, and on **Self-Hosted OSS**: connect your own Stripe Platform secret, Wise API token, PayPal credentials, or Circle API key directly with **no OpenFiliate fee**, or export ready-to-upload Wise / PayPal / Stripe / USDC CSV payout files.",
+          "On **OpenFiliate Cloud** paid plans, we can **pay partners through Stripe for you on one invoice** (2.5% per payout on Growth, 2% on Scale, 1.5% on Enterprise; min $2.50, max $50 per payout): you pay one funding invoice for each payout run by card or bank debit, and OpenFiliate pays partners who have a Stripe payout account through **Stripe Connect**. Pay partners who use Wise, PayPal or USDC from your own account. A run is paid only once its funding invoice is paid. This option isn't available when your plan is billed through Shopify.",
+          "Prefer to **pay partners from your own Stripe, Wise, PayPal or USDC account**? It is free on **every Cloud plan, including Free**, and on **Self-Hosted OSS**: connect a Stripe restricted key (`rk_…`), Wise API token, PayPal credentials, or Circle API key directly with **no OpenFiliate fee**, or export ready-to-upload Wise / PayPal / Stripe / USDC CSV payout files.",
           "**Choose who is paid in a run.** Preview first with `POST /v1/payout-batches` and `dryRun: true` (nothing is locked or sent). Then pay everyone eligible, only some partners (`affiliateIds: [...]`, the console's **Pay selected…**), or everyone except a few (`excludeAffiliateIds: [...]`, for example while you look into one partner's sales). Partners left out keep their balance for the next run; partners missing a required tax form are held automatically.",
         ],
       },
@@ -1349,7 +1384,7 @@ session = Stripe::Checkout::Session.create(
     aliases: ["tax", "w9", "w8ben", "1099-nec", "dac7", "vat-rcti"],
     category: "finance-tax",
     categoryLabel: "Ledger, Payouts & Tax",
-    title: "W-9 / W-8BEN Vault, 1099-NEC, EU DAC7 & VAT RCTI",
+    title: "Tax Forms and Year-End Reports",
     shortTitle: "Tax, 1099-NEC & DAC7",
     summary:
       "Collect W-9 and W-8BEN forms securely, apply backup withholding when required, and produce 1099-NEC, EU DAC7 and self-billed VAT invoices at year end.",
@@ -1360,8 +1395,8 @@ session = Stripe::Checkout::Session.create(
         id: "tax-vault-and-withholding",
         heading: "AES-256-GCM Tax Vault & IRS §3406 24% Backup Withholding",
         paragraphs: [
-          "Creators submit electronic **IRS Form W-9** (US persons), **W-8BEN** (non-US individuals, with optional income tax treaty article/rate claims), or **W-8BEN-E** (non-US entities) once inside their **Creator Passport** — automatically reusable across every OpenFiliate brand they promote.",
-          "Taxpayer Identification Numbers (SSN / EIN / Foreign TIN) are encrypted at rest with **AES-256-GCM** (`tax_id_enc` + masked last-4 `tax_id_last4`) and never returned in API responses. By default a partner is paid only once their tax form is checked (see [Payouts](guide:payouts)). When you set a backup-withholding rate on a partner's tax profile (24% under IRS §3406 for a US person with a missing or wrong TIN), that share of each payment is kept in `TAX_WITHHOLDING_PAYABLE` instead of being sent.",
+          "Creators submit electronic **IRS Form W-9** (US persons), **W-8BEN** (non-US individuals, with optional income tax treaty article/rate claims), or **W-8BEN-E** (non-US entities) in the partner portal. On OpenFiliate Cloud, a form saved in their **Creator Passport** can be reused for other brands.",
+          "Taxpayer Identification Numbers (SSN / EIN / Foreign TIN) are encrypted at rest with **AES-256-GCM** and never returned in full in API responses (only the last 4 digits are shown). By default a partner is paid only once their tax form is checked (see [Payouts](guide:payouts)). When you set a backup-withholding rate on a partner's tax profile (24% under IRS §3406 for a US person with a missing or wrong TIN), that share of each payment is kept in `TAX_WITHHOLDING_PAYABLE` instead of being sent.",
         ],
       },
       {
@@ -1373,12 +1408,10 @@ session = Stripe::Checkout::Session.create(
       },
       {
         id: "e-file-1099-nec",
-        heading: "E-File 1099-NEC Forms From the Console",
+        heading: "Export 1099-NEC data for your filer",
         paragraphs: [
-          "On **Payouts → Tax**, file **Form 1099-NEC** for your US partners instead of exporting a CSV. You are the payer and the filer; OpenFiliate sends the forms through its e-file provider (TaxBandits, which files with the IRS through **IRIS**, the system that replaced FIRE from tax year 2026), and the provider delivers each partner's copy: by email when the partner agreed to electronic delivery on the **Tax** tab of their portal (they can then also download it there), otherwise by first-class mail.",
-          "**Who needs a form.** US partners with a W-9 you paid **$2,000 or more** in the calendar year (payments made after December 31, 2025; $600 before), counted by payment date in your time zone and converted to USD, and anyone with backup withholding (Box 4). Payments through PayPal or Stripe Connect are reported by them on Form 1099-K and are left out; corporations are exempt; partners with a W-8BEN or W-8BEN-E don't get a 1099-NEC (Form 1042-S is not covered). The review list flags missing or unapproved W-9s, W-9s with only the last 4 digits of the TIN, and incomplete addresses.",
-          "**Filing.** Add the payer details (legal name, EIN, address) once; the EIN is stored encrypted and shown as its last 4 digits. Correct a partner's name, address or Box 1 before filing if needed (the TIN always comes from the partner's W-9). A workspace owner or admin confirms the attestation and files; each partner is filed once per year, so repeating the request never files twice. **Update statuses** shows when the IRS accepted or rejected a form: a rejected form can be filed again, an accepted one corrected (amounts, name or TIN, address, or void). Forms are due to partners and the IRS by January 31 (February 1, 2027 for tax year 2026). Filing is free for now; state filing and TIN matching are not included yet.",
-          "API (`payouts:execute`; filing and corrections also need the owner or admin role): `GET /v1/programs/{id}/tax-1099/filing?year=`, `PUT /v1/programs/{id}/tax-1099/payer`, `PUT /v1/programs/{id}/tax-1099/filing/recipients`, `POST /v1/programs/{id}/tax-1099/file` (`dryRun`, `attestation`), `POST /v1/programs/{id}/tax-1099/filing/refresh`, `POST /v1/programs/{id}/tax-1099/filing/correct` and `GET /v1/programs/{id}/tax-1099/filing/pdf`. Test mode only files with a sandbox provider. Self-hosted: set `TAXBANDITS_CLIENT_ID`, `TAXBANDITS_CLIENT_SECRET`, `TAXBANDITS_USER_TOKEN` and `TAXBANDITS_ENV` (`sandbox` or `live`) to turn it on.",
+          "OpenFiliate does not file 1099 forms for you. Open **Payouts → Tax**, choose the year and download the 1099-NEC list as a CSV. Give it to your accountant or filing service. Over the API: `GET /v1/programs/{id}/tax-1099/export.csv?year=2026` (`payouts:execute`). On OpenFiliate Cloud, 1099-NEC and DAC7 exports need the Growth plan or higher.",
+          "**Who needs a form.** US partners with a W-9 you paid **$2,000 or more** in the calendar year (payments made after December 31, 2025; $600 before), counted by payment date in your time zone and converted to USD, and anyone with backup withholding (Box 4). Payments through PayPal or Stripe Connect are reported by them on Form 1099-K and are left out; corporations are exempt; partners with a W-8BEN or W-8BEN-E don't get a 1099-NEC (Form 1042-S is not covered).",
         ],
       },
     ],
@@ -1388,7 +1421,7 @@ session = Stripe::Checkout::Session.create(
     aliases: ["domains-whitelabel", "whitelabel", "custom-domains", "i18n"],
     category: "platform-ai",
     categoryLabel: "Domains, Apps & AI MCP",
-    title: "Custom Domains, White-Label Branding & 10-Locale i18n",
+    title: "Custom Domains, Branding and Languages",
     shortTitle: "Custom Domains & i18n",
     summary:
       "Put the partner portal, short links and tracking on your own domains, send email from your own address, match your brand colours, and serve partners in 10 languages.",
@@ -1399,7 +1432,7 @@ session = Stripe::Checkout::Session.create(
         id: "custom-domain-roles",
         heading: "Three Dedicated Custom Domain Roles & DNS Setup",
         paragraphs: [
-          "Every custom hostname requires cryptographic `_openfiliate-verify` HMAC TXT ownership verification (preventing cross-workspace subdomain hijacking) plus automatic DoH CAA pre-flight checks so Let's Encrypt / Google Trust Services SSL certificates activate in seconds:",
+          "Each domain needs two DNS records: a CNAME, and a TXT record that proves you own it. Copy both from the console. The certificate is issued after both records are visible. Custom domains need a paid plan (3 on Growth, unlimited on Scale and Enterprise). Self-hosted: add the domain to your Worker in the Cloudflare dashboard instead.",
           "Partners who work with several brands: each brand's portal (on its own domain or `partners.openfiliate.com/<workspace>`) shows only that brand's links, codes, earnings and payouts, and each brand approves its own applicants. On OpenFiliate Cloud, creators can apply with one **Creator Passport** instead of a new password per brand: the join page links to it (except on white-label portals), and their profile, tax form and payout details carry over once the brand approves them. B2B programs can accept work emails only (Program → Applications); partners you invite are not affected.",
         ],
         codeTabs: [
@@ -1409,13 +1442,15 @@ session = Stripe::Checkout::Session.create(
             filename: "zonefile.txt",
             code: `; 1. White-Label Partner Portal (serves /portal, /join, and Localized /{locale}/join)
 partners.yourbrand.com.                 300 IN CNAME cname.openfiliate.com.
-_openfiliate-verify.partners.yourbrand.com. 300 IN TXT   "of-verify=..."
+_openfiliate-verify.partners.yourbrand.com. 300 IN TXT   "of-verify-..."
 
 ; 2. Branded Short-Link Domain (go.yourbrand.com/maya -> 302 with SubID & QR support)
 go.yourbrand.com.                       300 IN CNAME cname.openfiliate.com.
+_openfiliate-verify.go.yourbrand.com.   300 IN TXT   "of-verify-..."
 
 ; 3. First-Party Edge Tracking CNAME (serves https://t.yourbrand.com/of.js & /v1/sdk/*)
-t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.`,
+t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.
+_openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
           },
         ],
       },
@@ -1437,7 +1472,7 @@ t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.`,
     title: "Ecosystem Apps: Chrome, Raycast, Slack, Discord & GitHub",
     shortTitle: "Official Apps & Extensions",
     summary:
-      "Apps for Chrome, Raycast, Slack, Discord, GitHub, Webflow, Framer, HubSpot and more. Each connects in one click and works with your partner program.",
+      "Shopify, Stripe and WordPress connect from the console today. Apps for Slack, Discord, GitHub, Webflow and others are not available yet.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     sections: [
@@ -1445,7 +1480,7 @@ t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.`,
         id: "creator-and-operator-extensions",
         heading: "Creator Productivity, ChatOps, No-Code & Analytics Connectors",
         paragraphs: [
-          "Every official extension authenticates via **OAuth 2.1 + PKCE (`S256`)** — zero static API keys pasted into third-party dashboards:",
+          "These apps are not available yet. They appear under **Integrations** when they are ready:",
         ],
         table: {
           headers: ["Extension", "Audience", "Key Capabilities"],
@@ -1466,7 +1501,7 @@ t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.`,
               "Signed conversion/fraud alerts, interactive Approve/Reject partner buttons (`team_id` & `guild_id` verified), and automatic Discord VIP tier role sync.",
             ],
             [
-              "GitHub Bounty App & GitHub Action (`v1.5.0`)",
+              "GitHub Bounty App & GitHub Action",
               "OSS & DevTools",
               "`/bounty $250`, `/tip`, `/split` PR merge ledger payouts + keyless `id-token: write` OIDC CI/CD tracking verification.",
             ],
@@ -1482,32 +1517,6 @@ t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.`,
             ],
           ],
         },
-        codeTabs: [
-          {
-            lang: "yaml",
-            label: "GitHub Action (Keyless OIDC)",
-            filename: ".github/workflows/openfiliate.yml",
-            code: `name: Verify Attribution & Sync Release
-on:
-  push:
-    branches: [main]
-
-permissions:
-  id-token: write # Keyless RFC 8693 OIDC exchange — zero stored secrets!
-  contents: read
-
-jobs:
-  verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: openfiliate/github-action@v1.5.0
-        with:
-          api-url: "{{API_ORIGIN}}"
-          program-id: "{{PROGRAM_ID}}"
-          verify-tracking-url: "https://yourbrand.com"`,
-          },
-        ],
       },
     ],
   },
@@ -1658,7 +1667,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
     "structuredContent": {
       "programId": "prg_…",
       "envMode": "test",
-      "period": { "from": 1761955200000, "to": 1764547200000, "allTime": false },
+      "period": { "from": 1793491200000, "to": 1796083200000, "allTime": false },
       "channels": [
         { "channel": "web", "conversions": 12, "gross_minor": 118800, "store_fee_minor": 0, "net_minor": 108000 }
       ],
@@ -1671,7 +1680,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
       },
       {
         id: "all-17-mcp-tools",
-        heading: "The 24 MCP tools",
+        heading: "The 28 MCP tools",
         paragraphs: [
           "Assistants also get read-only resources (`openfiliate://programs`, agent skills at `skill://index.json`) and a program summary card in clients that show MCP apps. Each tool needs one scope:",
         ],
@@ -1691,6 +1700,9 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
             ["`register_partner_deal`", "`affiliates:write`", "Register a B2B deal for a partner."],
             ["`list_unread_partner_messages` / `send_partner_message`", "`affiliates:read` / `affiliates:write`", "Read unanswered partner messages and reply (the partner also gets the reply by email)."],
             ["`create_partner_contest` / `list_trademark_findings`", "`affiliates:write` / `programs:read`", "Start a sales contest; review ads that bid on your brand name."],
+            ["`get_customer_journey`", "`conversions:read`", "One customer's path: clicks, codes, sign-up, sales and refunds."],
+            ["`get_conversion_paths`", "`programs:read`", "How customers reach their first sale."],
+            ["`get_integration_status` / `search_docs`", "`programs:read`", "Show setup status, snippets and next steps; search these docs."],
             ["`create_program`", "`programs:write`", "Create a program, optionally from a template (`templateId`: SaaS recurring, SaaS one-time, e-commerce, creator codes, B2B bounty, give/get referrals)."],
           ],
         },
@@ -1762,7 +1774,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
         id: "verify-webhook-signatures",
         heading: "Receive and verify webhooks",
         paragraphs: [
-          "Add an endpoint under **Settings** → **Developers** (or `POST /v1/webhooks`) and choose the events it receives. Each delivery is a `POST` with a JSON body `{ id, apiVersion, type, createdAt, envMode, orgId, programId, data }` and the headers `OpenFiliate-Signature: t=<unix seconds>,v1=<hex>`, `OpenFiliate-Event-Id` and `OpenFiliate-Event-Type`. The signature is the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret (`whsec_…`). Endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`. Use `id` to ignore repeats, and return a `2xx` quickly. Every event type is listed below.",
+          "Add an endpoint under **Settings** → **Developers** (or `POST /v1/webhooks`) and choose the events it receives. Each delivery is a `POST` with a JSON body `{ id, apiVersion, type, createdAt, envMode, orgId, programId, data }` and the headers `OpenFiliate-Signature: t=<unix seconds>,v1=<hex>`, `OpenFiliate-Event-Id` and `OpenFiliate-Event-Type`. The signature is the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret (`of_whsec_…`, or `whsec_…` for the Standard Webhooks format; use the whole value as the key for `OpenFiliate-Signature`). Endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`. Use `id` to ignore repeats, and return a `2xx` quickly. Test events have the type `webhook.test`. Every event type is listed below.",
           "Failed deliveries (any reply other than `2xx`, or a timeout) are retried with increasing delays, up to 8 attempts over about 28 hours. Rotate a secret without downtime with `POST /v1/webhooks/:id/rotate-secret` (the old secret keeps working for 24 hours; during that time the header carries one `v1=` signature per secret). Replay any delivery from the log under **Settings** → **Developers**.",
           "After 20 failed deliveries in a row (or one `410 Gone`) the endpoint is paused (`status: paused_failing`) and the workspace owner gets an email. Fix the receiver, then send a test event (a successful test turns it back on) or call `POST /v1/webhooks/:id/resume`; we also try it again about once an hour and turn it back on when a delivery succeeds (not after a `410`). Events from the first 7 days of the pause are kept and sent once it's back on; you can also replay any of them from the delivery log.",
         ],
@@ -1949,7 +1961,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
         steps: [
           "Run `npx @openfiliate/cli@latest webhooks trigger` to send a signed test event to your endpoint, or call `POST /v1/webhooks/:id/test`.",
           "Check the result in the delivery log under **Settings** → **Developers**, or with `GET /v1/webhooks/deliveries`.",
-          "Change one character of a captured body and send it to your endpoint: it must answer `401`. Do the same with a timestamp older than 300 seconds.",
+          "Change one character of a captured body and send it to your endpoint: it must refuse it (the examples above answer `400`). Do the same with a timestamp older than 300 seconds.",
           "Replay a delivery with `POST /v1/webhooks/deliveries/:id/replay`: your endpoint must recognize the repeated `id` and not run the work twice.",
         ],
       },
@@ -1958,7 +1970,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
         heading: "Receive live events on your computer",
         paragraphs: [
           "While you build, `npx @openfiliate/cli@latest webhooks listen --forward-to localhost:3000/api/openfiliate/webhook` sends real events from your workspace to a server on your own computer as they happen. No endpoint needs to be registered and no tunnel is needed. Each event is the exact JSON body a webhook endpoint receives, signed the same way.",
-          "Without `--secret`, the CLI makes a signing secret for this session and prints it once: set it as `OPENFILIATE_WEBHOOK_SECRET` in your app while you listen. Pass `--secret whsec_…` to sign with your endpoint's secret instead. `--events conversion.created,commission.*` limits the event types, and `--print-json` prints each event as one line of JSON (then `--forward-to` is optional). The CLI reconnects on its own and picks up where it left off; press Ctrl+C to stop.",
+          "Without `--secret`, the CLI makes a signing secret for this session and prints it once: set it as `OPENFILIATE_WEBHOOK_SECRET` in your app while you listen. Pass `--secret of_whsec_…` to sign with your endpoint's secret instead. `--events conversion.created,commission.*` limits the event types, and `--print-json` prints each event as one line of JSON (then `--forward-to` is optional). The CLI reconnects on its own and picks up where it left off; press Ctrl+C to stop.",
           "Only events of the key's workspace and mode are sent (test mode by default), and a key limited to one program only gets that program's events. Under the hood the CLI reads `GET /v1/events/stream`, a Server-Sent Events stream you can also read yourself with a secret key: it sends a keep-alive every 25 seconds and ends after 30 minutes (reconnect with the `Last-Event-ID` header to resume). Events are kept for replay for at most 5 minutes, and are deleted sooner when a partner's or customer's data is erased or the workspace is deleted.",
           "Connecting needs the `programs:read` permission, and each event type is sent only if the key can also read it: affiliate, deal, coupon and campaign events need `affiliates:read`; conversion events and `coupon.redeemed` need `affiliates:read` and `conversions:read`; customer events need `conversions:read`; commission events need `conversions:read` and `ledger:read`; payout events need `ledger:read`. `GET /v1/webhooks/deliveries` follows the same rule: it lists every delivery, but returns the event body only for types the key can read. Each key can have 3 streams open at once (10 per workspace). A revoked key is disconnected within 60 seconds.",
         ],
@@ -2064,14 +2076,14 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
         heading: "Self-host on Cloudflare, or move between self-hosted and Cloud",
         paragraphs: [
           "To run OpenFiliate on your own Cloudflare account, follow the [self-host quickstart]({{DOCS_ORIGIN}}/oss): it covers the install, the D1 database, the secrets, the first owner account and upgrades. The source code is on GitHub at [openfiliate/openfiliate](https://github.com/openfiliate/openfiliate).",
-          "To move a self-hosted workspace to OpenFiliate Cloud, export it from your instance with a workspace-wide secret key that has `developers:write`. The export holds programs, partners, links, promo codes, sales and each program's ledger balances. Then import it into your Cloud workspace; partner handles and codes stay the same, so links already shared keep working. Point your tracking or short-link domain at Cloud only after you have checked the imported workspace. Details: [Moving between self-hosted and Cloud]({{DOCS_ORIGIN}}/oss/cloud-migration).",
+          "To move a self-hosted workspace to OpenFiliate Cloud, export it from your instance with a live, workspace-wide secret key that has `developers:write`, `ledger:read` and `payouts:execute`. The export holds programs, partners, links, promo codes, sales and each program's ledger balances. Then import it into your Cloud workspace; partner handles and codes stay the same, so links already shared keep working. Point your tracking or short-link domain at Cloud only after you have checked the imported workspace. Details: [Moving between self-hosted and Cloud]({{DOCS_ORIGIN}}/oss/cloud-migration).",
         ],
         codeTabs: [
           {
             lang: "bash",
             label: "Export and import (REST)",
             filename: "migrate-to-cloud.sh",
-            code: `# 1. Export from your self-hosted instance (workspace-wide key with developers:write)
+            code: `# 1. Export from your self-hosted instance (live, workspace-wide key with developers:write, ledger:read and payouts:execute)
 curl -fsS "https://affiliates.yourdomain.com/v1/export-bundle" \\
   -H "Authorization: Bearer $SELF_HOSTED_SECRET_KEY" \\
   -o openfiliate-snapshot.json
@@ -2092,8 +2104,8 @@ curl -fsS -X POST "{{API_ORIGIN}}/control/orgs/$ORG_ID/import-oss" \\
         ],
         bullets: [
           "**Legacy Query Parameter Compatibility**: `of.js` and `withTrackingCookie` natively ingest `?via=` (Rewardful/Tolt), `?ref=` & `?fpr=` (FirstPromoter), `?dub_id=` (Dub), and `?tap_s=` (Tapfiliate) with zero URL changes required from creators.",
-          "**Active Subscriber Renewal Continuity**: Import existing attributed Stripe Customer IDs (`stripeCustomerId: \"cus_...\"`) along with their historical `paid_invoice_count` so a 12-month capped commission on invoice #8 seamlessly pays only the remaining 4 renewals.",
-          "**Custom Short-Link CNAME Cutover**: Provision `go.yourbrand.com` in OpenFiliate, import partner short slugs (`/maya`, `/alex`), verify `_openfiliate-verify` TXT pre-flight SSL so certificate issuance completes beforehand, and flip your DNS CNAME with zero SSL downtime.",
+          "**Active Subscriber Renewal Continuity**: Import existing attributed Stripe Customer IDs (`stripeCustomerId: \"cus_...\"`) along with the number of invoices already paid (`paidInvoiceCountOffset` in `POST /v1/imports/competitor`) so a 12-month capped commission on invoice #8 seamlessly pays only the remaining 4 renewals.",
+          "**Move your short-link domain**: Add `go.yourbrand.com` in OpenFiliate, import the partner short links (`/maya`, `/alex`) and add the TXT record. Then change the CNAME at a quiet time. The certificate is issued after the CNAME points to us, so links on that domain may not open for a short time.",
         ],
       },
       {
@@ -2287,12 +2299,13 @@ export function searchDocCatalog(query: string, limit = 12, locale?: string | nu
  */
 export function renderDocGuideMarkdown(
   guideId: DocGuideId,
-  ctx?: DocInterpolationContext,
+  baseCtx?: DocInterpolationContext,
   locale?: string | null,
   /** `indexPointer: false` leaves out the line pointing at llms.txt (llms-full.txt joins every page). */
   opts?: { indexPointer?: boolean },
 ): string {
   const loc = normalizeLocale(locale);
+  const ctx: DocInterpolationContext = { ...baseCtx, locale: loc };
   const guide = getDocGuideById(guideId, loc);
   const docsOrigin = (ctx?.docsOrigin?.trim() || "https://docs.openfiliate.com").replace(/\/$/, "");
   const locPrefix = loc === "en" ? "" : `/${loc}`;

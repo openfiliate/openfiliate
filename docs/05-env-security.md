@@ -31,11 +31,17 @@ These come from `SelfHostEnv` in `apps/self-host/src/index.ts`.
 | `DATA_ENCRYPTION_KEY` | Secret | Recommended | 32+ random bytes, base64 (`openssl rand -base64 32`). Encrypts stored secrets (payout keys, webhook secrets, tax IDs, partner payout details) with a separate key per workspace. If unset, a key is derived from `SIGNING_SECRET` and a warning is logged. Keep a copy: data encrypted with it cannot be read without it. |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | Secret | While rotating | To rotate, move the old key here and set a new `DATA_ENCRYPTION_KEY`. The hourly job re-encrypts stored values; then remove this one. |
 | `SETUP_TOKEN` | Secret | Optional | Token needed to create the first `owner` on a public hostname. If unset it is derived from `SIGNING_SECRET` (see the [quickstart](./01-quickstart.md#4-create-the-first-owner)). No effect once an owner exists. |
-| `OF_PUBLIC_ORIGIN` | Text | Optional | Your public address, e.g. `https://partners.example.com`. Scheduled emails use it for their buttons. With `cf`, set it in your shell when you run `cf deploy`. |
+| `OF_PUBLIC_ORIGIN` | Text | Strongly recommended | Your public address with no path, e.g. `https://partners.example.com`. Without it, partners' getting-started emails are not sent and reminder emails have no buttons. With `cf`, set it in your shell when you run `cf deploy`. |
 | `BRAND_NAME` | Text | Optional | Default workspace and portal name. Both deploy configs set `"OpenFiliate Self-Hosted"`. |
 | `RESEND_API_KEY` | Secret | Optional | Key for Resend (or a Resend-compatible HTTP API) to send partner emails. |
-| `EMAIL_FROM` | Text | Optional | Verified sender, e.g. `Acme Partners <partners@example.com>`. |
+| `EMAIL_FROM` | Text | Required with `RESEND_API_KEY` | A sender on a domain you verified with your email provider, e.g. `Acme Partners <partners@example.com>`. |
 | `EMAIL_API_BASE` | Text | Optional | Resend-compatible endpoint. Defaults to `https://api.resend.com`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secret | Optional | Google OAuth client for "Sign in with Google" in the console and partner portal. Both are needed. |
+| `STRIPE_PLATFORM_KEY` | Secret | Optional | A Stripe key for the whole instance, used for Stripe payouts when a program hasn't saved its own key. |
+| `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Secret | Optional | DataForSEO credentials for the brand-bidding monitor. |
+| `DATAFORSEO_LOCATION_CODE` | Text | Optional | Country of the brand-bidding searches (default `2840`, United States). |
+| `SERPAPI_API_KEY` | Secret | Optional | SerpAPI key for the brand-bidding monitor when DataForSEO isn't set. |
+| `OF_AI_SCREENING_MODEL` | Text | Optional | Workers AI model for the application fit check. |
 | `OF_CSP_CONNECT_SRC` | Text | Optional | Extra `https://` / `wss://` origins the console may connect to (space or comma separated). |
 | `OF_HSTS_PRELOAD` | Text | Optional | `1` or `true` adds `preload` to `Strict-Transport-Security`. Off by default because preloading is hard to undo. |
 | `STRIPE_API_BASE`, `WISE_API_BASE`, `PAYPAL_API_BASE` | Text | Testing only | Point payout calls at a local or sandbox mock server. |

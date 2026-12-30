@@ -58,7 +58,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-edition-comparison": {
-      title: "Matriz de Recursos Open-Source vs. Cloud e Licenciamento (ELv2 + MIT)",
+      title: "Auto-hospedado vs. Cloud: recursos e licença",
       shortTitle: "Matriz de Edições e Licença",
       summary:
         "Transparência total sobre o que acompanha o OpenFiliate Auto-Hospedado frente ao OpenFiliate Cloud, além de como funcionam o licenciamento `ELv2` do servidor e `MIT` dos SDKs.",
@@ -82,7 +82,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             ],
             rows: [
               [
-                "Rastreamento Web First-Party (`of.js` < 4 KB) e Middleware Safari ITP",
+                "Rastreamento Web First-Party (`of.js` < 5 KB) e Middleware Safari ITP",
                 "✅ Incluso (cliques ilimitados)",
                 "✅ Incluso (US$ 0 por cliques excedentes)",
               ],
@@ -102,7 +102,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
                 "✅ Licença `MIT`",
               ],
               [
-                "Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 e `llms.txt`",
+                "Remote MCP (`/v1/mcp`), OpenAPI 3.1 e `llms.txt`",
                 "✅ Incluso no seu próprio domínio",
                 "✅ Incluso + OAuth 2.1 DCR Hospedado",
               ],
@@ -142,7 +142,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "licensing-elv2-and-mit": {
           heading: "Licença de Servidor `ELv2` e Licença `MIT` para SDKs",
           paragraphs: [
-            "O motor de servidor do OpenFiliate (`packages/*`, `apps/self-host` e todo o restante fora de `sdks/`) é licenciado sob a **Elastic License 2.0 (`ELv2`)** padrão, sem modificações:",
+            "O motor de servidor do OpenFiliate (`packages/*`, `apps/self-host` e todo o restante fora de `sdks/` e `cli/openfiliate/`) é licenciado sob a **Elastic License 2.0 (ELv2)** padrão, sem modificações:",
           ],
           bullets: [
             "**Permitido (Livre de Royalties)**: Usar, copiar, modificar, distribuir e auto-hospedar o OpenFiliate livremente.",
@@ -154,13 +154,13 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-architecture": {
-      title: "Arquitetura Auto-Hospedada: Workers, D1, SQLite Durable Objects e Workflows",
+      title: "Como funciona uma instância auto-hospedada",
       shortTitle: "Arquitetura do Sistema",
       summary:
         "Como o OpenFiliate elimina condições de corrida e proliferação de contêineres usando Cloudflare Workers, armazenamento relacional D1, SQLite Durable Objects single-threaded e Workflows duráveis.",
       sections: {
         "package-layering": {
-          heading: "Camadas de Pacotes em Arquitetura Hexagonal Limpa (`openfiliate/`)",
+          heading: "Como os pacotes se encaixam",
           paragraphs: [
             "O repositório `openfiliate` é estruturado como um monorepo TypeScript com inversão estrita de dependências para que cálculos financeiros e de atribuição puros nunca dependam de variáveis globais de HTTP ou banco de dados:",
           ],
@@ -181,7 +181,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ],
               [
                 "`@openfiliate/integrations`",
-                "Verificadores criptográficos e normalizadores de webhooks para Stripe, Shopify, Apple V2 JWS (`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy e WooCommerce.",
+                "Verificadores criptográficos e normalizadores de webhooks para Stripe, Shopify, Apple V2 JWS (`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, Chargebee e WooCommerce.",
               ],
               [
                 "`@openfiliate/auth`",
@@ -189,7 +189,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ],
               [
                 "`@openfiliate/api-engine`",
-                "Roteador HTTP Hono, executor de lotes de repasse BYOK (`executeMerchantByokBatch`) e servidor Streamable HTTP Remote MCP v2.2.",
+                "Roteador HTTP Hono, executor de lotes de repasse BYOK (`executeMerchantByokBatch`) e servidor Streamable HTTP Remote MCP.",
               ],
               [
                 "`@openfiliate/ui` e `@openfiliate/web-app`",
@@ -206,14 +206,14 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           heading: "Por Que SQLite Durable Objects Garantem Zero Corridas de Saldo Negativo",
           paragraphs: [
             "Aplicações tradicionais de afiliados auto-hospedadas sobre Postgres/MySQL sofrem com condições de corrida clássicas do tipo `SELECT SUM(...) -> INSERT payout` quando webhooks simultâneos, reembolsos e pedidos de saque colidem.",
-            "No OpenFiliate, toda mutação financeira de um programa passa por uma instância single-threaded do **`ProgramLedgerDO`** indexada por `programId`. Dentro do armazenamento SQLite embarcado do Durable Object, o OpenFiliate impõe atomicamente `SUM(debits) === SUM(credits)` e travas de piso não negativo nos sub-ledgers (`pending`, `payable`, `locked`), gravando um registro de outbox sincronizado de forma idempotente para o D1 (`DB`) para relatórios SQL rápidos entre múltiplos parceiros.",
+            "No OpenFiliate, toda mutação financeira de um programa passa por uma instância single-threaded do **`ProgramLedgerDO`** indexada por `programId`. Dentro do armazenamento SQLite embarcado do Durable Object, o OpenFiliate impõe atomicamente `SUM(debits) === SUM(credits)` e nunca deixa um repasse retirar mais do que o saldo disponível (um reembolso após o período de retenção pode deixar `payable` negativo; os ganhos seguintes compensam isso), gravando um registro de outbox sincronizado de forma idempotente para o D1 (`DB`) para relatórios SQL rápidos entre múltiplos parceiros.",
           ],
         },
       },
     },
 
     "oss-cloudflare-deploy": {
-      title: "Implantação em Produção na Cloudflare (CLI `cf` e `wrangler.jsonc`)",
+      title: "Implantar em produção na Cloudflare",
       shortTitle: "Deploy na Cloudflare",
       summary:
         "Implantação passo a passo em produção utilizando `cloudflare.config.ts` (`cf deploy`) ou `wrangler.jsonc` (`wrangler deploy`), incluindo D1, R2, Queues, Workflows e domínios personalizados.",
@@ -275,7 +275,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-env-security": {
-      title: "Variáveis de Ambiente, Segredos e Blindagem de Segurança no Dia 1",
+      title: "Variáveis de ambiente, segredos e segurança",
       shortTitle: "Segredos e Blindagem",
       summary:
         "Referência completa das variáveis de `SelfHostEnv` e verificações obrigatórias de segurança em produção antes de expor sua instância auto-hospedada ao tráfego público da internet.",
@@ -355,13 +355,13 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-webhooks-sdks": {
-      title: "Apontando Todos os 14 SDKs, Stripe e Webhooks Mobile IAP para Sua Instância",
+      title: "Conecte SDKs e webhooks à sua instância",
       shortTitle: "Setup de SDKs e Webhooks",
       summary:
         "Cada SDK e parser de webhook do OpenFiliate é 100% agnóstico de host — basta substituir um único atributo `baseUrl` ou `data-endpoint` para direcionar o tráfego ao seu Worker auto-hospedado.",
       sections: {
         "sdk-baseurl-override": {
-          heading: "Configuração Unificada de `baseUrl` nos SDKs Web, Backend e Mobile",
+          heading: "Aponte os SDKs para sua instância",
           paragraphs: [
             "O código da sua aplicação permanece idêntico entre o OpenFiliate Auto-Hospedado e o OpenFiliate Cloud — apenas a origem do endpoint (`{{API_ORIGIN}}`) muda:",
           ],
@@ -416,7 +416,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-ledger-byok-payouts": {
-      title: "Operando Ledgers por Partidas Dobradas, Repasses Diretos BYOK e Cofres Fiscais",
+      title: "Ledger, repasses e formulários fiscais",
       shortTitle: "Operação de Ledger, BYOK e Impostos",
       summary:
         "Gerencie crons de maturação de retenção, execute repasses diretos BYOK via Stripe Connect, Wise, PayPal ou USDC, exporte CSVs Mass-Pay e valide formulários W-9/W-8BEN/DAC7.",
@@ -424,7 +424,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "maturation-and-workflows": {
           heading: "Cron Horário de Maturação e Workflows Duráveis",
           paragraphs: [
-            "O gatilho cron horário do seu Worker auto-hospedado (`0 * * * *`) examina comissões pendentes cujo prazo de retenção para reembolso (`holdDays`, padrão de 30 dias) já expirou, revalida o status antifraude, transfere os fundos de `pending -> payable` dentro do `ProgramLedgerDO` e avalia upgrades automáticos de nível VIP.",
+            "O gatilho cron horário do seu Worker auto-hospedado (`0 * * * *`) examina comissões pendentes cujo prazo de retenção para reembolso (`holdWindowDays`, padrão de 30 dias) já expirou, revalida o status antifraude, transfere os fundos de `pending -> payable` dentro do `ProgramLedgerDO` e avalia upgrades automáticos de nível VIP.",
             "Você também pode acionar qualquer workflow sob demanda por chamadas REST autenticadas:",
           ],
         },
@@ -436,22 +436,22 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           bullets: [
             "**APIs Diretas BYOK Automatizadas (`executeMerchantByokBatch`)**: Armazene sua própria chave restrita do Stripe (`rk_live_...`; gravação em contas do Connect, links de conta e transferências, leitura do saldo), token de API da Wise + chave RSA de webhook, client/secret OAuth do PayPal Payouts, chave Circle USDC ou webhook de tesouraria assinado dentro do cofre de provedores criptografado com AES-256-GCM. Cada transferência envia uma `Idempotency-Key` determinística para que retentativas de rede jamais paguem em duplicidade.",
             "**Exportação CSV Mass-Pay e Conciliação Manual**: Gere arquivos CSV em lote para Wise, PayPal MassPay ou Contabilidade Geral em Console -> Repasses, envie ao portal do seu banco/provedor de pagamentos e marque o lote como liquidado para efetuar a transição `locked -> paid` no `ProgramLedgerDO`.",
-            "**Trava Fiscal e Retenção na Fonte de 24%**: Exija perfis W-9 / W-8BEN / UE DAC7 verificados antes da liberação de repasses, retenha automaticamente 24% de backup withholding do IRS em uma conta dedicada do ledger quando aplicável e exporte relatórios anuais 1099-NEC (limite OBBBA de US$ 2.000 em 2026+) e DAC7.",
+            "**Trava Fiscal e Retenção na Fonte de 24%**: Exija perfis W-9 / W-8BEN / UE DAC7 verificados antes da liberação de repasses, retenha imposto na alíquota que você definir no perfil fiscal de um parceiro (por exemplo, 24%) em uma conta dedicada do ledger e exporte relatórios anuais 1099-NEC (limite OBBBA de US$ 2.000 em 2026+) e DAC7.",
           ],
         },
       },
     },
 
     "oss-mcp-ai": {
-      title: "Servidor Remote MCP Auto-Hospedado (`/v1/mcp`), OpenAPI 3.1 e Docs de IA Air-Gapped",
+      title: "Assistentes de IA e MCP na sua instância",
       shortTitle: "MCP e IA Auto-Hospedados",
       summary:
-        "Todo Worker auto-hospedado do OpenFiliate já inclui o servidor completo MCP v2.2 (`2025-11-25`), a especificação OpenAPI 3.1 e endpoints localizados `llms.txt` / `.md` na sua própria origem.",
+        "Todo Worker auto-hospedado do OpenFiliate já inclui o servidor completo MCP (`2026-07-28` e versões anteriores), a especificação OpenAPI 3.1 e endpoints localizados `llms.txt` / `.md` na sua própria origem.",
       sections: {
         "connect-mcp-to-self-host": {
           heading: "Conectando Claude Code, Cursor e Antigravity ao Seu Worker Auto-Hospedado",
           paragraphs: [
-            "Diferentemente de ferramentas SaaS que restringem gateways de IA/MCP a planos cloud corporativos, o `@openfiliate/api-engine` embarca o servidor completo Streamable HTTP MCP v2.2 com 28 ferramentas (`POST /v1/mcp` e `/mcp`), recursos Skills-over-MCP `skill://` e a interface SEP-1865 Program Pulse diretamente no seu Worker auto-hospedado.",
+            "Diferentemente de ferramentas SaaS que restringem gateways de IA/MCP a planos cloud corporativos, o `@openfiliate/api-engine` embarca o servidor completo Streamable HTTP MCP com 28 ferramentas (`POST /v1/mcp` e `/mcp`), recursos Skills-over-MCP `skill://` e a interface SEP-1865 Program Pulse diretamente no seu Worker auto-hospedado.",
             "Emita uma chave de API `of_sk_live_...` com escopo restrito em `/app` (por exemplo, `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`) e aponte seu cliente MCP para `{{API_ORIGIN}}/v1/mcp`:",
           ],
         },
@@ -486,7 +486,7 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-local-dev-testing": {
-      title: "Desenvolvimento Local, Fuzzing de Ledger de 500 Ciclos e Conectores Personalizados",
+      title: "Desenvolvimento local e testes",
       shortTitle: "Dev Local e Extensões",
       summary:
         "Execute todo o monorepo do OpenFiliate offline com Node.js SQLite e Vitest, escreva parsers personalizados de webhooks de cobrança e customize temas OKLCH e dicionários em 10 idiomas.",
@@ -494,20 +494,20 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "running-tests-and-dev": {
           heading: "Executando o Monorepo e Testes de Fuzzing Baseados em Propriedades do Ledger",
           paragraphs: [
-            "A suíte de testes do OpenFiliate roda em menos de 2 segundos sem nenhuma dependência externa de rede, utilizando o `node:sqlite` nativo do Node (`DatabaseSync(\":memory:\")`) para emular o D1 lado a lado com a execução real de `ProgramLedgerDO` e `CouponCoordinatorDO`:",
+            "A suíte de testes do OpenFiliate leva cerca de um minuto e não tem nenhuma dependência externa de rede, utilizando o `node:sqlite` nativo do Node (`DatabaseSync(\":memory:\")`) para emular o D1 lado a lado com a execução real de `ProgramLedgerDO` e `CouponCoordinatorDO`:",
           ],
         },
         "extending-openfiliate": {
           heading: "Adicionando Parsers Próprios de Billing e Overrides de Localização",
           paragraphs: [
-            "Como o `@openfiliate/integrations` normaliza qualquer processador de pagamentos em uma única união discriminada (`NormalizedBillingEvent`: `payment_succeeded` | `refund_or_dispute` | `ignored`), integrar um sistema interno de faturamento leva cerca de 30 linhas de TypeScript puro sem tocar na matemática do ledger ou das comissões. Para localização de interface, envie overrides JSON personalizados por idioma em Console -> Configurações do Programa -> Localização (`i18n_overrides_json`) sem precisar recompilar o frontend.",
+            "Como o `@openfiliate/integrations` normaliza qualquer processador de pagamentos em uma única união discriminada (`NormalizedBillingEvent`, por exemplo `payment_succeeded`, `refund_or_dispute` ou `noop`), integrar um sistema interno de faturamento leva cerca de 30 linhas de TypeScript puro sem tocar na matemática do ledger ou das comissões. Para localização de interface, envie overrides JSON personalizados por idioma em Console -> Configurações do Programa -> Localização (`i18n_overrides_json`) sem precisar recompilar o frontend.",
           ],
         },
       },
     },
 
     "oss-contributing-security": {
-      title: "Guia de Contribuição, Invariantes de Ledger e Divulgação de Segurança (`SECURITY.md`)",
+      title: "Como contribuir e relatar problemas de segurança",
       shortTitle: "Contribuição e Segurança",
       summary:
         "Padrões de engenharia para pull requests, invariantes financeiros e criptográficos inegociáveis e política de divulgação responsável de vulnerabilidades.",
@@ -524,8 +524,8 @@ export const PT_BR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             "Todo pull request que altere `@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations` ou `@openfiliate/api-engine` deve preservar cinco invariantes validados na CI:",
           ],
           bullets: [
-            "**Apenas Unidades Menores Inteiras**: Nunca utilize ponto flutuante IEEE-754 para valores monetários; use o arredondamento bancário `roundHalfToEven` e o escalonamento inteiro de câmbio `fxRateMicros`.",
-            "**Lançamentos Balanceados por Partidas Dobradas**: Toda transação no `ProgramLedgerDO` deve satisfazer `SUM(debits) === SUM(credits)` e jamais levar os sub-saldos `pending`, `payable` ou `locked` abaixo de zero.",
+            "**Apenas Unidades Menores Inteiras**: Nunca utilize ponto flutuante IEEE-754 para valores monetários; use o arredondamento bancário `divRoundHalfEven` e o escalonamento inteiro de câmbio `fxRateMicros`.",
+            "**Lançamentos Balanceados por Partidas Dobradas**: Toda transação no `ProgramLedgerDO` deve satisfazer `SUM(debits) === SUM(credits)`. Um repasse nunca pode retirar mais do que o saldo disponível. Um reembolso após o período de retenção pode deixar negativo o saldo `payable` de um parceiro; os ganhos seguintes compensam isso.",
             "**Verificação de Webhooks em Bytes Brutos e Tempo Constante**: Sempre valide assinaturas HMAC/RSA/ECDSA sobre os bytes exatos de `request.arrayBuffer()` usando comparação de digest em tempo constante antes de fazer o parse do JSON.",
             "**Proteção SSRF conforme RFC 6890**: Entregas de webhooks de saída devem validar URLs por meio de `isSafePublicHttpUrl` (bloqueando loopback, RFC 1918, link-local `169.254.169.254`, IPv6 mapeado em IPv4, NAT64 `64:ff9b::/96` e Teredo).",
             "**Paridade de Chaves nos 10 Idiomas**: Qualquer chave de texto de interface adicionada em `en.json` deve ser incluída simultaneamente nos 10 catálogos de idiomas (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).",

@@ -121,7 +121,7 @@ npx @openfiliate/cli@latest doctor   # checks sign-in, keys, tracking script and
         "Replace the test publishable key in the tracking script with the live one (`of_pk_live_…`).",
         "Connect your payment provider in live mode, or point your server code at the live secret key.",
         "Add a first-party tracking domain so Safari keeps the referral cookie longer (see [Custom domains](guide:domains)).",
-        "Run `npx @openfiliate/cli@latest doctor` against production and make one small real purchase to confirm.",
+        "Run `npx @openfiliate/cli@latest doctor --live` to check your live keys and webhooks (it doesn't open your website), then make one small real purchase to confirm.",
       ],
     },
     {

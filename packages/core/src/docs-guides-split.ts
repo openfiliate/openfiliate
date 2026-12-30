@@ -32,7 +32,7 @@ export const PROVIDER_GUIDES = [
         "steps": [
           "Console → Integrations → **Polar**: say whether it's your live or sandbox account, and copy the receiving address.",
           "In Polar (Settings → Webhooks), add a webhook with that address, the format **Raw** and the events `order.paid`, `order.refunded`, `dispute.created`, `dispute.updated`, `subscription.past_due`, `subscription.canceled` and `subscription.revoked`. Paste its secret into the console. Polar signs with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); requests that fail the check get 401.",
-          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
+          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. When you go live, open the same connection, choose **Live account**, and paste the live account's secret. A program has one connection per provider, so this replaces the sandbox one."
         ]
       },
       {
@@ -49,7 +49,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "bullets": [
           "Refunds and chargebacks (`order.refunded`) take the commission back automatically: in full, or pro rata for a partial refund.",
-          "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded.",
+          "A refund that arrives before the sale is held for 35 days and applied as soon as the sale is recorded.",
           "Polar is a merchant of record: the tax it collects is excluded before the commission is calculated."
         ],
         "table": {
@@ -107,7 +107,7 @@ export const PROVIDER_GUIDES = [
           "Console → Integrations → **Paddle** → copy the receiving address.",
           "In Paddle → Developer tools → Notifications, add a destination with that address and the events `transaction.completed`, `transaction.payment_failed`, `adjustment.created`, `adjustment.updated` and `subscription.canceled`. Copy the destination's secret key and paste it into the console.",
           "OpenFiliate checks the `Paddle-Signature` header (`ts=…;h1=…`, HMAC-SHA256 of `ts:body`) on every request.",
-          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way. A Paddle sandbox notification destination has its own secret: connect it while the console is in test mode."
+          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. When you go live, open the same connection, choose **Live account**, and paste the live account's secret. A program has one connection per provider, so this replaces the sandbox one. A Paddle sandbox notification destination has its own secret: connect it while the console is in test mode."
         ]
       },
       {
@@ -131,7 +131,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "bullets": [
           "Refunds and chargebacks (approved `adjustment.*`) take the commission back automatically: in full, or pro rata for a partial refund.",
-          "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded.",
+          "A refund that arrives before the sale is held for 35 days and applied as soon as the sale is recorded.",
           "Paddle is a merchant of record: the tax it collects is excluded before the commission is calculated."
         ],
         "table": {
@@ -189,8 +189,8 @@ export const PROVIDER_GUIDES = [
         "steps": [
           "Console → Integrations → **Lemon Squeezy** → copy the receiving address.",
           "In Lemon Squeezy → Settings → Webhooks, add it with a signing secret of your choice and the events `order_created`, `order_refunded`, `subscription_payment_success`, `subscription_payment_refunded`, `subscription_payment_failed`, `dispute_created`, `dispute_resolved`, `subscription_cancelled` and `subscription_expired`. Paste the same secret into the console.",
-          "OpenFiliate checks the `X-Signature` header (HMAC-SHA256 of the raw body, hex). Events with `meta.test_mode: true` are only accepted by a test-mode connection.",
-          "Switch the console to **test mode**, connect the provider's sandbox or test mode there, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out. Switch back to live mode and connect the live account the same way."
+          "OpenFiliate checks the `X-Signature` header (HMAC-SHA256 of the raw body, hex). One connection covers both modes: events with `meta.test_mode: true` are recorded as test sales and never paid out. Use the same signing secret for your test and live webhooks.",
+          "In Lemon Squeezy, turn on test mode, add the same webhook address there with the same signing secret, and make a test purchase through a partner link. It appears under Orders as a test sale and is never paid out."
         ]
       },
       {
@@ -206,7 +206,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "bullets": [
           "Refunds and chargebacks (`order_refunded`, `subscription_payment_refunded`) take the commission back automatically: in full, or pro rata for a partial refund.",
-          "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded."
+          "A refund that arrives before the sale is held for 35 days and applied as soon as the sale is recorded."
         ],
         "table": {
           "headers": [
@@ -267,7 +267,7 @@ export const PROVIDER_GUIDES = [
           "Console → Integrations → **Chargebee** → choose your live site or your test site → **Connect Chargebee**. Copy the webhook address, the username and the password (the password is shown once; **Create a new password** replaces it).",
           "In Chargebee → Settings → Configure Chargebee → Webhooks → **Add webhook**, paste the address, turn on **Protect webhook URL with basic authentication**, enter the username and password, and send the events `payment_succeeded`, `invoice_generated`, `subscription_created`, `payment_refunded`, `credit_note_created`, `subscription_cancelled` and `payment_failed`.",
           "Chargebee doesn't sign webhooks, so every request must carry that username and password (HTTP basic authentication); anything else is refused. Over the API, `POST /v1/connectors` with `\"provider\": \"chargebee\"` returns `basicAuth` once.",
-          "Chargebee events don't say whether they come from a test site. Connect your test site (its address ends in `-test`) with the console in **test mode**, or with `config.envMode: \"test\"`: its sales are recorded as test sales and never paid out.",
+          "Chargebee events don't say whether they come from a test site. Connect your test site (its address ends in `-test`) with the console in **test mode**, or with `config.envMode: \"test\"`: its sales are recorded as test sales and never paid out. A program has one Chargebee connection, so when you go live, open it again, choose your live site and update the webhook there.",
           "Recommended: add a read-only API key. In Chargebee → Settings → Configure Chargebee → API Keys → **Add API Key** → **Read-Only Key**; then in the console enter your site name (`acme` for `acme.chargebee.com`, `acme-test` for a test site) and the key, and choose **Save key** (over the API: `chargebeeApiKey` with `config.chargebeeSite`). Every event is then read back from Chargebee by its event id and only Chargebee's copy is recorded, so the webhook password alone can't create a sale; if Chargebee can't be reached, the delivery gets an error and Chargebee sends it again. The key is stored encrypted and never shown again; the console only shows whether it is set. Without a key, deliveries are checked with the username and password alone."
         ]
       },
@@ -292,7 +292,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "bullets": [
           "Every event is processed once: Chargebee's event id stops retried deliveries from counting twice, and the invoice id stops `invoice_generated` and `payment_succeeded` from crediting the same invoice twice.",
-          "A credit note and the refund paid from it take the commission back once (in full, or pro rata for part of the invoice), whichever arrives first. A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded.",
+          "A credit note and the refund paid from it take the commission back once (in full, or pro rata for part of the invoice), whichever arrives first. A refund that arrives before the sale is held for 35 days and applied as soon as the sale is recorded.",
           "Tax on the invoice is excluded before the commission is calculated."
         ],
         "table": {
@@ -387,7 +387,7 @@ export const PROVIDER_GUIDES = [
           "A new commission is pending for your program's hold period (the refund wait), then becomes payable. A refund or cancellation during the hold reduces or cancels the pending commission. After the hold, the amount is taken back from the partner's balance, which can go negative and is recovered from later earnings. See [Payouts](guide:payouts).",
           "A refund reduces the commission: in full, or pro rata for a partial refund. Cancelling a paid order cancels its commission. Refunds in Easy Digital Downloads and MemberPress reduce the commission too.",
           "In the WooCommerce orders list, the **Referred by** column shows the partner. Each order has an OpenFiliate box where store managers can see, change, approve or cancel the partner commission.",
-          "A refund that arrives before the sale is held for 7 days and applied as soon as the sale is recorded."
+          "A refund that arrives before the sale is held for 35 days and applied as soon as the sale is recorded."
         ],
         "table": {
           "headers": [
@@ -712,7 +712,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [
           "Every delivery is verified on the raw body before it is read. Amounts are converted to minor units per currency (zero-decimal currencies such as JPY and three-decimal ones such as KWD included). Test-mode sources only create test sales, and a live source ignores events the provider marks as test.",
           "The same order is never credited twice. A refund claws the commission back. An event a provider fires for both first and repeat charges can be mapped to “payment”: a returning customer stays with their original partner.",
-          "A provider that doesn't sign its webhooks can still be connected, but anyone who learned the address could post fake sales, so each credit from it waits for your approval under Orders → Needs review. Captured payloads may contain customer data: only owners, admins and developers can see them, and they are deleted after 7 days."
+          "A provider that doesn't sign its webhooks, or only sends a fixed secret header, can still be connected. Each sale from it waits for your approval under Orders → Needs review, and its refunds and cancellations are not applied automatically: apply them yourself from Orders. Captured payloads may contain customer data: only owners, admins and developers can see them, and they are deleted after 7 days."
         ]
       },
       {
@@ -739,7 +739,7 @@ export const PROVIDER_GUIDES = [
     "categoryLabel": "Payment Providers",
     "title": "Report Sales From Your Server",
     "shortTitle": "From your server",
-    "summary": "For providers whose webhooks you already handle (Gumroad, PayPal, Chargebee, Braintree, in-house billing): report sales, renewals and refunds with the API or signed events.",
+    "summary": "For providers whose webhooks you already handle (Gumroad, PayPal, Braintree, in-house billing): report sales, renewals and refunds with the API or signed events.",
     "readingMinutes": 6,
     "surfaces": [
       "cloud",
@@ -848,7 +848,7 @@ export const PROVIDER_GUIDES = [
         "paragraphs": [],
         "steps": [
           "Console → Integrations → **Apple App Store**, enter your app's **bundle id**, and copy the receiving address. Notifications for other bundle ids are refused.",
-          "In App Store Connect → your app → App Information → App Store Server Notifications, choose **Version 2** and paste the address as the production URL; paste the test-mode address as the sandbox URL.",
+          "In App Store Connect → your app → App Information → App Store Server Notifications, choose **Version 2** and paste the address as both the Production and the Sandbox Server URL. Sandbox purchases appear in test mode.",
           "OpenFiliate verifies each `signedPayload` JWS against Apple's certificate chain, and the nested transaction and renewal info."
         ]
       },
@@ -925,9 +925,9 @@ export const PROVIDER_GUIDES = [
         "heading": "Connect Google Play",
         "paragraphs": [],
         "steps": [
-          "Console → Integrations → **Google Play**: enter your **package name**, copy the receiving address, and set the secret to `oidc:<service account email>` of the Pub/Sub push subscription below.",
+          "Console → Integrations → **Google Play**: copy the receiving address, and set the secret to `oidc:<service account email>` of the Pub/Sub push subscription below.",
           "In Google Cloud, create a Pub/Sub topic and a **push** subscription to the receiving address with authentication enabled (that service account). In Play Console → Monetization setup, set the topic for real-time developer notifications.",
-          "Each push is verified as a Google-signed token from that service account, for that address. Optional: add a service account with Play Developer API access so OpenFiliate can read the purchase's price."
+          "Each push is verified as a Google-signed token from that service account, for that address. Required: Google's messages carry no price, so OpenFiliate must look up each purchase. Create a service account with Play Developer API access and save it with `POST /v1/connectors`: `{ \"programId\": \"prg_…\", \"provider\": \"google_play\", \"webhookSecret\": \"\", \"config\": { \"packageName\": \"com.yourcompany.app\", \"serviceAccountEmail\": \"…\", \"serviceAccountPrivateKeyPem\": \"…\" } }` (an empty `webhookSecret` keeps the saved one). Without it, no sale or renewal is recorded."
         ]
       },
       {
@@ -1015,7 +1015,7 @@ export const PROVIDER_GUIDES = [
         "heading": "What OpenFiliate records",
         "paragraphs": [],
         "bullets": [
-          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. RevenueCat's `takehome_percentage` is used when present. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
+          "Apple and Google keep 15% or 30% of each payment; OpenFiliate subtracts the store fee before calculating the commission, so partners are paid on what you actually receive. RevenueCat's own fee figure (`commission_percentage`, or `takehome_percentage`) is used when present. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Trials (`period_type: TRIAL`) bind the customer to the partner; the commission comes when they pay."
         ],
         "table": {
@@ -1135,7 +1135,7 @@ export const SIGNUP_GUIDES = [
     "categoryLabel": "Web & Mobile Attribution",
     "title": "Sign-Ups With Clerk & Auth0",
     "shortTitle": "Clerk & Auth0",
-    "summary": "Link every new sign-up to the partner who sent them, before they pay, using Clerk or Auth0 user webhooks.",
+    "summary": "Link every new sign-up to the partner who sent them, before they pay, when your sign-in runs on Clerk or Auth0.",
     "readingMinutes": 3,
     "surfaces": [
       "cloud",
@@ -1147,8 +1147,8 @@ export const SIGNUP_GUIDES = [
         "heading": "Connect",
         "paragraphs": [],
         "steps": [
-          "Console → Integrations → **Clerk & Auth0** → **Connect** and approve access. OpenFiliate registers the `user.created` webhook for you.",
-          "With `of.js` on your sign-up page, save the click id on the new user: Clerk `unsafeMetadata: { of_cid: OpenFiliate.getClickId() }` in `signUp.create`, or the equivalent Auth0 user metadata."
+          "Right after sign-up, call `of(\"identify\", user.id, { email, eventName: \"Sign up\" })` in the browser, or `POST /v1/customers` from your server (for example in your own Clerk or Auth0 `user.created` webhook).",
+          "Use the same user id when you report sales or create the checkout, so later payments are credited to the same partner."
         ]
       },
       {
@@ -1199,7 +1199,8 @@ export const SDK_GUIDES = ([
         "id": "setup",
         "heading": "Set up",
         "paragraphs": [
-          "Most sites only need the `of.js` script tag. Use this package when you want typed calls in a single-page app."
+          "Most sites only need the `of.js` script tag. Use this package when you want typed calls in a single-page app.",
+          "This package doesn't ask EU and UK visitors by itself. If you have visitors there, set `consentMode=\"opt-in\"` and call `setConsent(true)` when they accept."
         ],
         "codeTabs": [
           {
@@ -1224,8 +1225,8 @@ export const SDK_GUIDES = ([
           "`getClickId()` / `getCoupon()`: the partner click and promo code for this visitor, to pass into checkout.",
           "`validateCoupon(code)` / `applyCoupon(code)`: check a code typed by the buyer and remember it.",
           "`identifyCustomer({ externalId, email })`: link the signed-up user to the partner before they pay.",
-          "`setConsent(\"granted\")`: with `consentMode: \"opt-in\"`, nothing is stored until consent.",
-          "`decorateOutboundUrl(url)`: add the referral to a checkout URL (Stripe, Lemon Squeezy, Polar, Shopify are done automatically)."
+          "`setConsent(true)` / `setConsent(false)`: with `consentMode: \"opt-in\"`, nothing is stored until you call `setConsent(true)`.",
+          "`decorateOutboundUrl(url)`: returns the checkout URL with the referral added (it knows Stripe, Lemon Squeezy, Polar and Shopify). It doesn't change the links on your page; the `of.js` script does that."
         ]
       }
     ]
@@ -1389,7 +1390,7 @@ export const SDK_GUIDES = ([
             "lang": "go",
             "label": "Go",
             "filename": "billing.go",
-            "code": "client := openfiliate.NewClient(\"{{SECRET_KEY}}\")\n\nattr := openfiliate.ReadAttributionCookies(r)\nvar conv map[string]any\nerr := client.RecordConversion(ctx, openfiliate.ConversionInput{\n\tProgramID: \"prg_…\", IdempotencyKey: \"order_1001\", ExternalOrderID: \"order_1001\",\n\tCustomerExternalID: \"user_42\", AmountMinor: 4900, Currency: \"USD\",\n\tClickID: attr.ClickID, CouponCode: attr.CouponCode,\n}, &conv)\n\n// conv is {\"attributed\": ..., \"conversion\": {\"id\": ...}}; Reason is required (3-500 characters).\nconversionID := conv[\"conversion\"].(map[string]any)[\"id\"].(string)\nerr = client.RefundConversion(ctx, conversionID, openfiliate.RefundInput{RefundAmountMinor: 4900, FullRefund: true, Reason: \"Customer asked for a refund\"}, nil)\n\n// Outgoing OpenFiliate webhooks:\nvar event map[string]any\nerr = openfiliate.VerifyAndParseWebhook(rawBody, r.Header.Get(\"OpenFiliate-Signature\"), webhookSecret, &event)"
+            "code": "client := openfiliate.NewClient(\"{{SECRET_KEY}}\")\n\nattr := openfiliate.ReadAttributionCookies(r)\nvar conv map[string]any\nerr := client.RecordConversion(ctx, openfiliate.ConversionInput{\n\tProgramID: \"prg_…\", IdempotencyKey: \"order_1001\", ExternalOrderID: \"order_1001\",\n\tCustomerExternalID: \"user_42\", AmountMinor: 4900, Currency: \"USD\",\n\tClickID: attr.ClickID, CouponCode: attr.CouponCode,\n}, &conv)\n\nif err != nil {\n\treturn err\n}\n\n// conv is {\"attributed\": ..., \"conversion\": {\"id\": ...}}; there is no conversion when no partner is credited.\nif conv[\"attributed\"] == true {\n\tconversionID := conv[\"conversion\"].(map[string]any)[\"id\"].(string)\n\t// Reason is required (3-500 characters).\n\terr = client.RefundConversion(ctx, conversionID, openfiliate.RefundInput{RefundAmountMinor: 4900, FullRefund: true, Reason: \"Customer asked for a refund\"}, nil)\n}\n\n// Outgoing OpenFiliate webhooks:\nvar event map[string]any\nerr = openfiliate.VerifyAndParseWebhook(rawBody, r.Header.Get(\"OpenFiliate-Signature\"), webhookSecret, &event)"
           }
         ]
       },
@@ -1734,8 +1735,8 @@ export const SDK_GUIDES = ([
         "heading": "Also included",
         "paragraphs": [],
         "bullets": [
-          "`identifyCustomer(appUserId:email:)`: link the user to a partner link they arrived from.",
-          "`OpenFiliateMobileClient.deriveStoreKitAppAccountToken(appUserId:)`: the same token without a code.",
+          "`identifyCustomer(appUserId:email:)`: get the store tokens of a user who is already linked to a partner (by a redeemed code or by your server). To link a partner click, send its `clickId` from your server with `POST /v1/customers`.",
+          "`OpenFiliateMobileClient.deriveStoreKitAppAccountToken(appUserId:)`: a token made on the device, without a network call. It differs from `appleAppAccountTokenUuid`, but OpenFiliate accepts both for a user who redeemed a code.",
           "Then connect the [Apple App Store](guide:app-store) (or [RevenueCat](guide:revenuecat) / [Adapty](guide:adapty)) so purchases are recorded."
         ]
       }
@@ -1782,7 +1783,7 @@ export const SDK_GUIDES = ([
             "lang": "kotlin",
             "label": "Kotlin",
             "filename": "Billing.kt",
-            "code": "val of = OpenFiliateAndroid(publishableKey = \"{{PUBLISHABLE_KEY}}\")\nval redemption = of.redeemCode(\"MAYA20\", appUserId = currentUserId)\n\nval params = BillingFlowParams.newBuilder()\n    .setProductDetailsParamsList(productDetailsParamsList)\n    .setObfuscatedAccountId(OpenFiliateAndroid.deriveGoogleObfuscatedAccountId(currentUserId))\n    .build()\nbillingClient.launchBillingFlow(activity, params)"
+            "code": "val of = OpenFiliateAndroid(publishableKey = \"{{PUBLISHABLE_KEY}}\")\n\n// redeemCode is a suspend function: call it from a coroutine\nlifecycleScope.launch {\n    val redemption = of.redeemCode(\"MAYA20\", appUserId = currentUserId)\n\n    val params = BillingFlowParams.newBuilder()\n        .setProductDetailsParamsList(productDetailsParamsList)\n        .setObfuscatedAccountId(OpenFiliateAndroid.deriveGoogleObfuscatedAccountId(currentUserId))\n        .build()\n    billingClient.launchBillingFlow(activity, params)\n}"
           }
         ]
       },
@@ -1791,7 +1792,7 @@ export const SDK_GUIDES = ([
         "heading": "Also included",
         "paragraphs": [],
         "bullets": [
-          "`identifyCustomer(appUserId, email)`: link the user to a partner link they arrived from.",
+          "`identifyCustomer(appUserId, email)`: get the store tokens of a user who is already linked to a partner (by a redeemed code or by your server). To link a partner click, send its `clickId` from your server with `POST /v1/customers`.",
           "Then connect [Google Play](guide:google-play) (or [RevenueCat](guide:revenuecat) / [Adapty](guide:adapty)) so purchases are recorded."
         ]
       }

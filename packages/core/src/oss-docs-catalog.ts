@@ -93,7 +93,7 @@ export const OSS_DOC_GUIDES_CATALOG: ReadonlyArray<OssDocGuideEntry> = [
         id: "requirements",
         heading: "1. What you need",
         paragraphs: [
-          "Node.js 22.18 or newer, pnpm 10 or newer, and a Cloudflare account on the Workers Paid plan (Durable Objects, Queues and Workflows need it). Everything runs in your Cloudflare account: a Worker, a D1 database, three Durable Objects, an R2 bucket, a KV namespace, a queue and Workers AI. There is no server or database to run yourself.",
+          "Node.js 22.18 or newer, the pnpm version named in `package.json`, and a Cloudflare account on the Workers Paid plan (Durable Objects, Queues and Workflows need it). Everything runs in your Cloudflare account: a Worker, a D1 database, three Durable Objects, an R2 bucket, a KV namespace, a queue and Workers AI. There is no server or database to run yourself.",
         ],
         codeTabs: [
           {
@@ -151,7 +151,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
     aliases: ["comparison", "cloud-vs-oss", "license", "elv2", "open-core", "features"],
     category: "oss-overview",
     categoryLabel: "Self-Hosting & Architecture",
-    title: "Self-Hosted vs. Cloud Feature Matrix & Licensing (ELv2 + MIT)",
+    title: "Self-Hosted vs. Cloud: Features and License",
     shortTitle: "Edition Matrix & License",
     summary:
       "What is included in OpenFiliate Self-Hosted and in OpenFiliate Cloud, and how the ELv2 server license and the MIT SDK license work.",
@@ -173,11 +173,11 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
         table: {
           headers: ["Capability", "Self-Hosted (`openfiliate`, ELv2)", "OpenFiliate Cloud (`openfiliate.com`)"],
           rows: [
-            ["First-Party Web Tracking (`of.js` < 4 KB) & Safari ITP Middleware", "✅ Included (unlimited clicks)", "✅ Included ($0 click overages)"],
+            ["First-Party Web Tracking (`of.js` < 5 KB) & Safari ITP Middleware", "✅ Included (unlimited clicks)", "✅ Included ($0 click overages)"],
             ["Web & Mobile Creator Promo Codes (`StoreKit 2`, `Play Billing`, `RevenueCat`)", "✅ Included (15%/30% net store-fee math)", "✅ Included"],
             ["Serialized Double-Entry Ledger (`ProgramLedgerDO`) & Atomic Coupon Caps", "✅ Included", "✅ Included (isolated tenant cells)"],
             ["13 Official SDKs + Tracking Script (TS, React Native, Python, Go, PHP, Ruby, Java, C#, Rust, Swift, Kotlin, Flutter)", "✅ MIT-licensed (identical `baseUrl` override)", "✅ MIT-licensed"],
-            ["Remote MCP v2.2 (`/v1/mcp`), OpenAPI 3.1 & `llms.txt`", "✅ Included on your own domain", "✅ Included + Hosted OAuth 2.1 DCR"],
+            ["Remote MCP (`/v1/mcp`), OpenAPI 3.1 & `llms.txt`", "✅ Included on your own domain", "✅ Included + Hosted OAuth 2.1 DCR"],
             ["W-9 / W-8BEN / DAC7 AES-256-GCM Tax Vault & 1099-NEC Exports", "✅ Included", "✅ Included + Cross-Brand Reuse"],
             ["Partner Payouts", "BYOK Direct APIs (Stripe/Wise/PayPal/USDC) + Mass-Pay CSVs", "BYOK Direct ($0 fee) + Consolidated Single-Invoice Payouts"],
             ["Billing & RevOps Integrations", "Signed Webhooks (`whsec_...`) & API Keys", "Also the Stripe app, the Shopify app and the WordPress plugin, connected from the Cloud console (the WordPress plugin is on WordPress.org; the Stripe and Shopify store listings are in review)"],
@@ -191,7 +191,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
         id: "licensing-elv2-and-mit",
         heading: "ELv2 Server License & MIT SDK License",
         paragraphs: [
-          "The OpenFiliate server engine (`packages/*`, `apps/self-host` and everything else outside `sdks/`) is licensed under the standard, unmodified **Elastic License 2.0 (ELv2)**:",
+          "The OpenFiliate server engine (`packages/*`, `apps/self-host` and everything else outside `sdks/` and `cli/openfiliate/`) is licensed under the standard, unmodified **Elastic License 2.0 (ELv2)**:",
         ],
         bullets: [
           "**Permitted (royalty-free)**: Using, copying, modifying, distributing and self-hosting OpenFiliate freely.",
@@ -211,7 +211,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
     aliases: ["topology", "monorepo", "packages", "internals", "durable-objects-design"],
     category: "oss-overview",
     categoryLabel: "Self-Hosting & Architecture",
-    title: "Self-Hosted Architecture: Workers, D1, SQLite Durable Objects & Workflows",
+    title: "How a Self-Hosted Instance Works",
     shortTitle: "System Architecture",
     summary:
       "How OpenFiliate eliminates race conditions and container sprawl using Cloudflare Workers, D1 relational storage, single-threaded SQLite Durable Objects, and durable Workflows.",
@@ -219,7 +219,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
     sections: [
       {
         id: "package-layering",
-        heading: "Clean Hexagonal Package Layering (`openfiliate/`)",
+        heading: "How the packages fit together",
         paragraphs: [
           "The `openfiliate` repository is structured as a strict dependency-inverted TypeScript monorepo so pure financial and attribution math never depends on HTTP or database globals:",
         ],
@@ -229,9 +229,9 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
             ["`@openfiliate/core`", "Zero-IO domain kernel: Banker's rounding, FX micros, 10-rule attribution matrix, fraud heuristics, OKLCH contrast tokens, AES-256-GCM / HMAC crypto, 10-locale i18n, and OpenAPI 3.1."],
             ["`@openfiliate/db`", "Idempotent D1 SQLite schema migrations (`applyDataPlaneSchema`) and typed row models."],
             ["`@openfiliate/durable-objects`", "`ProgramLedgerDO` (serialized double-entry ledger + transactional outbox), `CouponCoordinatorDO` (atomic `max_redemptions` gate), and `LiveStreamDO` (WebSocket real-time events)."],
-            ["`@openfiliate/integrations`", "Cryptographic webhook verifiers and normalizers for Stripe, Shopify, Apple V2 JWS (`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, and WooCommerce."],
+            ["`@openfiliate/integrations`", "Cryptographic webhook verifiers and normalizers for Stripe, Shopify, Apple V2 JWS (`x5c`), Google Play RTDN, RevenueCat, Adapty, Paddle, Polar, Lemon Squeezy, Chargebee, and WooCommerce."],
             ["`@openfiliate/auth`", "PBKDF2-SHA256 / Better Auth session management, scoped `of_pk_` / `of_sk_` API keys, and 6-role RBAC (`owner`, `admin`, `partner_manager`, `finance`, `developer`, `viewer`)."],
-            ["`@openfiliate/api-engine`", "Hono HTTP router, BYOK payout batch executor (`executeMerchantByokBatch`), and Streamable HTTP Remote MCP v2.2 server."],
+            ["`@openfiliate/api-engine`", "Hono HTTP router, BYOK payout batch executor (`executeMerchantByokBatch`), and Streamable HTTP Remote MCP server."],
             ["`@openfiliate/ui` & `@openfiliate/web-app`", "Shared React 19 + TanStack Router Merchant Console (`/app`), Partner Portal (`/portal`), and Docs Hub (`/docs`) + SSR fallbacks."],
             ["`apps/self-host`", "Single-tenant Cloudflare Worker entrypoint binding D1, R2, KV, Queues, 3 Durable Objects, and 4 Cloudflare Workflows."],
           ],
@@ -242,7 +242,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
         heading: "Why SQLite Durable Objects Guarantee Zero Negative-Balance Races",
         paragraphs: [
           "Traditional self-hosted affiliate apps running on Postgres/MySQL suffer from classic `SELECT SUM(...) -> INSERT payout` race conditions when concurrent webhooks, refunds, and withdrawal requests collide.",
-          "In OpenFiliate, every financial mutation for a program routes through a single-threaded **`ProgramLedgerDO`** instance keyed by `programId`. Inside the Durable Object's embedded SQLite storage, OpenFiliate enforces `SUM(debits) === SUM(credits)` and non-negative sub-ledger floor guards (`pending`, `payable`, `locked`) atomically, writing an outbox record that flushes idempotently to D1 (`DB`) for fast multi-partner SQL reporting.",
+          "In OpenFiliate, every financial mutation for a program routes through a single-threaded **`ProgramLedgerDO`** instance keyed by `programId`. Inside the Durable Object's embedded SQLite storage, OpenFiliate enforces `SUM(debits) === SUM(credits)` atomically and never lets a payout take more than the available balance (a refund after the hold can make `payable` negative; later earnings pay it back), writing an outbox record that flushes idempotently to D1 (`DB`) for fast multi-partner SQL reporting.",
         ],
       },
     ],
@@ -257,7 +257,7 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
     aliases: ["deploy", "wrangler", "cf-cli", "d1", "r2", "queues", "custom-domain"],
     category: "oss-deploy",
     categoryLabel: "Deployment & Hardening",
-    title: "Production Deployment on Cloudflare (`cf` CLI & `wrangler.jsonc`)",
+    title: "Deploy to Production on Cloudflare",
     shortTitle: "Cloudflare Deployment",
     summary:
       "Step-by-step production deployment using either `cloudflare.config.ts` (`cf deploy`) or `wrangler.jsonc` (`wrangler deploy`), including D1, R2, Queues, Workflows, and custom domains.",
@@ -276,8 +276,8 @@ pnpm dev:self-host      # http://localhost:5173/app with a built-in development 
             ["`LEDGER_DO` / `COUPON_DO` / `LIVE_DO`", "SQLite Durable Objects", "Required", "Serialized double-entry accounting, atomic coupon quota caps, and live SSE/WebSocket broadcasts."],
             ["`ASSETS`", "Workers Static Assets", "Recommended", "Serves the compiled React 19 SPA (`/app`, `/portal`, `/docs`); falls back cleanly to SSR HTML if unbound."],
             ["`MATURATION_WF` / `PAYOUT_WF` / `PARTNER_WF` / `WEBHOOK_WF`", "Cloudflare Workflows", "Recommended", "Durable multi-step execution for hold-window maturation, payout exports, partner onboarding, and webhook retries."],
-            ["`EVENTS_QUEUE`", "Cloudflare Queue", "Optional", "Asynchronous click/webhook ingestion buffer with dead-letter queue (`*-dlq`) protection."],
-            ["`ASSETS_R2` & `CACHE_KV`", "R2 Bucket & KV", "Optional", "Media kit creative storage and low-latency short-link / config edge caching."],
+            ["`EVENTS_QUEUE`", "Cloudflare Queue", "Optional", "Runs platform imports in the background and records events in the activity log, with a dead-letter queue (`*-dlq`)."],
+            ["`ASSETS_R2` & `CACHE_KV`", "R2 Bucket & KV", "Optional", "R2 stores media kit files. The KV namespace is reserved for caching and not used yet."],
             ["`AI`", "Workers AI", "Optional", "AI fit check for partner applications and the recruiting-page draft. Without it those features return `501 ai_unavailable`; everything else works."],
           ],
         },
@@ -337,7 +337,7 @@ npx cf deploy --mode production --secrets-file .env.production`,
     aliases: ["security", "secrets", "hardening", "env-vars", "configuration", "rbac"],
     category: "oss-deploy",
     categoryLabel: "Deployment & Hardening",
-    title: "Environment Variables, Secrets & Day-1 Security Hardening",
+    title: "Environment Variables, Secrets and Security",
     shortTitle: "Secrets & Hardening",
     summary:
       "Complete reference for SelfHostEnv variables and mandatory production security checks before exposing your self-hosted instance to public internet traffic.",
@@ -354,7 +354,7 @@ npx cf deploy --mode production --secrets-file .env.production`,
         id: "env-reference",
         heading: "Complete `SelfHostEnv` Secret & Variable Reference",
         paragraphs: [
-          "Keep secrets out of config files: with Wrangler use `npx wrangler secret put NAME`; with `cf`, list them in a git-ignored `.env.production` and pass it with `cf deploy --secrets-file .env.production`. Plain settings (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) go in `vars` in `wrangler.jsonc`, or in your shell environment when you run `cf deploy`. Never put secrets in `vars`:",
+          "Keep secrets out of config files: with Wrangler use `npx wrangler secret put NAME`; with `cf`, list them in a git-ignored `.env.production` and pass it with `cf deploy --secrets-file .env.production`. Plain settings (`OF_PUBLIC_ORIGIN`, `BRAND_NAME`, `EMAIL_FROM`) go in `vars` in `wrangler.jsonc`. With `cf`, set `OF_PUBLIC_ORIGIN` in your shell, put `EMAIL_FROM` in `.env.production`, and change `BRAND_NAME` in `cloudflare.config.ts`. Never put secrets in `vars`:",
         ],
         table: {
           headers: ["Variable / binding", "Required?", "What it does"],
@@ -366,7 +366,7 @@ npx cf deploy --mode production --secrets-file .env.production`,
             ["`OF_LOCAL_DEV`", "Never in production", "`1` lets the built-in development signing secret work under `cf dev`. Setting it on a public deployment would let anyone who knows that public value forge sessions."],
             ["`BRAND_NAME`", "Optional (text)", "Workspace and portal name (default `OpenFiliate Self-Hosted`)."],
             ["`RESEND_API_KEY`", "Optional (secret)", "Key for Resend (or a Resend-compatible API) to send email. Without it no email is sent."],
-            ["`EMAIL_FROM`", "Optional (text)", "Verified sender, e.g. `Acme Partners <partners@yourdomain.com>`."],
+            ["`EMAIL_FROM`", "Required with `RESEND_API_KEY` (text)", "A sender on a domain you verified with your email provider, e.g. `Acme Partners <partners@yourdomain.com>`."],
             ["`EMAIL_API_BASE`", "Optional (text)", "A Resend-compatible endpoint (default `https://api.resend.com`)."],
             ["`AI` (binding)", "Optional (Workers AI)", "Turns on the AI fit check for applications and the recruiting-page draft. Already declared in `wrangler.jsonc` and `cloudflare.config.ts`; uses Workers AI credits."],
             ["`OF_AI_SCREENING_MODEL`", "Optional (text)", "Workers AI model for the fit check (default `@cf/meta/llama-3.3-70b-instruct-fp8-fast`)."],
@@ -408,22 +408,15 @@ npx cf deploy --mode production --secrets-file .env.production`,
     aliases: ["sdks", "stripe-self-host", "mobile-self-host", "integrations-self-host"],
     category: "oss-deploy",
     categoryLabel: "Deployment & Hardening",
-    title: "Pointing All 14 SDKs, Stripe & Mobile IAP Webhooks at Your Instance",
+    title: "Connect SDKs and Webhooks to Your Instance",
     shortTitle: "SDKs & Webhooks Setup",
     summary:
       "Point the tracking script, server code and provider webhooks at your own instance by changing one address.",
     readingMinutes: 6,
-    callouts: [
-      {
-        kind: "info",
-        title: "Package publishing is in progress",
-        body: "The SDK packages aren't published yet. Until they are, point the script tag at your instance (shown first below) and call your instance's REST API directly; the request bodies are the same as on OpenFiliate Cloud.",
-      },
-    ],
     sections: [
       {
         id: "sdk-baseurl-override",
-        heading: "Unified `baseUrl` Configuration Across Web, Backend & Mobile SDKs",
+        heading: "Point the SDKs at your instance",
         paragraphs: [
           "Your application code stays identical between OpenFiliate Self-Hosted and OpenFiliate Cloud — only the endpoint origin (`{{API_ORIGIN}}`) changes:",
         ],
@@ -456,7 +449,9 @@ export const ofServer = new OpenFiliateServer({
             lang: "python",
             label: "Python / Go / PHP / Ruby",
             filename: "polyglot_self_host.py",
-            code: `from openfiliate import OpenFiliateClient
+            code: `import os
+
+from openfiliate import OpenFiliateClient
 
 client = OpenFiliateClient(
     os.environ["OPENFILIATE_SECRET_KEY"],
@@ -469,7 +464,7 @@ client = OpenFiliateClient(
             filename: "AppBootstrap.swift",
             code: `import OpenFiliateKit
 
-let ofKit = OpenFiliateKit(
+let ofKit = OpenFiliateMobileClient(
     publishableKey: "{{PUBLISHABLE_KEY}}",
     endpoint: URL(string: "{{API_ORIGIN}}")!
 )`,
@@ -480,7 +475,7 @@ let ofKit = OpenFiliateKit(
         id: "inbound-webhook-routes",
         heading: "Self-Hosted Inbound Billing & Store Webhook Endpoints",
         paragraphs: [
-          "Register your self-hosted webhook URLs inside each billing or app-store dashboard and save the matching signing secret on your Program settings in `/app`:",
+          "Register your self-hosted webhook URLs inside each billing or app-store dashboard and save the matching signing secret in the console under **Settings** → **Developers** (where a provider guide says **Integrations**, use this page):",
         ],
         table: {
           headers: ["Provider", "Self-Hosted Webhook URL", "Signature Verification"],
@@ -489,6 +484,7 @@ let ofKit = OpenFiliateKit(
             ["Shopify", "`{{API_ORIGIN}}/v1/ingest/shopify/:token`", "`X-Shopify-Hmac-Sha256` (base64 HMAC-SHA256; excludes `gift_card: true` items)"],
             ["Paddle Billing v2", "`{{API_ORIGIN}}/v1/ingest/paddle/:token`", "`Paddle-Signature` (`ts=...;h1=...` HMAC-SHA256)"],
             ["Polar.sh / Lemon Squeezy", "`{{API_ORIGIN}}/v1/ingest/polar/:token` / `.../lemonsqueezy/:token`", "Standard Webhooks / `X-Signature` HMAC-SHA256"],
+            ["Chargebee", "`{{API_ORIGIN}}/v1/ingest/chargebee/:token`", "Username and password (basic authentication)"],
             ["Apple App Store V2", "`{{API_ORIGIN}}/v1/ingest/apple_app_store/:token`", "Apple Root G3 X.509 `x5c` chain + ES256 JWS (`signedPayload`)"],
             ["Google Play RTDN", "`{{API_ORIGIN}}/v1/ingest/google_play/:token`", "Google Cloud Pub/Sub RS256 OIDC JWT (`oidc:<service-account>`)"],
             ["RevenueCat / Adapty", "`{{API_ORIGIN}}/v1/ingest/revenuecat/:token` / `.../adapty/:token`", "Constant-time `Authorization: Bearer <secret>` + `SANDBOX` isolation"],
@@ -515,7 +511,7 @@ let ofKit = OpenFiliateKit(
     aliases: ["payouts", "ledger", "byok", "csv-export", "tax", "1099"],
     category: "oss-operations",
     categoryLabel: "Day-2 Ops, Payouts & AI",
-    title: "Operating Double-Entry Ledgers, BYOK Direct Payouts & Tax Vaults",
+    title: "Ledger, Payouts and Tax Forms",
     shortTitle: "Ledger, BYOK & Tax Ops",
     summary:
       "Manage hold-window maturation crons, execute direct BYOK payouts via Stripe Connect, Wise, PayPal, or USDC, export Mass-Pay CSVs, and verify W-9/W-8BEN/DAC7 forms.",
@@ -525,7 +521,7 @@ let ofKit = OpenFiliateKit(
         id: "maturation-and-workflows",
         heading: "Hourly Maturation Cron & Durable Workflows",
         paragraphs: [
-          "Your self-hosted Worker's hourly cron trigger (`0 * * * *`) scans pending commissions whose refund hold window (`holdDays`, default 30 days) has elapsed, re-checks fraud status, transitions funds from `pending -> payable` inside `ProgramLedgerDO`, and evaluates automatic VIP tier upgrades.",
+          "Your self-hosted Worker's hourly cron trigger (`0 * * * *`) scans pending commissions whose refund hold window (`holdWindowDays`, default 30 days) has elapsed, re-checks fraud status, transitions funds from `pending -> payable` inside `ProgramLedgerDO`, and evaluates automatic VIP tier upgrades.",
           "You can also trigger any workflow on demand via authenticated REST calls:",
         ],
         codeTabs: [
@@ -539,11 +535,15 @@ curl -X POST "{{API_ORIGIN}}/v1/workflows/mature" \\
   -H "Content-Type: application/json" \\
   -d '{"programId":"{{PROGRAM_ID}}"}'
 
-# Trigger PayoutExportWorkflow for a batch
+# Save a report of payable balances to R2 (pays nobody)
 curl -X POST "{{API_ORIGIN}}/v1/workflows/payout-export" \\
   -H "Authorization: Bearer {{SECRET_KEY}}" \\
   -H "Content-Type: application/json" \\
-  -d '{"programId":"{{PROGRAM_ID}}","batchId":"pbt_01"}'`,
+  -d '{"programId":"{{PROGRAM_ID}}"}'
+
+# Download one payout batch as CSV
+curl "{{API_ORIGIN}}/v1/payout-batches/pbt_01/export.csv" \\
+  -H "Authorization: Bearer {{SECRET_KEY}}" -o payout-batch.csv`,
           },
         ],
       },
@@ -556,7 +556,7 @@ curl -X POST "{{API_ORIGIN}}/v1/workflows/payout-export" \\
         bullets: [
           "**Automated BYOK Direct APIs (`executeMerchantByokBatch`)**: Store your own Stripe restricted key (`rk_live_...`; Connect Accounts, Account Links and Transfers write, Balance read), Wise API token + RSA webhook key, PayPal Payouts OAuth client/secret, Circle USDC key, or custom signed treasury webhook inside the AES-256-GCM encrypted provider vault. Every transfer sends a deterministic `Idempotency-Key` so network retries never double-pay.",
           "**Mass-Pay CSV Export & Manual Reconciliation**: Generate Wise Batch CSV, PayPal MassPay CSV, or Generic Accounting CSV files from Console -> Payouts, upload to your bank/payment portal, and mark the batch settled to transition `locked -> paid` in `ProgramLedgerDO`.",
-          "**Tax Gate & 24% Backup Withholding**: Require verified W-9 / W-8BEN / EU DAC7 profiles before payout release, automatically withhold 24% IRS backup withholding into a dedicated ledger account when required, and export year-end 1099-NEC ($2,000 OBBBA 2026+ threshold) and DAC7 schedules.",
+          "**Tax Gate & 24% Backup Withholding**: Require verified W-9 / W-8BEN / EU DAC7 profiles before payout release, withhold tax at the rate you set on a partner's tax profile (for example 24%) into a dedicated ledger account, and export year-end 1099-NEC ($2,000 OBBBA 2026+ threshold) and DAC7 schedules.",
         ],
       },
     ],
@@ -571,17 +571,17 @@ curl -X POST "{{API_ORIGIN}}/v1/workflows/payout-export" \\
     aliases: ["mcp", "ai", "openapi", "llms-txt", "agent-skills"],
     category: "oss-operations",
     categoryLabel: "Day-2 Ops, Payouts & AI",
-    title: "Self-Hosted Remote MCP Server (`/v1/mcp`), OpenAPI 3.1 & Air-Gapped AI Docs",
+    title: "AI Assistants and MCP on Your Instance",
     shortTitle: "Self-Hosted MCP & AI",
     summary:
-      "Every self-hosted OpenFiliate Worker ships with the full MCP v2.2 server (`2025-11-25`), OpenAPI 3.1 spec, and localized `llms.txt` / `.md` endpoints on your own origin.",
+      "Every self-hosted OpenFiliate Worker ships with the full MCP server (`2026-07-28` and earlier versions), OpenAPI 3.1 spec, and localized `llms.txt` / `.md` endpoints on your own origin.",
     readingMinutes: 5,
     sections: [
       {
         id: "connect-mcp-to-self-host",
         heading: "Connecting Claude Code, Cursor & Antigravity to Your Self-Hosted Worker",
         paragraphs: [
-          "Unlike SaaS tools that lock AI/MCP gateways behind enterprise cloud plans, `@openfiliate/api-engine` embeds the complete 28-tool Streamable HTTP MCP v2.2 server (`POST /v1/mcp` & `/mcp`), `skill://` Skills-over-MCP resources, and SEP-1865 Program Pulse UI directly inside your self-hosted Worker.",
+          "Unlike SaaS tools that lock AI/MCP gateways behind enterprise cloud plans, `@openfiliate/api-engine` embeds the complete 28-tool Streamable HTTP MCP server (`POST /v1/mcp` & `/mcp`), `skill://` Skills-over-MCP resources, and SEP-1865 Program Pulse UI directly inside your self-hosted Worker.",
           "Self-hosted instances have no OAuth sign-in, so the assistant sends a secret key in the `Authorization` header. Create a dedicated key under **Settings** → **Developers** with only the scopes it needs (for example `programs:read`, `affiliates:read`, `conversions:read`, `ledger:read`), start with a test key, and keep it out of shared config files:",
         ],
         codeTabs: [
@@ -658,7 +658,7 @@ npx @openfiliate/cli@latest skills install   # or: npx skills add {{API_ORIGIN}}
         heading: "Back up the database and the ledger",
         paragraphs: [
           "Your data lives in two places: the D1 database (programs, partners, clicks, sales, settings) and one Durable Object per program and mode that holds the ledger (balances and journal entries). D1 Time Travel and `wrangler d1 export` cover only the D1 database, **not** the ledger Durable Objects. Back up both.",
-          "The export bundle (`GET /v1/export-bundle`) contains the D1 data plus every program's full ledger state, live and test. It needs a workspace-wide secret key with `developers:write`, `ledger:read`, `payouts:execute`; keep the file somewhere private, as it holds personal data. Run both exports on a schedule (for example a daily CI job) and before every upgrade. D1 Time Travel can restore the database to any minute in the last 30 days; restoring a ledger needs the export bundle (import it into a fresh instance or OpenFiliate Cloud).",
+          "The export bundle (`GET /v1/export-bundle`) contains the D1 data plus every program's full ledger state, live and test. It needs a workspace-wide secret key with `developers:write`, `ledger:read`, `payouts:execute`; keep the file somewhere private, as it holds personal data. Run both exports on a schedule (for example a daily CI job) and before every upgrade. D1 Time Travel can restore the database to any minute in the last 30 days. The export bundle can be imported into OpenFiliate Cloud. A self-hosted instance has no import, so it can't restore a ledger from this file. The bundle leaves out passwords, tax IDs, payout details, provider keys and webhook secrets.",
         ],
         codeTabs: [
           {
@@ -709,7 +709,7 @@ npx wrangler d1 time-travel restore openfiliate-db --timestamp="2026-12-01T00:00
     aliases: ["local-dev", "testing", "fuzzing", "customization", "custom-connectors"],
     category: "oss-community",
     categoryLabel: "Development, Security & Migration",
-    title: "Local Development, 500-Lifecycle Ledger Fuzzing & Custom Connectors",
+    title: "Local Development and Testing",
     shortTitle: "Local Dev & Extending",
     summary:
       "Run the full OpenFiliate monorepo offline with Node.js SQLite & Vitest, write custom billing webhook parsers, and customize OKLCH themes and 10-language dictionaries.",
@@ -719,14 +719,14 @@ npx wrangler d1 time-travel restore openfiliate-db --timestamp="2026-12-01T00:00
         id: "running-tests-and-dev",
         heading: "Running the Monorepo & Property-Based Ledger Fuzz Tests",
         paragraphs: [
-          "OpenFiliate's test suite runs in under 2 seconds with zero external network dependencies using Node's native `node:sqlite` (`DatabaseSync(\":memory:\")`) to emulate D1 alongside real `ProgramLedgerDO` and `CouponCoordinatorDO` execution:",
+          "OpenFiliate's test suite takes about a minute and has zero external network dependencies using Node's native `node:sqlite` (`DatabaseSync(\":memory:\")`) to emulate D1 alongside real `ProgramLedgerDO` and `CouponCoordinatorDO` execution:",
         ],
         codeTabs: [
           {
             lang: "bash",
             label: "Workspace Commands",
             filename: "dev.sh",
-            code: `# Typecheck all 13 workspace packages (core, db, DOs, auth, integrations, api-engine, ui, web-app, SDKs)
+            code: `# Typecheck every workspace package (core, db, DOs, auth, integrations, api-engine, ui, web-app, SDKs)
 pnpm typecheck
 
 # Run full E2E + 500-lifecycle double-entry ledger fuzzing suite
@@ -741,7 +741,7 @@ pnpm dev:self-host`,
         id: "extending-openfiliate",
         heading: "Adding Custom Billing Parsers & Localization Overrides",
         paragraphs: [
-          "Because `@openfiliate/integrations` normalizes every payment processor into a single discriminated union (`NormalizedBillingEvent`: `payment_succeeded` | `refund_or_dispute` | `ignored`), adding an internal billing system takes ~30 lines of pure TypeScript without touching ledger or commission math. For UI localization, upload custom per-locale JSON overrides in Console -> Program Settings -> Localization (`i18n_overrides_json`) without rebuilding the frontend.",
+          "Because `@openfiliate/integrations` normalizes every payment processor into a single discriminated union (`NormalizedBillingEvent`, for example `payment_succeeded`, `refund_or_dispute` or `noop`), adding an internal billing system takes ~30 lines of pure TypeScript without touching ledger or commission math. For UI localization, upload custom per-locale JSON overrides in Console -> Program Settings -> Localization (`i18n_overrides_json`) without rebuilding the frontend.",
         ],
       },
     ],
@@ -756,7 +756,7 @@ pnpm dev:self-host`,
     aliases: ["contributing", "security-policy", "vulnerability", "governance", "pr-guide"],
     category: "oss-community",
     categoryLabel: "Development, Security & Migration",
-    title: "Contributing Guide, Ledger Invariants & Security Disclosure (`SECURITY.md`)",
+    title: "Contributing and Reporting Security Issues",
     shortTitle: "Contributing & Security",
     summary:
       "Engineering standards for pull requests, non-negotiable financial and cryptographic invariants, and responsible vulnerability disclosure.",
@@ -776,8 +776,8 @@ pnpm dev:self-host`,
           "Every pull request touching `@openfiliate/core`, `@openfiliate/durable-objects`, `@openfiliate/integrations`, or `@openfiliate/api-engine` must preserve five invariants verified in CI:",
         ],
         bullets: [
-          "**Integer Minor Units Only**: Never use IEEE-754 floating-point math for currency; use `roundHalfToEven` Banker's rounding and `fxRateMicros` integer scaling.",
-          "**Balanced Double-Entry Postings**: Every `ProgramLedgerDO` transaction must satisfy `SUM(debits) === SUM(credits)` and never drive `pending`, `payable`, or `locked` sub-balances below zero.",
+          "**Integer Minor Units Only**: Never use IEEE-754 floating-point math for currency; use `divRoundHalfEven` Banker's rounding and `fxRateMicros` integer scaling.",
+          "**Balanced Double-Entry Postings**: Every `ProgramLedgerDO` transaction must satisfy `SUM(debits) === SUM(credits)`. A payout can never take more than the available balance. A refund after the hold can make a partner's `payable` balance negative; later earnings pay it back.",
           "**Raw-Byte Constant-Time Webhook Verification**: Always verify HMAC/RSA/ECDSA signatures over exact `request.arrayBuffer()` bytes using constant-time digest comparison before parsing JSON.",
           "**RFC 6890 SSRF Protection**: Outbound webhook deliveries must validate URLs through `isSafePublicHttpUrl` (blocking loopback, RFC 1918, link-local `169.254.169.254`, IPv4-mapped IPv6, NAT64 `64:ff9b::/96`, and Teredo).",
           "**10-Locale Key Parity**: Any UI string added to `en.json` must be added across all 10 locale catalogs (`zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ar`).",
@@ -808,9 +808,9 @@ pnpm dev:self-host`,
           "Partner handles and promo codes stay the same, so links and codes already shared keep working. Imported partner records never carry passwords: partners sign in again with an emailed link.",
         ],
         steps: [
-          "On your instance, create a workspace-wide secret key with `developers:write` under **Settings** → **Developers**.",
+          "On your instance, create a live, workspace-wide secret key with `developers:write`, `ledger:read` and `payouts:execute` under **Settings** → **Developers**.",
           "Export: `GET /v1/export-bundle` returns programs, partners, links, promo codes, sales and every program's ledger balances, with a checksum.",
-          "Create your OpenFiliate Cloud workspace and an owner key there, then import the file with `POST /control/orgs/{orgId}/import-oss`. The import checks the checksum and is safe to repeat.",
+          "Create your OpenFiliate Cloud workspace and an owner key there, then import the file with `POST /control/orgs/{orgId}/import-oss`. The import checks the checksum. The file can be up to 2 MB, and your Cloud plan must allow the number of programs and automations in it. Repeating it does not create duplicates. It is refused if Cloud already has newer sales or payouts.",
           "Check the imported workspace (partners, balances, a test sale in test mode), then point your tracking or short-link domain at OpenFiliate Cloud (see [Custom domains]({{DOCS_ORIGIN}}/domains)).",
         ],
         codeTabs: [
@@ -904,8 +904,8 @@ export const EN_OSS_EDITION_UI_LABELS: OssEditionUiLabels = {
   ossHeroBadge: "Source-available · ELv2 + MIT SDKs",
   ossHeroHeading: "Self-host OpenFiliate on your own Cloudflare edge.",
   ossHeroBody:
-    "Architecture, Wrangler / cf deployment, Day-1 security hardening, BYOK payouts, D1 Time-Travel backups, and air-gapped MCP docs for single-brand self-hosting.",
-  ossAiPromptTitle: "1-Click Self-Host DevOps AI Agent Prompt",
+    "Architecture, Wrangler / cf deployment, Day-1 security hardening, BYOK payouts, D1 Time-Travel backups, and AI assistant setup for single-brand self-hosting.",
+  ossAiPromptTitle: "Prompt for Your AI Coding Assistant",
   ossAiPromptSubtitle:
     "Generate a complete infrastructure & security-hardening prompt so Claude Code, Cursor, or Antigravity provisions and deploys your self-hosted OpenFiliate Worker end-to-end.",
   ossDeployTargetLabel: "Self-Host Deployment Workflow",
@@ -1083,12 +1083,13 @@ export function searchOssDocCatalog(
 
 export function renderOssDocGuideMarkdown(
   guideId: OssDocGuideId | string,
-  ctx?: DocInterpolationContext,
+  baseCtx?: DocInterpolationContext,
   locale?: string | null,
   /** `indexPointer: false` leaves out the line pointing at llms.txt (llms-full.txt joins every page). */
   opts?: { indexPointer?: boolean },
 ): string {
   const loc = normalizeLocale(locale);
+  const ctx: DocInterpolationContext = { ...baseCtx, locale: loc };
   const locPrefix = loc === "en" ? "" : `/${loc}`;
   const guide = getOssDocGuideById(guideId, loc);
   const docsOrigin = (ctx?.docsOrigin ?? "https://docs.openfiliate.com").replace(/\/$/, "");
@@ -1170,7 +1171,7 @@ export function renderOssLlmsTxt(ctx?: DocInterpolationContext, locale?: string 
     `- Full Self-Host Corpus: ${docsOrigin}${locPrefix}${ossPrefix}/llms-full.txt`,
     `- Cloud Platform Docs: ${docsOrigin}${locPrefix || "/"}`,
     `- Self-Hosted OpenAPI 3.1 Spec: ${apiOrigin}/openapi.json`,
-    `- Self-Hosted Remote MCP v2.2 Endpoint: ${apiOrigin}/v1/mcp`,
+    `- Self-Hosted Remote MCP Endpoint: ${apiOrigin}/v1/mcp`,
     `- Partner MCP server (affiliates and creators, acting as the partner): ${apiOrigin}/portal/mcp. Partners create a 30-day token in the partner portal (**Account** → **Connect your AI assistant**) and send it as \`Authorization: Bearer\`; brand keys are refused there.`,
     `- Agent skills on your instance: ${apiOrigin}/.well-known/agent-skills/index.json (install with \`npx skills add ${apiOrigin}\`; skills: openfiliate-quickstart, openfiliate-cli, openfiliate-integrate, openfiliate-mobile-iap, openfiliate-webhooks-s2s, openfiliate-revops-mcp)`,
     `- CLI: \`npx @openfiliate/cli@latest login --url ${apiOrigin} --api-key -\` (test key from stdin), then \`init\`, \`doctor\`, \`webhooks trigger\`, \`mcp install\`. In CI set \`OPENFILIATE_API_URL\` and \`OPENFILIATE_API_KEY\` (a scoped test key). Self-hosted MCP has no OAuth sign-in: \`mcp install\` writes the local stdio bridge (\`openfiliate mcp stdio\`) so no key lands in a config file; the fallback is \`Authorization: Bearer <scoped test key>\` from an environment variable.`,
@@ -1218,13 +1219,13 @@ export const OSS_DEPLOY_WORKFLOW_PRESETS: ReadonlyArray<{
   },
   {
     id: "cf-cli-monorepo",
-    label: "Full Monorepo Clone — Official Cloudflare cf CLI (cloudflare.config.ts)",
-    commandHint: "git clone https://github.com/openfiliate/openfiliate.git && cd openfiliate/apps/self-host && npx cf deploy -m production",
+    label: "Repository Clone — Cloudflare cf CLI (create .env.production with SIGNING_SECRET first)",
+    commandHint: "git clone https://github.com/openfiliate/openfiliate.git && cd openfiliate && pnpm install && pnpm build && cd apps/self-host && npx cf deploy --mode production --secrets-file .env.production",
   },
   {
     id: "github-actions-ci",
-    label: "Automated GitHub Actions CI/CD + D1 Backup Pipeline",
-    commandHint: "pnpm typecheck && pnpm test && npx wrangler deploy",
+    label: "Deploy from GitHub Actions",
+    commandHint: "pnpm install && pnpm typecheck && pnpm test && pnpm run deploy:button",
   },
   {
     id: "custom-domain-hardening",

@@ -16,7 +16,7 @@ license: "ELv2 (Server) / MIT (SDKs)"
 ## What carries over
 
 - Programs, partners, referral slugs, coupon codes and ledger opening balances are imported. Importing the same bundle again doesn't duplicate them.
-- Cloud verifies the bundle's SHA-256 `checksum` and refuses a bundle that was changed.
+- Cloud verifies the bundle's SHA-256 `checksum` and refuses a bundle that was changed, is larger than 2 MB, or is older than the sales and payouts already in Cloud.
 - Partner password hashes are not imported, so an imported record can't take over an existing account; partners sign in again on Cloud.
 
 ## Steps
@@ -46,7 +46,7 @@ Run the commands from your clone. Keys are read from environment variables so th
 4. Move your tracking domain: point the CNAME of your tracking or short-link host (for example `affiliates.example.com`) at `cname.openfiliate.com`, and add the domain in the Cloud console. Existing partner links keep working once DNS updates.
 5. Update SDK base URLs and billing-provider webhook URLs to the addresses the Cloud console shows.
 
-The snapshot holds partner personal data and payout details. Delete it once the import is verified.
+The snapshot holds partners' personal data and balances, but not full payout details, tax IDs or secrets. Delete it once the import is verified.
 
 ## Leaving Cloud
 

@@ -102,7 +102,7 @@ of_client = OpenFiliate::Client.new(secret_key: ENV.fetch("OPENFILIATE_SECRET_KE
     id: "java-spring",
     label: "Java 17+ (Spring Boot)",
     ecosystem: "web-server",
-    installCommand: "mvn dependency:get -Dartifact=com.openfiliate:openfiliate-java:1.1.0",
+    installCommand: "mvn dependency:get -Dartifact=com.openfiliate:openfiliate-java:1.1.1",
     sdkPackage: "com.openfiliate:openfiliate-java",
     defaultBilling: "stripe",
     rawBodyHint: "@RequestBody byte[] rawBody // Read raw byte[] before Jackson deserialization",
@@ -146,7 +146,7 @@ let ofMobile = OpenFiliateMobileClient(publishableKey: "{{PUBLISHABLE_KEY}}", en
     id: "android-kotlin",
     label: "Android Kotlin (Play Billing)",
     ecosystem: "mobile",
-    installCommand: "implementation(\"com.openfiliate:sdk-android:1.1.0\")",
+    installCommand: "implementation(\"com.openfiliate:sdk-android:1.1.1\")",
     sdkPackage: "com.openfiliate:sdk-android",
     defaultBilling: "revenuecat",
     rawBodyHint: "Pass deriveGoogleObfuscatedAccountId(appUserId) into BillingFlowParams",
@@ -196,7 +196,7 @@ export function buildAgentFastSetupPrompt(opts: {
 ## Target Tech Stack & Environment
 - Stack / SDK: ${stack.label} (\`${stack.sdkPackage}\`)
 - Billing / IAP Flow: ${billingLabel}
-- Install Command: \`${stack.installCommand}\` (package publishing is in progress: if the package isn't available yet, use the \`of.js\` script tag in the browser and call the REST API directly over HTTPS, e.g. \`POST {{API_ORIGIN}}/v1/conversions\`; see \`{{DOCS_ORIGIN}}/quickstart.md\`)
+- Install Command: \`${stack.installCommand}\` (or, without an SDK: the \`of.js\` script tag in the browser and the REST API over HTTPS, e.g. \`POST {{API_ORIGIN}}/v1/conversions\`; see \`{{DOCS_ORIGIN}}/quickstart.md\`)
 - Start in test mode with test keys (\`of_pk_test_…\` / \`of_sk_test_…\`); errors and fixes: \`{{DOCS_ORIGIN}}/errors.md\`
 - Tracking Edge Origin: \`{{TRACKING_ORIGIN}}\` (Publishable Key: \`{{PUBLISHABLE_KEY}}\`)
 - Server API Origin: \`{{API_ORIGIN}}\` (Secret Key env var: \`OPENFILIATE_SECRET_KEY\`)
@@ -213,7 +213,7 @@ ${stack.sampleSnippet}
 \`\`\`
 
 ## Mandatory Implementation Rules (Do Not Violate)
-1. **Strict Key Isolation**: Only expose \`of_pk_*\` publishable keys in browser/mobile client code. Keep \`OPENFILIATE_SECRET_KEY\` (\`of_sk_*\`) and \`OPENFILIATE_WEBHOOK_SECRET\` (\`whsec_*\`) strictly in server environment variables.
+1. **Strict Key Isolation**: Only expose \`of_pk_*\` publishable keys in browser/mobile client code. Keep \`OPENFILIATE_SECRET_KEY\` (\`of_sk_*\`) and \`OPENFILIATE_WEBHOOK_SECRET\` (\`of_whsec_*\` or \`whsec_*\`) strictly in server environment variables.
 2. **Integer Minor Currency Units**: Pass ALL monetary fields (\`amountMinor\`, \`grossAmountMinor\`, \`taxAmountMinor\`, \`storeFeeAmountMinor\`, \`refundAmountMinor\`) as integer minor units (e.g. \`4900\` = $49.00 USD; \`1500\` = ¥1,500 JPY). Never pass floating-point currency amounts.
 3. **Deterministic Idempotency**: Always set \`idempotencyKey\` / \`Idempotency-Key\` to the upstream invoice, order, or event ID so retries never double-credit commissions.
 4. **Raw-Body Webhook Verification**: Verify \`OpenFiliate-Signature: t=<unix_sec>,v1=<hex_hmac>\` in constant time against raw unparsed request bytes (\`${stack.rawBodyHint}\`) with a <= 300s replay window before parsing JSON.

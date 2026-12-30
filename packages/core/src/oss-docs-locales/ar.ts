@@ -58,7 +58,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-edition-comparison": {
-      title: "مصفوفة مزايا المصدر المفتوح مقابل السحابة والترخيص (ELv2 + MIT)",
+      title: "الاستضافة الذاتية مقابل السحابة: المزايا والترخيص",
       shortTitle: "مقارنة الإصدارات والترخيص",
       summary:
         "شفافية تامة حول ما يتضمنه إصدار OpenFiliate المستضاف ذاتياً مقارنةً بـ OpenFiliate Cloud، بالإضافة إلى آلية عمل رخصة الخادم `ELv2` ورخصة `MIT` لحزم SDK.",
@@ -82,7 +82,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             ],
             rows: [
               [
-                "تتبع الويب من الطرف الأول (`of.js` < 4 KB) ووسيط Safari ITP",
+                "تتبع الويب من الطرف الأول (`of.js` < 5 KB) ووسيط Safari ITP",
                 "✅ مضمّن (نقرات غير محدودة)",
                 "✅ مضمّن (0 دولار رسوم نقرات إضافية)",
               ],
@@ -102,7 +102,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
                 "✅ مرخّصة بـ `MIT`",
               ],
               [
-                "خادم Remote MCP v2.2 (`/v1/mcp`) وOpenAPI 3.1 و`llms.txt`",
+                "خادم Remote MCP (`/v1/mcp`) وOpenAPI 3.1 و`llms.txt`",
                 "✅ مضمّن على نطاقك الخاص",
                 "✅ مضمّن + تسجيل OAuth 2.1 DCR مُستضاف",
               ],
@@ -142,7 +142,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "licensing-elv2-and-mit": {
           heading: "رخصة الخادم `ELv2` ورخصة `MIT` لحزم SDK",
           paragraphs: [
-            "يخضع محرك خادم OpenFiliate (`packages/*` و`apps/self-host` وكل ما يقع خارج `sdks/`) للنسخة القياسية غير المعدّلة من رخصة **Elastic License 2.0 (`ELv2`)**:",
+            "يخضع محرك خادم OpenFiliate (`packages/*` و`apps/self-host` وكل ما يقع خارج `sdks/` و`cli/openfiliate/`) للنسخة القياسية غير المعدّلة من رخصة **Elastic License 2.0 (ELv2)**:",
           ],
           bullets: [
             "**مسموح به (دون رسوم امتياز)**: استخدام OpenFiliate ونسخه وتعديله وتوزيعه واستضافته ذاتياً بحرية.",
@@ -154,13 +154,13 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-architecture": {
-      title: "بنية الاستضافة الذاتية: Workers وD1 وكائنات SQLite Durable Objects وWorkflows",
+      title: "كيف تعمل النسخة المستضافة ذاتيًا",
       shortTitle: "البنية المعمارية للنظام",
       summary:
         "كيف يقضي OpenFiliate على حالات التسابق وفوضى الحاويات باستخدام Cloudflare Workers والتخزين العلائقي في D1 وكائنات SQLite Durable Objects أحادية الخيط ومسارات Workflows المتينة.",
       sections: {
         "package-layering": {
-          heading: "تقسيم الحزم وفق البنية السداسية النظيفة (`openfiliate/`)",
+          heading: "كيف تتكامل الحزم معًا",
           paragraphs: [
             "صُمّم مستودع `openfiliate` كمستودع أحادي (Monorepo) بلغة TypeScript يعتمد عكس التبعيات الصارم بحيث لا تعتمد العمليات الحسابية المالية وقواعد الإسناد النقية أبداً على متغيرات HTTP أو قواعد البيانات العامة:",
           ],
@@ -181,7 +181,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ],
               [
                 "`@openfiliate/integrations`",
-                "أدوات التحقق التشفيري وتطبيع إشعارات الويبهوك لكل من Stripe وShopify وApple V2 JWS (`x5c`) وGoogle Play RTDN وRevenueCat وAdapty وPaddle وPolar وLemon Squeezy وWooCommerce.",
+                "أدوات التحقق التشفيري وتطبيع إشعارات الويبهوك لكل من Stripe وShopify وApple V2 JWS (`x5c`) وGoogle Play RTDN وRevenueCat وAdapty وPaddle وPolar وLemon Squeezy وChargebee وWooCommerce.",
               ],
               [
                 "`@openfiliate/auth`",
@@ -189,7 +189,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ],
               [
                 "`@openfiliate/api-engine`",
-                "موجّه Hono لبروتوكول HTTP، ومنفّذ دفعات المدفوعات المباشرة BYOK (`executeMerchantByokBatch`)، وخادم Streamable HTTP Remote MCP v2.2.",
+                "موجّه Hono لبروتوكول HTTP، ومنفّذ دفعات المدفوعات المباشرة BYOK (`executeMerchantByokBatch`)، وخادم Streamable HTTP Remote MCP.",
               ],
               [
                 "`@openfiliate/ui` و`@openfiliate/web-app`",
@@ -206,14 +206,14 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           heading: "لماذا تضمن كائنات SQLite Durable Objects انعدام حالات التسابق والأرصدة السالبة",
           paragraphs: [
             "تعاني تطبيقات التسويق بالعمولة التقليدية المستضافة ذاتياً على Postgres أو MySQL من ثغرات التسابق الكلاسيكية من نوع `SELECT SUM(...) -> INSERT payout` عند تصادم إشعارات الويبهوك المتزامنة مع طلبات الاسترداد والسحب.",
-            "في OpenFiliate، تمر كل حركة مالية لأي برنامج عبر نسخة أحادية الخيط من **`ProgramLedgerDO`** مفهرسة بمعرّف `programId`. وداخل تخزين SQLite المدمج في الكائن، يفرض OpenFiliate ذرياً المعادلة `SUM(debits) === SUM(credits)` مع حواجز تمنع هبوط الأرصدة الفرعية (`pending` و`payable` و`locked`) دون الصفر، ويكتب سجل صادر (Outbox) يُفرَّغ بصورة متكررة آمنة إلى قاعدة D1 (`DB`) لإتاحة تقارير SQL سريعة عبر الشركاء.",
+            "في OpenFiliate، تمر كل حركة مالية لأي برنامج عبر نسخة أحادية الخيط من **`ProgramLedgerDO`** مفهرسة بمعرّف `programId`. وداخل تخزين SQLite المدمج في الكائن، يفرض OpenFiliate ذرياً المعادلة `SUM(debits) === SUM(credits)` ولا يسمح أبداً بأن تأخذ أي دفعة أكثر من الرصيد المتاح (قد يجعل استردادٌ بعد فترة الحجز رصيدَ `payable` سالباً؛ وتسدّده الأرباح اللاحقة)، ويكتب سجل صادر (Outbox) يُفرَّغ بصورة متكررة آمنة إلى قاعدة D1 (`DB`) لإتاحة تقارير SQL سريعة عبر الشركاء.",
           ],
         },
       },
     },
 
     "oss-cloudflare-deploy": {
-      title: "النشر الإنتاجي على Cloudflare (أداة `cf` CLI وملف `wrangler.jsonc`)",
+      title: "النشر في بيئة الإنتاج على Cloudflare",
       shortTitle: "النشر على Cloudflare",
       summary:
         "خطوات النشر الإنتاجي خطوة بخطوة باستخدام `cloudflare.config.ts` (`cf deploy`) أو `wrangler.jsonc` (`wrangler deploy`)، بما يشمل D1 وR2 وQueues وWorkflows والنطاقات المخصصة.",
@@ -275,7 +275,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-env-security": {
-      title: "متغيرات البيئة والأسرار وتحصين الأمان في اليوم الأول",
+      title: "متغيرات البيئة والأسرار والأمان",
       shortTitle: "الأسرار وتحصين الأمان",
       summary:
         "مرجع شامل لمتغيرات `SelfHostEnv` وفحوصات الأمان الإنتاجية الإلزامية قبل إتاحة نسختك المستضافة ذاتياً لحركة الإنترنت العامة.",
@@ -355,13 +355,13 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-webhooks-sdks": {
-      title: "ربط جميع حزم SDK الـ 14 وStripe وويبهوك مشتريات الجوال بنسختك الخاصة",
+      title: "ربط حزم SDK ورسائل Webhook بنسختك",
       shortTitle: "إعداد SDK والويبهوك",
       summary:
         "جميع حزم SDK ومحللات الويبهوك في OpenFiliate مستقلة تماماً عن المضيف — يكفي تعديل معامِل `baseUrl` أو السمة `data-endpoint` لتوجيه حركة المرور إلى خادم Worker المستضاف ذاتياً.",
       sections: {
         "sdk-baseurl-override": {
-          heading: "توحيد إعداد `baseUrl` عبر حزم SDK للويب والخوادم والجوال",
+          heading: "وجّه حزم SDK إلى نسختك",
           paragraphs: [
             "يبقى كود تطبيقك مطابقاً تماماً بين OpenFiliate المستضاف ذاتياً وOpenFiliate Cloud — ولا يتغير سوى أصل نقطة النهاية (`{{API_ORIGIN}}`):",
           ],
@@ -416,7 +416,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-ledger-byok-payouts": {
-      title: "تشغيل الدفاتر المحاسبية بالقيد المزدوج ومدفوعات BYOK المباشرة والخزائن الضريبية",
+      title: "دفتر الأستاذ والمدفوعات والنماذج الضريبية",
       shortTitle: "تشغيل الدفتر وBYOK والضرائب",
       summary:
         "أدِر مهام الاستحقاق المجدولة لفترات التعليق، ونفّذ مدفوعات BYOK المباشرة عبر Stripe Connect أو Wise أو PayPal أو USDC، وصدّر ملفات CSV للدفع الجماعي، وتحقق من نماذج W-9 وW-8BEN وDAC7.",
@@ -424,7 +424,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "maturation-and-workflows": {
           heading: "مهمة الاستحقاق المجدولة كل ساعة ومسارات Workflows المتينة",
           paragraphs: [
-            "تقوم المهمة المجدولة كل ساعة (`0 * * * *`) في خادم Worker المستضاف ذاتياً بفحص العمولات المعلّقة التي انقضت فترة تعليق الاسترداد الخاصة بها (`holdDays`، افتراضياً 30 يوماً)، وتعيد فحص حالة الاحتيال، وتحوّل الأموال من `pending -> payable` داخل `ProgramLedgerDO`، كما تقيّم ترقيات شرائح VIP التلقائية.",
+            "تقوم المهمة المجدولة كل ساعة (`0 * * * *`) في خادم Worker المستضاف ذاتياً بفحص العمولات المعلّقة التي انقضت فترة تعليق الاسترداد الخاصة بها (`holdWindowDays`، افتراضياً 30 يوماً)، وتعيد فحص حالة الاحتيال، وتحوّل الأموال من `pending -> payable` داخل `ProgramLedgerDO`، كما تقيّم ترقيات شرائح VIP التلقائية.",
             "ويمكنك أيضاً تشغيل أي مسار عمل عند الطلب عبر استدعاءات REST موثّقة:",
           ],
         },
@@ -436,22 +436,22 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           bullets: [
             "**واجهات BYOK المباشرة المؤتمتة (`executeMerchantByokBatch`)**: احفظ مفتاح Stripe المقيَّد الخاص بك (`rk_live_...`؛ كتابة على حسابات Connect وروابط الحسابات والتحويلات، وقراءة الرصيد) أو رمز Wise API مع مفتاح RSA للويبهوك أو بيانات اعتماد OAuth لـ PayPal Payouts أو مفتاح Circle USDC أو ويبهوك الخزينة الموقّع داخل خزنة المزوّدين المشفّرة بـ AES-256-GCM. ويرسل كل تحويل ترويسة `Idempotency-Key` حتمية لمنع ازدواجية الدفع عند إعادة المحاولة الشبكية.",
             "**تصدير ملفات CSV للدفع الجماعي والمطابقة اليدوية**: أنشئ ملفات Wise Batch CSV أو PayPal MassPay CSV أو CSV المحاسبي العام من لوحة التحكم -> المدفوعات، وارفعها إلى بوابة البنك أو مزوّد الدفع، ثم علّم الدفعة كمسوّاة لنقل الرصيد من `locked -> paid` داخل `ProgramLedgerDO`.",
-            "**البوابة الضريبية والاقتطاع الاحتياطي بنسبة 24%**: اشترط توثيق ملفات W-9 أو W-8BEN أو EU DAC7 قبل الإفراج عن المدفوعات، واقتطع تلقائياً ضريبة الاحتجاز الاحتياطي الأمريكية (IRS Backup Withholding) بنسبة 24% في حساب دفتر مخصص عند الاقتضاء، وصدّر كشوف 1099-NEC السنوية (عتبة 2,000 دولار بموجب OBBBA لعام 2026+) وتقارير DAC7.",
+            "**البوابة الضريبية والاقتطاع الاحتياطي بنسبة 24%**: اشترط توثيق ملفات W-9 أو W-8BEN أو EU DAC7 قبل الإفراج عن المدفوعات، واقتطع الضريبة بالنسبة التي تضبطها في الملف الضريبي للشريك (مثلاً 24%) في حساب دفتر مخصص، وصدّر كشوف 1099-NEC السنوية (عتبة 2,000 دولار بموجب OBBBA لعام 2026+) وتقارير DAC7.",
           ],
         },
       },
     },
 
     "oss-mcp-ai": {
-      title: "خادم Remote MCP المستضاف ذاتياً (`/v1/mcp`) وOpenAPI 3.1 ووثائق الذكاء الاصطناعي المعزولة",
+      title: "مساعدو الذكاء الاصطناعي وMCP على نسختك",
       shortTitle: "خادم MCP والذكاء الاصطناعي ذاتياً",
       summary:
-        "يتضمن كل خادم OpenFiliate Worker مستضاف ذاتياً خادم MCP v2.2 الكامل (`2025-11-25`) ومواصفة OpenAPI 3.1 ونقاط نهاية `llms.txt` و`.md` المترجمة على نطاقك الخاص.",
+        "يتضمن كل خادم OpenFiliate Worker مستضاف ذاتياً خادم MCP الكامل (`2026-07-28` والإصدارات الأقدم) ومواصفة OpenAPI 3.1 ونقاط نهاية `llms.txt` و`.md` المترجمة على نطاقك الخاص.",
       sections: {
         "connect-mcp-to-self-host": {
           heading: "ربط Claude Code وCursor وAntigravity بخادم Worker المستضاف ذاتياً",
           paragraphs: [
-            "على عكس أدوات SaaS التي تحجب بوابات الذكاء الاصطناعي وMCP خلف خطط المؤسسات السحابية، يدمج `@openfiliate/api-engine` خادم Streamable HTTP MCP v2.2 الكامل المزوّد بـ 28 أداة (`POST /v1/mcp` و`/mcp`)، وموارد المهارات عبر `skill://`، وواجهة SEP-1865 Program Pulse مباشرة داخل خادم Worker المستضاف ذاتياً.",
+            "على عكس أدوات SaaS التي تحجب بوابات الذكاء الاصطناعي وMCP خلف خطط المؤسسات السحابية، يدمج `@openfiliate/api-engine` خادم Streamable HTTP MCP الكامل المزوّد بـ 28 أداة (`POST /v1/mcp` و`/mcp`)، وموارد المهارات عبر `skill://`، وواجهة SEP-1865 Program Pulse مباشرة داخل خادم Worker المستضاف ذاتياً.",
             "أصدر مفتاح API محدد الصلاحيات من نوع `of_sk_live_...` في `/app` (مثل `programs:read` و`affiliates:read` و`conversions:read` و`ledger:read`) ووجّه عميل MCP لديك إلى العنوان `{{API_ORIGIN}}/v1/mcp`:",
           ],
         },
@@ -486,7 +486,7 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-local-dev-testing": {
-      title: "التطوير المحلي واختبارات التشويش لـ 500 دورة دفتر والموصلات المخصصة",
+      title: "التطوير المحلي والاختبار",
       shortTitle: "التطوير المحلي والتوسيع",
       summary:
         "شغّل مستودع OpenFiliate الأحادي بالكامل دون اتصال بالإنترنت باستخدام Node.js SQLite وVitest، واكتب محللات ويبهوك فوترة مخصصة، وخصّص سمات OKLCH وقواميس اللغات العشر.",
@@ -494,20 +494,20 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "running-tests-and-dev": {
           heading: "تشغيل المستودع الأحادي واختبارات التشويش المبنية على الخصائص للدفتر المحاسبي",
           paragraphs: [
-            "تعمل حزمة اختبارات OpenFiliate في أقل من ثانيتين دون أي تبعيات شبكية خارجية بالاعتماد على وحدة `node:sqlite` المدمجة في Node (`DatabaseSync(\":memory:\")`) لمحاكاة قاعدة D1 جنباً إلى جنب مع التنفيذ الفعلي لكائني `ProgramLedgerDO` و`CouponCoordinatorDO`:",
+            "تستغرق حزمة اختبارات OpenFiliate نحو دقيقة وتعمل دون أي تبعيات شبكية خارجية بالاعتماد على وحدة `node:sqlite` المدمجة في Node (`DatabaseSync(\":memory:\")`) لمحاكاة قاعدة D1 جنباً إلى جنب مع التنفيذ الفعلي لكائني `ProgramLedgerDO` و`CouponCoordinatorDO`:",
           ],
         },
         "extending-openfiliate": {
           heading: "إضافة محللات فوترة مخصصة وتعديلات الترجمة",
           paragraphs: [
-            "نظراً لأن الحزمة `@openfiliate/integrations` تطبّع كل بوابة دفع إلى اتحاد مميّز واحد (`NormalizedBillingEvent`: إما `payment_succeeded` أو `refund_or_dispute` أو `ignored`)، فإن ربط نظام فوترة داخلي لا يتطلب سوى نحو 30 سطراً من TypeScript النقي دون المساس بحسابات الدفتر أو العمولات. ولترجمة الواجهة، يمكنك رفع تعديلات JSON مخصصة لكل لغة من لوحة التحكم -> إعدادات البرنامج -> الترجمة (`i18n_overrides_json`) دون الحاجة إلى إعادة بناء الواجهة الأمامية.",
+            "نظراً لأن الحزمة `@openfiliate/integrations` تطبّع كل بوابة دفع إلى اتحاد مميّز واحد (`NormalizedBillingEvent`، مثل `payment_succeeded` أو `refund_or_dispute` أو `noop`)، فإن ربط نظام فوترة داخلي لا يتطلب سوى نحو 30 سطراً من TypeScript النقي دون المساس بحسابات الدفتر أو العمولات. ولترجمة الواجهة، يمكنك رفع تعديلات JSON مخصصة لكل لغة من لوحة التحكم -> إعدادات البرنامج -> الترجمة (`i18n_overrides_json`) دون الحاجة إلى إعادة بناء الواجهة الأمامية.",
           ],
         },
       },
     },
 
     "oss-contributing-security": {
-      title: "دليل المساهمة وثوابت الدفتر المحاسبي والإفصاح الأمني (`SECURITY.md`)",
+      title: "المساهمة والإبلاغ عن المشكلات الأمنية",
       shortTitle: "المساهمة والأمان",
       summary:
         "المعايير الهندسية لطلبات الدمج (Pull Requests)، والثوابت المالية والتشفيرية غير القابلة للتفاوض، وسياسة الإفصاح المسؤول عن الثغرات الأمنية.",
@@ -524,8 +524,8 @@ export const AR_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             "يجب أن يحافظ كل طلب دمج يمسّ `@openfiliate/core` أو `@openfiliate/durable-objects` أو `@openfiliate/integrations` أو `@openfiliate/api-engine` على خمسة ثوابت يتم التحقق منها آلياً في CI:",
           ],
           bullets: [
-            "**الوحدات الصغرى الصحيحة فقط**: يُمنع استخدام حسابات الفاصلة العائمة IEEE-754 للعملات؛ استعمل التقريب المصرفي عبر `roundHalfToEven` والقياس الصحيح لأسعار الصرف عبر `fxRateMicros`.",
-            "**قيود اليومية المتوازنة بالقيد المزدوج**: يجب أن تحقق كل معاملة في `ProgramLedgerDO` الشرط `SUM(debits) === SUM(credits)` وألا تهبط بالأرصدة الفرعية `pending` أو `payable` أو `locked` إلى ما دون الصفر.",
+            "**الوحدات الصغرى الصحيحة فقط**: يُمنع استخدام حسابات الفاصلة العائمة IEEE-754 للعملات؛ استعمل التقريب المصرفي عبر `divRoundHalfEven` والقياس الصحيح لأسعار الصرف عبر `fxRateMicros`.",
+            "**قيود اليومية المتوازنة بالقيد المزدوج**: يجب أن تحقق كل معاملة في `ProgramLedgerDO` الشرط `SUM(debits) === SUM(credits)`. لا يمكن لأي دفعة أن تأخذ أكثر من الرصيد المتاح. وقد يجعل استردادٌ بعد فترة الحجز رصيدَ `payable` لدى الشريك سالباً؛ وتسدّده الأرباح اللاحقة.",
             "**التحقق الزمني الثابت للويبهوك على البايتات الخام**: تحقق دائماً من تواقيع HMAC وRSA وECDSA على البايتات الدقيقة الناتجة من `request.arrayBuffer()` عبر مقارنة بصمات ثابتة الزمن قبل تحليل JSON.",
             "**حماية SSRF وفق معيار RFC 6890**: يجب أن تتحقق إرساليات الويبهوك الصادرة من الروابط عبر الدالة `isSafePublicHttpUrl` (لحظر عناوين الاسترجاع الذاتي Loopback، وشبكات RFC 1918 الخاصة، وعناوين الربط المحلي `169.254.169.254`، وعناوين IPv6 المموهة بـ IPv4، وبادئة NAT64 `64:ff9b::/96`، وأنفاق Teredo).",
             "**تطابق المفاتيح عبر اللغات العشر**: أي نص واجهة يُضاف إلى `en.json` يجب إضافته بالتزامن في جميع قواميس اللغات العشر (`zh-CN` و`zh-TW` و`ja` و`ko` و`es` و`fr` و`de` و`pt-BR` و`ar`).",

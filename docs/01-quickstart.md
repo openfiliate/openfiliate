@@ -55,7 +55,7 @@ The secret is passed from the file, so it never appears in your shell history.
 
 **With the Deploy button:** use the button in the [README](../README.md#option-1-deploy-button).
 
-Optional: set `OF_PUBLIC_ORIGIN=https://partners.example.com` in your shell when you run `cf deploy`, so the daily reminder emails (applications waiting, sales held for review) include a button that links to your instance.
+Strongly recommended: set `OF_PUBLIC_ORIGIN=https://partners.example.com` (no path) in your shell when you run `cf deploy`. Without it, partners' getting-started emails are not sent and the daily reminder emails have no button to your instance.
 
 The database tables are created on first request, and the Durable Objects (`ProgramLedgerDO`, `CouponCoordinatorDO`, `LiveStreamDO`) are created by the `v1` migration in the deploy config.
 
@@ -78,4 +78,4 @@ Until the first owner exists, the signup page is open. On a public hostname it t
 - [SDKs and webhooks](./06-webhooks-sdks.md): connect your site, app and billing provider.
 - [MCP and AI tools](./08-mcp-ai.md): use the `openfiliate` CLI and AI assistants with your instance.
 
-**Troubleshooting:** a `MISCONFIGURED_SIGNING_SECRET` error means `SIGNING_SECRET` is missing, shorter than 16 characters, or a known development value. Set a long random value and redeploy.
+**Troubleshooting:** a `server_misconfigured_signing_secret` error means `SIGNING_SECRET` is missing, shorter than 16 characters, or a known development value. Set a long random value and redeploy.

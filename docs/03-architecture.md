@@ -43,7 +43,7 @@ Affiliate systems on a shared SQL database often race: two requests read the sam
 Here every financial change for a program goes through one `ProgramLedgerDO` instance keyed by program ID. A Durable Object is single-threaded, so inside its embedded SQLite storage the ledger can enforce, atomically:
 
 - every posting balances (`SUM(debits) === SUM(credits)`);
-- the `pending`, `payable` and `locked` balances never go below zero.
+- a payout never takes more than the available balance. A refund after the hold can make `payable` negative; later earnings pay it back.
 
 Each posting also writes an outbox record that is copied idempotently to D1 (`DB`), where reports across partners run as ordinary SQL.
 

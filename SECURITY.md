@@ -56,9 +56,10 @@ The scheduled (hourly) job in `apps/self-host/src/index.ts` deletes the followin
 | API request logs | 30 days | `packages/api-engine/src/service.ts` `pruneApiRequestLogs` |
 | Sample payloads captured by no-code webhook sources | 7 days (body cleared; the delivery log keeps the latest 200 entries per source) | `packages/api-engine/src/webhook-source-routes.ts` `SAMPLE_RETENTION_MS`, `runDataRetentionSweep` in `service.ts` |
 | Archived raw provider webhooks (only when an `ASSETS_R2` bucket is bound) | 30 days | `runDataRetentionSweep` in `service.ts` |
+| Clicks nobody bought through | 13 months by default (3–25 per program) | `pruneOldClicks` in `service.ts` |
 | Partner postback delivery log | 30 days | `runDataRetentionSweep` in `service.ts` |
 | Live activity feed events | 24 hours (stream replay buffer: 5 minutes) | `packages/durable-objects/src/live-stream.do.ts`, `packages/core/src/event-stream.ts` |
 
 Erasing a customer (`POST /v1/customers/:id/gdpr-erase` and the console) also redacts the customer's id in coupon redemptions and in ledger memos (the ledger Durable Object and its database projection); amounts are kept so the ledger stays balanced. The engine has no workspace-deletion endpoint. The Durable Objects (`ProgramLedgerDO`, `CouponCoordinatorDO`, `LiveStreamDO`) each expose a `purgeOrg()` RPC that wipes the object's whole storage and alarm (`packages/durable-objects/src/storage-purge.ts`), which is what OpenFiliate Cloud calls when a workspace is deleted.
 
-Everything else (partners, customers, sales, commissions, payouts, clicks, email log, audit log) is kept until you delete it. Emails that carry a sign-in or other one-time link are logged without their body, and referral clicks store only a keyed hash of the visitor's network address. Backups depend on your own database setup (for Cloudflare D1, Time Travel point-in-time recovery).
+Everything else (partners, customers, sales, commissions, payouts, email log, audit log) is kept until you delete it. Emails that carry a sign-in or other one-time link are logged without their body, and referral clicks store only a keyed hash of the visitor's network address. Backups depend on your own database setup (for Cloudflare D1, Time Travel point-in-time recovery).

@@ -31,7 +31,8 @@ export const PARTNER_GUIDES: ReadonlyArray<DocGuideEntry> = [
             ["**Sponsorship Briefs**", "Creator briefs they can join, and the posts they submitted ([Creator briefs](guide:creator-campaigns))."],
             ["**Media Kit**", "Logos, images and copy you upload for partners."],
             ["**Payouts & Invoices**", "Balance, payment history, receipts, retainers and cash-out requests ([Payouts](guide:payouts))."],
-            ["**Tax Compliance**", "Their tax form, plus **Your account**: emails they get, team, two-factor sign-in and their own postback."],
+            ["**Tax Compliance**", "Their tax form."],
+            ["**Account**", "Emails they get, team, two-factor sign-in, their own postback and AI assistant."],
           ],
         },
       },
@@ -89,7 +90,7 @@ export const PARTNER_GUIDES: ReadonlyArray<DocGuideEntry> = [
           "Team members sign in with their own email, so they don't need the owner's authenticator code; that is why money and security settings are out of their reach. Messages they send appear in the same thread as the partner's.",
         ],
         steps: [
-          "Portal → **Tax Compliance** → **Your account** → **Team**: enter the person's email and choose **Invite**. The emailed link works once and expires in 7 days; **Resend** sends a new one.",
+          "Portal → **Account** → **Team**: enter the person's email and choose **Invite**. The emailed link works once and expires in 7 days; **Resend** sends a new one.",
           "After accepting, they sign in with the portal's emailed sign-in link, using their own address. A partner account can have up to 10 team members.",
           "**Remove** ends their access at once, including sessions that are already open.",
         ],
@@ -113,7 +114,7 @@ export const PARTNER_GUIDES: ReadonlyArray<DocGuideEntry> = [
           "A brand teammate's \"view as partner\" preview doesn't need the code, and it can't change payout, tax or agreement details.",
         ],
         steps: [
-          "Portal → **Tax Compliance** → **Your account** → **Two-factor sign-in** → **Set up two-factor sign-in**: scan the QR code with an authenticator app (Google Authenticator, 1Password, Authy…) or type in the key, then enter the 6-digit code it shows.",
+          "Portal → **Account** → **Two-factor sign-in** → **Set up two-factor sign-in**: scan the QR code with an authenticator app (Google Authenticator, 1Password, Authy…) or type in the key, then enter the 6-digit code it shows.",
           "Save the 10 recovery codes, which are shown only once. Each one signs you in a single time if you lose your phone; **New recovery codes** replaces them all.",
         ],
       },
@@ -134,10 +135,10 @@ export const PARTNER_GUIDES: ReadonlyArray<DocGuideEntry> = [
         paragraphs: [
           "Partners who buy media or run their own network can have their conversions sent to their tracker (Voluum, RedTrack, Binom, Everflow…). In the portal: **Your account** → **Postback to your tracker**, save an `https://` URL with macros, then **Send a test call**.",
           "The URL is called with `GET` for the partner's own live sales and leads, and again when one of them is refunded or charged back. Sales recorded in test mode never call it. Put your click ID on the partner link as `sub1`–`sub5` (for example `?sub1=YOUR_CLICK_ID`) and read it back with `{sub1}`.",
-          "Only public `https` addresses are accepted: macros in the domain name, private, loopback and cloud-metadata addresses are refused, and redirects are not followed. A failed call is retried after 5 minutes, 30 minutes and 2 hours. The portal lists the last 20 calls with their results; the brand sees only the host and whether calls succeed, never the full URL or the secret.",
+          "Only public `https` addresses are accepted: macros in the domain name, private, loopback and cloud-metadata addresses are refused, and redirects are not followed. A failed call is retried up to 3 times. Retries run once an hour, so the first comes within about an hour. The portal lists the last 20 calls with their results; the brand sees only the host and whether calls succeed, never the full URL or the secret.",
           "Each call carries `X-OpenFiliate-Timestamp` and `X-OpenFiliate-Signature: v1=<hex>`, an HMAC-SHA256 of `timestamp.url` with the partner's signing secret (shown in the portal; **New secret** replaces it). Checking it is optional but stops forged calls. For one postback per program to an ad network, see [Webhooks](guide:webhooks).",
         ],
-        table: { headers: ["Macro", "Value"], rows: [["`{event}`", "`sale`, `lead`, `reversal` (refund or chargeback) or `test`"], ["`{click_id}`", "The OpenFiliate click ID of the referral"], ["`{sub1}` … `{sub5}`", "The sub-IDs on the partner link that brought the buyer"], ["`{conversion_id}`, `{order_id}`", "OpenFiliate's sale ID and the shop's order ID"], ["`{amount}`, `{amount_minor}`", "Sale amount (for a reversal: the amount refunded), as a decimal and in minor units"], ["`{commission}`, `{commission_minor}`", "The partner's commission (for a reversal: the commission taken back)"], ["`{currency}`", "Three-letter currency code"], ["`{status}`", "Status of the sale"], ["`{test}`", "`1` for a test call, otherwise `0`"], ["`{timestamp}`", "Unix time of the call, in seconds"]] },
+        table: { headers: ["Macro", "Value"], rows: [["`{event}`", "`sale`, `lead`, `reversal` (refund or chargeback) or `test`"], ["`{click_id}`", "The OpenFiliate click ID of the referral"], ["`{sub1}` … `{sub5}`", "The sub-IDs on the partner link that brought the buyer"], ["`{conversion_id}`, `{order_id}`", "OpenFiliate's sale ID and the shop's order ID"], ["`{amount}`, `{amount_minor}`", "The amount the commission is calculated on, after tax and fees (for a reversal: the amount refunded), as a decimal and in minor units"], ["`{commission}`, `{commission_minor}`", "The partner's commission (for a reversal: the commission taken back)"], ["`{currency}`", "Three-letter currency code"], ["`{status}`", "Status of the sale"], ["`{test}`", "`1` for a test call, otherwise `0`"], ["`{timestamp}`", "Unix time of the call, in seconds"]] },
         codeTabs: [
           {
             lang: "javascript",
@@ -180,8 +181,8 @@ function isFromOpenFiliate(fullUrl, headers, secret) {
         id: "auto-promotion",
         heading: "Promote partners automatically",
         paragraphs: [
-          "Give a tier a target: **Promote after this many orders** and/or **…or after this much in sales**. Active partners who reach it move up automatically; approved, pending and partly refunded orders count. The check runs with the hourly hold release, or at once with **Check for promotions now**. Each move sends the `affiliate.tier_upgraded` webhook and can start an [automation](guide:automations).",
-          "Over the API: `GET`/`POST /v1/programs/{id}/groups` (`{ name, rateBps, holdDays, autoUpgradeMinConversions, autoUpgradeMinRevenueMinor }`), `PATCH`/`DELETE /v1/programs/{id}/groups/{groupId}` and `POST /v1/programs/{id}/auto-upgrade-tiers`. These need `affiliates:write`; setting a rate also needs `programs:write`.",
+          "Give a tier a target: **Promote after this many orders** and/or **…or after this much in sales** (self-hosted: **Orders needed to move up** and **…or revenue needed to move up**). Active partners who reach it move up automatically; approved, pending and partly refunded orders count. The check runs with the hourly hold release, or at once with **Check for promotions now** (self-hosted: **Move qualifying partners up now**). Each move sends the `affiliate.tier_upgraded` webhook and can start an [automation](guide:automations).",
+          "Over the API: `GET`/`POST /v1/programs/{id}/groups` (`{ name, rateBps, holdWindowDays, autoUpgradeMinConversions, autoUpgradeMinRevenueMinor }`), `PATCH`/`DELETE /v1/programs/{id}/groups/{groupId}` and `POST /v1/programs/{id}/auto-upgrade-tiers`. These need `affiliates:write`; setting a rate also needs `programs:write`. `PATCH` can change the name, hold and refund settings, but not the rate or the targets.",
         ],
       },
     ],
@@ -320,7 +321,7 @@ function isFromOpenFiliate(fullUrl, headers, secret) {
         table: {
           headers: ["Signal", "Points"],
           rows: [
-            ["The buyer's email, customer ID or card matches the partner's own", "100"],
+            ["The buyer's email or customer ID matches the partner's own", "100"],
             ["Sale less than 2 seconds after the click", "85"],
             ["Payout account shared with another partner", "85"],
             ["Referred from a coupon site, or the code is used far more often than links are clicked", "75"],
@@ -383,7 +384,7 @@ function isFromOpenFiliate(fullUrl, headers, secret) {
         heading: "Register and approve deals",
         paragraphs: [
           "Active partners register a lead in their portal with the prospect's email and company name. A partner can't register their own email, an existing paying customer or a prospect that already has an open deal, and an unanswered deal expires after 90 days.",
-          "Review deals under **Partners** → **Bonuses & deals** in the card listing the business deals partners registered. **Approve** keeps the deal with the partner for the number of days you set (**Days an approved deal stays with the partner**, 7–365, default 90). While it lasts, a sale whose buyer email matches, or whose company email domain matches (free email providers excluded), is credited to that partner and the deal is marked converted.",
+          "Review deals under **Partners** → **Bonuses & deals** in the card listing the business deals partners registered (self-hosted: the **Business deals partners registered** card under **Partners**). **Approve** keeps the deal with the partner for the number of days you set (**Days an approved deal stays with the partner**, 7–365, default 90). While it lasts, a sale whose buyer email matches, or whose company email domain matches (free email providers excluded), is credited to that partner and the deal is marked converted.",
           "Over the API: `GET /v1/programs/{id}/deals` and `POST /v1/deals/{id}/review` with `{ \"decision\": \"approved\" | \"rejected\", \"lockDays\": 90, \"reviewerNote\": \"…\" }` (`affiliates:write`). Webhooks: `deal.registered`, `deal.approved`, `deal.rejected`.",
         ],
       },

@@ -117,7 +117,7 @@ export async function createCheckout(request: Request, userId: string) {
       heading: "SaaS: sign up first, pay later through a connected provider",
       paragraphs: [
         "Use this when people create an account (free plan or trial) and pay days or weeks later, maybe on another device, through Stripe, Paddle, Lemon Squeezy, Polar or another connected provider. Linking the account at sign-up keeps the partner's credit after the cookie is gone; the connector then reports the first payment, renewals and refunds.",
-        "Using Clerk or Auth0? The [Clerk & Auth0](guide:clerk-auth0) connection records sign-ups for you. If you turned on signed identify (**Settings** → **Developers** → **Signed identify**), browser calls also need `identitySignature`, the hex HMAC-SHA256 of the user id made on your server (see [Website tracking](guide:web)); server calls with the secret key don't.",
+        "Using Clerk or Auth0? See [Clerk & Auth0](guide:clerk-auth0). If you turned on signed identify (**Settings** → **Developers** → **Signed identify**), browser calls also need `identitySignature`, the hex HMAC-SHA256 of the user id made on your server (see [Website tracking](guide:web)); server calls with the secret key don't.",
         "**Check:** in test mode, sign up through a `?via=` link: the new customer appears under **Customers** with the partner, and `of(\"identify\")` or `POST /v1/customers` answers `\"attributed\": true`.",
       ],
       steps: [
@@ -464,7 +464,7 @@ document.addEventListener("click", (e) => {
         "Use this when many visitors use Safari and your customers often buy more than 7 days after the click (trials, long sales cycles). Safari deletes cookies set by scripts after 7 days, sometimes after 24 hours; cookies set by your own server last the whole attribution window.",
         "Two ways to get server-set cookies: the `withTrackingCookie` middleware from `@openfiliate/sdk-server` (Next.js middleware, Cloudflare Workers, Hono, Remix, Astro), or a tracking subdomain such as `t.yourbrand.com` (see [Custom domains](guide:domains)), which needs no package. Keep the script tag on the page either way: it fills in checkout links from the readable `_of_clk_js` cookie the middleware also sets.",
         "Consent: pass the visitor's country as `visitorCountry` (on Cloudflare Workers it is read automatically; on Vercel use the `x-vercel-ip-country` header) and `consentGiven` from your consent banner's cookie. For programs that ask EU and UK visitors first, the middleware then sets no cookie for those visitors until they accept; the referral still reaches your handler for that request.",
-        "With the middleware handling `?via=` on the server, add `data-param=\"none\"` to the script tag so the browser doesn't record the same visit again; the script still reads the click from the middleware's cookie and fills in checkout links.",
+        "With the middleware handling `?via=` on the server, add `data-param=\"none\"` to the script tag so the browser doesn't record the same visit again; the script still reads the click from the middleware's cookie and fills in checkout links. If you ask EU and UK visitors first, leave `data-param` out: the script then keeps the referral in memory and stores it if they accept on that page. The same visit is still counted once.",
         "**Check:** open a page with `?via=` and a test partner's handle; the response has a `Set-Cookie: _of_clk=…; HttpOnly` header. Details in [Safari ITP](guide:itp-middleware).",
       ],
       codeTabs: [
@@ -505,11 +505,11 @@ export async function middleware(request: NextRequest) {
         "**Check:** in test mode, give a test partner a code, enter it at checkout, and the sale appears under **Orders** credited to that partner. More in [Website promo codes](guide:web-coupons).",
       ],
       steps: [
-        "Create one code per partner under **Partners** → **Promo codes** (or `POST /v1/coupons`). With Stripe connected, the matching Stripe promotion code is created for you.",
+        "Create one code per partner under **Partners** → **Promo codes** (or `POST /v1/coupons`). If you saved a Stripe secret key and a shared Stripe coupon in the Stripe connection, the matching Stripe promotion code is created for you. Otherwise create a promotion code with the same text in Stripe.",
         "If buyers type the code into the provider's checkout (Stripe with `allow_promotion_codes: true`, Shopify, Paddle, Lemon Squeezy, Polar), nothing else is needed: the provider's webhook carries the code.",
         "If you have your own promo box, check the code with the script: `<form data-of-coupon-widget>` needs no JavaScript, or call `await of(\"coupon\", code)`. A valid code is remembered (`_of_cpn` cookie) and added to checkout links and `data-of-track` forms. To check a code from your server, call `POST {{TRACKING_ORIGIN}}/v1/sdk/coupons/validate` with the publishable key.",
         "If your server reports the sale, send the code as `couponCode` on `POST /v1/conversions` (the own-checkout recipe above).",
-        "Give creators their vanity link `{{SHORT_ORIGIN}}/c/MAYA20` for descriptions and bios: it opens your site with `?promo=MAYA20`, so the code is filled in for them.",
+        "Give creators their vanity link `{{SHORT_ORIGIN}}/c/{{PROGRAM_ID}}/MAYA20` for descriptions and bios: it opens your site with `?promo=MAYA20`, so the code is filled in for them.",
       ],
       codeTabs: [
         {
@@ -720,7 +720,7 @@ const journey = await of.customers.journey(data.customerId);`,
       heading: "Webhooks to your server",
       paragraphs: [
         "Use this when your own systems should react to OpenFiliate events, for example to update your CRM when a referred sale is recorded. Add an endpoint under **Settings** → **Developers** and choose its events; the [Webhooks](guide:webhooks) guide lists every event type and has receivers for more languages.",
-        "Each delivery is signed with the `OpenFiliate-Signature` header (`t=<unix seconds>,v1=<hex>`, the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's `whsec_…` secret); endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`. Verify the raw body before you parse it, ignore repeats by the event `id`, and answer `2xx` quickly.",
+        "Each delivery is signed with the `OpenFiliate-Signature` header (`t=<unix seconds>,v1=<hex>`, the HMAC-SHA256 of `<t>.<raw body>` with the endpoint's signing secret, the whole value: `of_whsec_…`, or `whsec_…` for the Standard Webhooks format); endpoints set to the Standard Webhooks format also get `webhook-id`, `webhook-timestamp` and `webhook-signature`. Verify the raw body before you parse it, ignore repeats by the event `id`, and answer `2xx` quickly.",
         "**Check:** `npx @openfiliate/cli@latest webhooks create --url <your endpoint> --write-env` registers the endpoint and saves its secret to your env file; `npx @openfiliate/cli@latest webhooks trigger` sends a signed test event.",
       ],
       codeTabs: [

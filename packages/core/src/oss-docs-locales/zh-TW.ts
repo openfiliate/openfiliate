@@ -58,7 +58,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-edition-comparison": {
-      title: "開源自架版與雲端平台功能對照表及授權條款（ELv2 + MIT）",
+      title: "自架版與雲端平台比較：功能與授權",
       shortTitle: "版本比較與授權條款",
       summary:
         "完整透明公開 OpenFiliate 自架版與 OpenFiliate Cloud 的內建功能差異，並深入說明 ELv2 伺服器授權與 MIT 客戶端 SDK 授權規範。",
@@ -77,11 +77,11 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           table: {
             headers: ["功能項目", "開源自架版（`openfiliate`）", "OpenFiliate 雲端平台（`openfiliate.com`）"],
             rows: [
-              ["第一方網頁追蹤（`of.js` < 4 KB）與 Safari ITP 中介層", "✅ 完整內建（點擊數無上限）", "✅ 完整內建（超額點擊費 $0）"],
+              ["第一方網頁追蹤（`of.js` < 5 KB）與 Safari ITP 中介層", "✅ 完整內建（點擊數無上限）", "✅ 完整內建（超額點擊費 $0）"],
               ["網頁與行動端創作者折扣碼（`StoreKit 2`、`Play Billing`、`RevenueCat`）", "✅ 完整內建（支援扣除 15%/30% 商店平台抽成淨額計算）", "✅ 完整內建"],
               ["循序化複式簿記帳本（`ProgramLedgerDO`）與原子級折扣碼額度控管", "✅ 完整內建", "✅ 完整內建（獨立租戶隔離單元）"],
               ["13 款官方 SDK + 追蹤指令碼（TS、React Native、Python、Go、PHP、Ruby、Java、C#、Rust、Swift、Kotlin、Flutter）", "✅ MIT 授權（統一支援 `baseUrl` 覆寫）", "✅ MIT 授權"],
-              ["遠端 MCP v2.2（`/v1/mcp`）、OpenAPI 3.1 與 `llms.txt`", "✅ 於您自有網域下完整內建", "✅ 完整內建 + 託管式 OAuth 2.1 動態用戶端註冊（DCR）"],
+              ["遠端 MCP（`/v1/mcp`）、OpenAPI 3.1 與 `llms.txt`", "✅ 於您自有網域下完整內建", "✅ 完整內建 + 託管式 OAuth 2.1 動態用戶端註冊（DCR）"],
               ["W-9 / W-8BEN / DAC7 AES-256-GCM 加密稅務金庫與 1099-NEC 匯出", "✅ 完整內建", "✅ 完整內建 + 跨品牌稅務檔案複用"],
               ["合作夥伴獎金撥款", "BYOK 自備金鑰直連 API（Stripe/Wise/PayPal/USDC）+ 批次匯款 CSV", "BYOK 直連（$0 手續費）+ 單一發票合併撥款（Consolidated Payouts）"],
               ["帳務金流與 RevOps 整合", "數位簽章 Webhook（`whsec_...`）與 API 金鑰", "另有 Stripe 應用程式、Shopify 應用程式和 WordPress 外掛，從 Cloud 主控台連接（商店上架審核中）"],
@@ -94,7 +94,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "licensing-elv2-and-mit": {
           heading: "ELv2 伺服器授權與 MIT SDK 授權",
           paragraphs: [
-            "OpenFiliate 伺服器核心引擎（`packages/*`、`apps/self-host` 以及 `sdks/` 以外的所有程式碼）採用未經修改的標準 **Elastic License 2.0 (ELv2)** 授權釋出：",
+            "OpenFiliate 伺服器核心引擎（`packages/*`、`apps/self-host` 以及 `sdks/` 與 `cli/openfiliate/` 以外的所有程式碼）採用未經修改的標準 **Elastic License 2.0 (ELv2)** 授權釋出：",
           ],
           bullets: [
             "**允許的使用情境（免權利金）**：自由使用、複製、修改、散布及自行架設 OpenFiliate。",
@@ -106,13 +106,13 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-architecture": {
-      title: "自架系統架構：Workers、D1、SQLite Durable Objects 與 Workflows",
+      title: "自架執行個體的運作方式",
       shortTitle: "系統架構解析",
       summary:
         "解析 OpenFiliate 如何運用 Cloudflare Workers、D1 關聯式儲存、單執行緒 SQLite Durable Objects 與持久化 Workflows，徹底根除並行競爭條件與容器維運複雜度。",
       sections: {
         "package-layering": {
-          heading: "乾淨六角形架構套件分層（`openfiliate/`）",
+          heading: "各套件如何搭配運作",
           paragraphs: [
             "`openfiliate` 原始碼儲存庫採用嚴格依賴反轉的 TypeScript Monorepo 設計，確保純粹的財務核算與歸因演算法絕不依賴 HTTP 或資料庫全域物件：",
           ],
@@ -122,9 +122,9 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
               ["`@openfiliate/core`", "零 IO 領域核心：銀行家捨入法、微單位匯率換算、10 規則歸因矩陣、防詐啟發式演算法、OKLCH 對比度色票、AES-256-GCM / HMAC 密碼學、10 語系國際化與 OpenAPI 3.1 規範。"],
               ["`@openfiliate/db`", "具備冪等性的 D1 SQLite 資料表遷移（`applyDataPlaneSchema`）與強型別資料列模型。"],
               ["`@openfiliate/durable-objects`", "`ProgramLedgerDO`（循序化複式簿記帳本 + 交易型發件匣）、`CouponCoordinatorDO`（原子級 `max_redemptions` 兌換上限閘門）與 `LiveStreamDO`（WebSocket 即時事件推播）。"],
-              ["`@openfiliate/integrations`", "支援 Stripe、Shopify、Apple V2 JWS（`x5c`）、Google Play RTDN、RevenueCat、Adapty、Paddle、Polar、Lemon Squeezy 與 WooCommerce 的密碼學 Webhook 驗章器與標準化轉換器。"],
+              ["`@openfiliate/integrations`", "支援 Stripe、Shopify、Apple V2 JWS（`x5c`）、Google Play RTDN、RevenueCat、Adapty、Paddle、Polar、Lemon Squeezy、Chargebee 與 WooCommerce 的密碼學 Webhook 驗章器與標準化轉換器。"],
               ["`@openfiliate/auth`", "PBKDF2-SHA256 / Better Auth 工作階段管理、權限範圍化 `of_pk_` / `of_sk_` API 金鑰，以及 6 角色 RBAC 權限控管（`owner`、`admin`、`partner_manager`、`finance`、`developer`、`viewer`）。"],
-              ["`@openfiliate/api-engine`", "Hono HTTP 路由器、BYOK 批次撥款執行器（`executeMerchantByokBatch`）以及 Streamable HTTP 遠端 MCP v2.2 伺服器。"],
+              ["`@openfiliate/api-engine`", "Hono HTTP 路由器、BYOK 批次撥款執行器（`executeMerchantByokBatch`）以及 Streamable HTTP 遠端 MCP 伺服器。"],
               ["`@openfiliate/ui` 與 `@openfiliate/web-app`", "共用的 React 19 + TanStack Router 商家控制台（`/app`）、合作夥伴入口網（`/portal`）與文件中心（`/docs`），並具備 SSR 備援渲染能力。"],
               ["`apps/self-host`", "單租戶 Cloudflare Worker 進入點，負責綁定 D1、R2、KV、Queues、3 個 Durable Objects 與 4 個 Cloudflare Workflows。"],
             ],
@@ -134,14 +134,14 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           heading: "為何 SQLite Durable Objects 能保證零負餘額競爭風險",
           paragraphs: [
             "傳統建立在 Postgres/MySQL 上的自架聯盟行銷系統，在同時湧入多筆帳單 Webhook、退款沖銷與提領申請時，極容易發生典型的 `SELECT SUM(...) -> INSERT payout` 並行超額撥款漏洞。",
-            "在 OpenFiliate 中，同一個推廣計畫下的每一筆財務異動都會路由至以 `programId` 為鍵值的單執行緒 **`ProgramLedgerDO`** 執行個體。在 Durable Object 內嵌的 SQLite 儲存引擎內，系統會以原子交易強制檢核 `SUM(debits) === SUM(credits)` 借貸平衡與子帳本非負底線護欄（`pending`、`payable`、`locked`），並寫入交易發件匣（Outbox）再以冪等方式同步至 D1（`DB`），兼顧絕對帳務正確性與高速跨夥伴 SQL 報表查詢。",
+            "在 OpenFiliate 中，同一個推廣計畫下的每一筆財務異動都會路由至以 `programId` 為鍵值的單執行緒 **`ProgramLedgerDO`** 執行個體。在 Durable Object 內嵌的 SQLite 儲存引擎內，系統會以原子交易強制檢核 `SUM(debits) === SUM(credits)` 借貸平衡，且絕不讓一筆撥款超出可用餘額（保留期之後的退款可能使 `payable` 變成負數，之後的收益會將其補平），並寫入交易發件匣（Outbox）再以冪等方式同步至 D1（`DB`），供快速的跨夥伴 SQL 報表查詢使用。",
           ],
         },
       },
     },
 
     "oss-cloudflare-deploy": {
-      title: "Cloudflare 正式環境部署指南（`cf` CLI 與 `wrangler.jsonc`）",
+      title: "在 Cloudflare 上部署到正式環境",
       shortTitle: "Cloudflare 正式部署",
       summary:
         "逐步示範如何使用 `cloudflare.config.ts`（`cf deploy`）或 `wrangler.jsonc`（`wrangler deploy`）完成涵蓋 D1、R2、Queues、Workflows 與自訂網域的正式環境部署。",
@@ -173,7 +173,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-env-security": {
-      title: "環境變數、機密金鑰管理與首日（Day-1）資安強化",
+      title: "環境變數、密鑰與安全",
       shortTitle: "機密金鑰與資安強化",
       summary:
         "SelfHostEnv 環境變數完整規格表，以及將自架執行個體開放至公開網際網路前必做的正式環境資安強化檢查項目。",
@@ -221,13 +221,13 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-webhooks-sdks": {
-      title: "將全部 14 款官方 SDK、Stripe 與行動端內購 Webhook 指向您的自架站台",
+      title: "將 SDK 與 Webhook 連接到你的執行個體",
       shortTitle: "SDK 與 Webhook 串接",
       summary:
         "所有 OpenFiliate SDK 與帳務 Webhook 解析器皆為 100% 伺服器中立設計 —— 只需覆寫單一 baseUrl 或 data-endpoint 屬性，即可將流量導向您的自架 Worker。",
       sections: {
         "sdk-baseurl-override": {
-          heading: "橫跨網頁、後端與行動端 SDK 的統一 `baseUrl` 設定",
+          heading: "將 SDK 指向你的執行個體",
           paragraphs: [
             "您的應用程式整合程式碼在 OpenFiliate 自架版與 OpenFiliate Cloud 之間完全一致 —— 唯一需要變更的只有端點網址（`{{API_ORIGIN}}`）：",
           ],
@@ -254,7 +254,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-ledger-byok-payouts": {
-      title: "複式簿記帳本維運、BYOK 直連撥款與稅務合規金庫",
+      title: "帳本、撥款與稅務表單",
       shortTitle: "帳本、BYOK 撥款與稅務",
       summary:
         "管理保留期滿自動解凍排程、透過 Stripe Connect / Wise / PayPal / USDC 執行 BYOK 直連撥款、匯出批次匯款 CSV，並審核 W-9 / W-8BEN / DAC7 稅務表單。",
@@ -262,7 +262,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "maturation-and-workflows": {
           heading: "每小時佣金解凍 Cron 排程與持久化 Workflows",
           paragraphs: [
-            "自架 Worker 的每小時定時觸發器（`0 * * * *`）會自動掃描已超過退款保留期（`holdDays`，預設 30 天）的待結算佣金，重新確認防詐狀態，於 `ProgramLedgerDO` 內將款項由 `pending -> payable` 進行原子轉移，並評估自動升等 VIP 夥伴階級。",
+            "自架 Worker 的每小時定時觸發器（`0 * * * *`）會自動掃描已超過退款保留期（`holdWindowDays`，預設 30 天）的待結算佣金，重新確認防詐狀態，於 `ProgramLedgerDO` 內將款項由 `pending -> payable` 進行原子轉移，並評估自動升等 VIP 夥伴階級。",
             "您亦可隨時透過附帶驗證權杖的 REST API 主動觸發任一工作流程：",
           ],
         },
@@ -274,22 +274,22 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
           bullets: [
             "**自動化 BYOK 直連 API（`executeMerchantByokBatch`）**：將您自有的 Stripe 受限金鑰（`rk_live_...`；Connect 帳戶、帳戶連結和轉帳為寫入，餘額為讀取）、Wise API 權杖與 RSA Webhook 金鑰、PayPal Payouts OAuth 憑證、Circle USDC 金鑰或自訂簽章財務 Webhook 存入 AES-256-GCM 加密金庫。每筆匯款皆附帶確定性 `Idempotency-Key` 冪等鍵，確保網路重試絕不重複扣款。",
             "**批次匯款 CSV 匯出與人工對帳核銷**：從「控制台 -> 獎金撥款」匯出 Wise 批次格式、PayPal MassPay 格式或通用會計 CSV 檔案，上傳至企業網銀或支付後台完成匯款後標記批次已結清，使 `ProgramLedgerDO` 內的帳務狀態由 `locked -> paid` 完成沖銷。",
-            "**稅務審核閘門與 24% 備用預扣稅（Backup Withholding）**：可要求合作夥伴在領款前完成 W-9 / W-8BEN / 歐盟 DAC7 稅務檔案驗證，依規自動將 24% 美國國稅局（IRS）備用預扣稅撥入專屬總帳科目，並於年底匯出 1099-NEC（支援 2026+ OBBBA 法案 $2,000 申報門檻）與 DAC7 申報明細。",
+            "**稅務審核閘門與 24% 備用預扣稅（Backup Withholding）**：可要求合作夥伴在領款前完成 W-9 / W-8BEN / 歐盟 DAC7 稅務檔案驗證，依你在合作夥伴稅務資料上設定的比例（例如 24%）將預扣稅撥入專屬總帳科目，並於年底匯出 1099-NEC（支援 2026+ OBBBA 法案 $2,000 申報門檻）與 DAC7 申報明細。",
           ],
         },
       },
     },
 
     "oss-mcp-ai": {
-      title: "自架遠端 MCP 伺服器（`/v1/mcp`）、OpenAPI 3.1 與離線內網 AI 文件",
+      title: "你的執行個體上的 AI 助理與 MCP",
       shortTitle: "自架 MCP 與 AI 整合",
       summary:
-        "每一個自架 OpenFiliate Worker 皆於您自有網域下內建完整的 MCP v2.2 伺服器（`2025-11-25`）、OpenAPI 3.1 規格檔，以及在地化 `llms.txt` / `.md` 端點。",
+        "每一個自架 OpenFiliate Worker 皆於您自有網域下內建完整的 MCP 伺服器（`2026-07-28` 與更早版本）、OpenAPI 3.1 規格檔，以及在地化 `llms.txt` / `.md` 端點。",
       sections: {
         "connect-mcp-to-self-host": {
           heading: "將 Claude Code、Cursor 與 Antigravity 連線至您的自架 Worker",
           paragraphs: [
-            "不同於將 AI / MCP 閘道鎖進高價企業雲端方案的傳統 SaaS 平台，`@openfiliate/api-engine` 直接在您的自架 Worker 中內嵌完整的 28 項工具 Streamable HTTP MCP v2.2 伺服器（`POST /v1/mcp` 與 `/mcp`）、`skill://` Skills-over-MCP 技能資源，以及 SEP-1865 Program Pulse 視覺化介面。",
+            "不同於將 AI / MCP 閘道鎖進企業雲端方案的 SaaS 工具，`@openfiliate/api-engine` 直接在您的自架 Worker 中內嵌完整的 28 項工具 Streamable HTTP MCP 伺服器（`POST /v1/mcp` 與 `/mcp`）、`skill://` Skills-over-MCP 技能資源，以及 SEP-1865 Program Pulse 介面。",
             "只需在 `/app` 控制台簽發一組限定權限範圍的 `of_sk_live_...` API 金鑰（例如 `programs:read`、`affiliates:read`、`conversions:read`、`ledger:read`），並將 MCP 用戶端指向 `{{API_ORIGIN}}/v1/mcp`：",
           ],
         },
@@ -324,7 +324,7 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
     },
 
     "oss-local-dev-testing": {
-      title: "本機離線開發、500 生命週期帳本模糊測試與自訂連接器擴充",
+      title: "本機開發與測試",
       shortTitle: "本機開發與客製擴充",
       summary:
         "搭配 Node.js 原生 SQLite 與 Vitest 完全離線執行整個 OpenFiliate Monorepo、撰寫自訂金流 Webhook 解析器，並客製化 OKLCH 主題與 10 語系字典。",
@@ -332,20 +332,20 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
         "running-tests-and-dev": {
           heading: "執行完整 Monorepo 與屬性基礎帳本模糊測試（Fuzz Testing）",
           paragraphs: [
-            "OpenFiliate 測試套件無須任何外部網路連線即可於 2 秒內執行完畢：底層透過 Node 原生 `node:sqlite`（`DatabaseSync(\":memory:\")`）於記憶體模擬 D1，並同步驅動真實的 `ProgramLedgerDO` 與 `CouponCoordinatorDO` 邏輯：",
+            "OpenFiliate 測試套件約需一分鐘，且無須任何外部網路連線：底層透過 Node 原生 `node:sqlite`（`DatabaseSync(\":memory:\")`）模擬 D1，並同時執行真實的 `ProgramLedgerDO` 與 `CouponCoordinatorDO`：",
           ],
         },
         "extending-openfiliate": {
           heading: "新增自訂金流解析器與多語系字串覆寫",
           paragraphs: [
-            "由於 `@openfiliate/integrations` 會將所有金流處理商統一正規化為單一可辨識聯合型別（`NormalizedBillingEvent`：`payment_succeeded` | `refund_or_dispute` | `ignored`），串接企業內部自建帳務系統僅需約 30 行純 TypeScript 程式碼，完全不必修改帳本或佣金公式。針對介面語系客製化，可直接至「控制台 -> 計畫設定 -> 在地化語系」（`i18n_overrides_json`）上傳各語系的 JSON 覆寫檔，無須重新編譯前端。",
+            "由於 `@openfiliate/integrations` 會將所有金流處理商統一正規化為單一可辨識聯合型別（`NormalizedBillingEvent`，例如 `payment_succeeded`、`refund_or_dispute` 或 `noop`），串接企業內部自建帳務系統僅需約 30 行純 TypeScript 程式碼，不必修改帳本或佣金計算。針對介面語系客製化，可至「控制台 -> 計畫設定 -> 在地化語系」（`i18n_overrides_json`）上傳各語系的 JSON 覆寫檔，無須重新建置前端。",
           ],
         },
       },
     },
 
     "oss-contributing-security": {
-      title: "開源貢獻指南、帳本不變量與資安漏洞揭露政策（`SECURITY.md`）",
+      title: "參與貢獻與回報安全性問題",
       shortTitle: "貢獻指南與資安政策",
       summary:
         "Pull Request 工程規範、絕不妥協的財務與密碼學核心不變量，以及負責任的資安漏洞私密通報流程。",
@@ -362,8 +362,8 @@ export const ZH_TW_OSS_DOCS_PACK: LocalizedOssDocsPack = {
             "任何涉及 `@openfiliate/core`、`@openfiliate/durable-objects`、`@openfiliate/integrations` 或 `@openfiliate/api-engine` 的 Pull Request，都必須維持下列 5 項由 CI 自動檢核的不變量：",
           ],
           bullets: [
-            "**一律採用最小整數貨幣單位**：嚴禁對金額使用 IEEE-754 浮點數運算；一律使用 `roundHalfToEven` 銀行家捨入法與 `fxRateMicros` 整數微單位匯率換算。",
-            "**借貸絕對平衡的複式簿記分錄**：每一筆 `ProgramLedgerDO` 交易皆須滿足 `SUM(debits) === SUM(credits)`，且絕不可讓 `pending`、`payable` 或 `locked` 子帳戶餘額低於零。",
+            "**一律採用最小整數貨幣單位**：嚴禁對金額使用 IEEE-754 浮點數運算；一律使用 `divRoundHalfEven` 銀行家捨入法與 `fxRateMicros` 整數微單位匯率換算。",
+            "**借貸絕對平衡的複式簿記分錄**：每一筆 `ProgramLedgerDO` 交易皆須滿足 `SUM(debits) === SUM(credits)`。一筆撥款絕不能超出可用餘額。保留期之後的退款可能使合作夥伴的 `payable` 餘額變成負數，之後的收益會將其補平。",
             "**基於原始位元組的常數時間 Webhook 驗章**：務必在解析 JSON 之前，直接針對 `request.arrayBuffer()` 原始位元組並以常數時間摘要比對函式驗證 HMAC / RSA / ECDSA 簽章。",
             "**符合 RFC 6890 的出站 SSRF 防護**：所有出站 Webhook 投遞皆須透過 `isSafePublicHttpUrl` 驗證目標網址（封鎖本機迴路、RFC 1918 私有網段、鏈路本機位址 `169.254.169.254`、IPv4 映射 IPv6、NAT64 `64:ff9b::/96` 與 Teredo）。",
             "**10 語系翻譯鍵值完整對齊**：凡於 `en.json` 新增任何介面字串，皆須同步補齊全部 10 個語系目錄（`zh-CN`、`zh-TW`、`ja`、`ko`、`es`、`fr`、`de`、`pt-BR`、`ar`）。",

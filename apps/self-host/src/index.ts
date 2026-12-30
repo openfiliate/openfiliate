@@ -215,9 +215,9 @@ export class PayoutExportWorkflow extends WorkflowEntrypoint<
           `SELECT b.affiliate_id, b.payable_minor, b.currency, a.email, a.display_name
            FROM affiliate_balances_projection b
            JOIN affiliates a ON a.id = b.affiliate_id
-           WHERE b.org_id = 'org_default' AND b.program_id = ? AND b.payable_minor > 0`,
+           WHERE b.org_id = ? AND b.program_id = ? AND b.env_mode = ? AND b.payable_minor > 0`,
         )
-          .bind(event.payload.programId)
+          .bind(orgId, event.payload.programId, envMode)
           .all<{ affiliate_id: string; payable_minor: number; currency: string; email: string; display_name: string }>();
         return res.results;
       });

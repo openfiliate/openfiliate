@@ -1077,8 +1077,9 @@ export function DocsHubView({
       apiOrigin: effectiveApiOrigin,
       shortOrigin: isOssEdition && mode === "cloud_saas" ? "https://affiliates.yourdomain.com/r" : defaultShortOrigin,
       docsOrigin: defaultDocsOrigin,
+      locale,
     }),
-    [envMode, customPk, customTrackingOrigin, effectiveTrackingOrigin, effectiveApiOrigin, isOssEdition, mode, defaultShortOrigin, defaultDocsOrigin],
+    [envMode, customPk, customTrackingOrigin, effectiveTrackingOrigin, effectiveApiOrigin, isOssEdition, mode, defaultShortOrigin, defaultDocsOrigin, locale],
   );
 
   const cur = useMemo(
