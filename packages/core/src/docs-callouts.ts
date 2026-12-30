@@ -13,7 +13,7 @@ export const SDK_RELEASES = {
   "sdk-php": { name: "PHP", published: false },
   "sdk-ruby": { name: "Ruby", published: false },
   "sdk-java": { name: "Java", published: false },
-  "sdk-dotnet": { name: ".NET", published: false },
+  "sdk-dotnet": { name: ".NET", published: true },
   "sdk-rust": { name: "Rust", published: false },
   "sdk-swift": { name: "Swift", published: true },
   "sdk-kotlin": { name: "Kotlin", published: false },

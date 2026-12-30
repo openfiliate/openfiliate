@@ -13,7 +13,7 @@ license: "ELv2 (Server) / MIT (SDKs)"
 > **What you'll do:** point the tracking script, SDKs and billing-provider webhooks at your instance, and receive signed webhooks from it.
 > **You need:** a deployed instance, its address (below, `https://affiliates.example.com`) and API keys from the console.
 
-> **The SDK packages are being released.** Go (`github.com/openfiliate/openfiliate-go`), Swift (`github.com/openfiliate/openfiliate-swift`) and Flutter (`openfiliate_flutter` on pub.dev) can be installed today. For the others, use the script tag served by your instance (first example) and call your instance's REST API directly, or copy an SDK from [`sdks/`](../sdks/README.md), until they are on their registries. Request bodies are the same as on OpenFiliate Cloud.
+> **The SDK packages are being released.** Go (`github.com/openfiliate/openfiliate-go`), Swift (`github.com/openfiliate/openfiliate-swift`), .NET (`OpenFiliate.Sdk` on NuGet) and Flutter (`openfiliate_flutter` on pub.dev) can be installed today. For the others, use the script tag served by your instance (first example) and call your instance's REST API directly, or copy an SDK from [`sdks/`](../sdks/README.md), until they are on their registries. Request bodies are the same as on OpenFiliate Cloud.
 
 Your application code is the same for self-hosted and Cloud. Only the address changes.
 
