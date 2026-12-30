@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "Seu formulário fiscal expirou. Envie um novo.",
     "blockTaxRejected": "A marca pediu alterações no seu formulário fiscal.",
     "blockNoMethod": "Adicione uma forma de recebimento para sabermos para onde enviar seu dinheiro.",
+    "blockMethodNotSupported": "Este programa não pode pagar pelo método que você salvou. Escolha outro método de pagamento.",
     "blockCooling": "Por segurança, os repasses ficam pausados por 24 horas depois que você altera seus dados de recebimento.",
     "blockManual": "Neste programa os repasses são manuais: a marca os envia quando processa os repasses.",
     "blockRequestOpen": "Você já tem uma solicitação de saque em andamento.",

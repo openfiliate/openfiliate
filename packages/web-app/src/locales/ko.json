@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "세금 양식이 만료됐어요. 새 양식을 제출해 주세요.",
     "blockTaxRejected": "브랜드가 세금 양식 수정을 요청했어요.",
     "blockNoMethod": "돈을 보낼 곳을 알 수 있도록 지급 수단을 추가해 주세요.",
+    "blockMethodNotSupported": "이 프로그램은 저장한 방법으로 지급할 수 없습니다. 다른 지급 방법을 선택하세요.",
     "blockCooling": "보안을 위해 지급 정보를 변경하면 24시간 동안 지급이 일시중지돼요.",
     "blockManual": "이 프로그램은 수동 지급이에요. 브랜드가 지급을 진행할 때 보내 드려요.",
     "blockRequestOpen": "이미 처리 중인 지급 요청이 있어요.",

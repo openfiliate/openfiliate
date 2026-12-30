@@ -1,3 +1,4 @@
+import { PLATFORM_CANNOT_PAY_ERROR, platformCannotPay } from "./platform-rails.js";
 import { conversionWarnings } from "./conversion-warnings.js";
 import { readIdempotencyKey } from "./idempotency-key.js";
 import { tenantContextForOrg } from "./tenant-context.js";
@@ -6894,6 +6895,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const curYearStartMs = taxYearBoundsMs(taxYearOf(now)).startMs;
     let totalAmountMinor = 0;
     let skippedCoolingCount = 0;
+    let skippedMethodCount = 0;
     let dispatchRes: Awaited<ReturnType<typeof ports.payouts.dispatchBatch>>;
     let externalDispatchStarted = false;
     const ledgerLockedItemIds = new Set<string>();
@@ -6968,6 +6970,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
               ? "stripe_customer_credit"
               : (aff.payout_method_type ?? "manual");
         const cleanDest = decryptedDest ? decryptedDest.replace(/^(usdc|ach|stripe_credit):/i, "") : null;
+        if (platformCannotPay(ports.payouts, { executionMode: effectiveMode, envMode: ctx.envMode, rail: effectiveRail })) {
+          skippedMethodCount++;
+          continue;
+        }
 
         // Track the item before mutating ProgramLedgerDO so a mid-loop failure can clean up its D1 rows.
         // Whether its ledger lock actually landed is tracked separately in `ledgerLockedItemIds`: the
@@ -7040,6 +7046,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           );
         }
         await releaseIdemClaim();
+        if (skippedMethodCount > 0) return c.json({ error: PLATFORM_CANNOT_PAY_ERROR }, 409);
         return c.json({ error: { code: "no_eligible_payables", message: "No active affiliates meet minimum payout threshold" } }, 400);
       }
 
@@ -10715,7 +10722,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
   });
 
   app.get("/portal/api/me", async (c) => {
-    const { db, bindings, service } = await initRequest(c.req.raw);
+    const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) {
       return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -11158,6 +11165,18 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       effectivePayoutMethod === "stripe_connect"
         ? await service.refreshStripeConnectReadiness(db, aff.org_id, aff.program_id, aff.id, { nowMs: nowMe }).catch(() => null)
         : null;
+    // How this program really pays, plan included: a Free plan's unsaved default is a CSV, which can pay anyone.
+    const partnerEnv = aff.env_mode === "test" ? "test" : "live";
+    const payingMode =
+      ports.payouts.platformRails && !portalPayoutSettings.saved && portalPayoutSettings.executionMode === "cloud_auto_payout"
+        ? (
+            await service.resolvePayoutSettings(db, aff.org_id, aff.program_id, {
+              ctx: await tenantContextForOrg(ports, c.req.raw, ctx, aff.org_id, partnerEnv),
+              programMinPayoutMinor: program?.min_payout_minor ?? null,
+            })
+          ).executionMode
+        : portalPayoutSettings.executionMode;
+    const methodNotSupported = platformCannotPay(ports.payouts, { executionMode: payingMode, envMode: partnerEnv, rail: effectivePayoutMethod });
     // Honest "next payout": only a date when this partner will actually be included in that run.
     const scheduledRunAt = nextScheduledPayoutAt(payoutFrequency, nowMe, portalPayoutSettings.scheduleDayOfMonth);
     const payableNow = Number((balance as { payable_minor?: number } | null)?.payable_minor ?? 0);
@@ -11168,15 +11187,18 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       nextPayoutBlockedBy.push(taxExpired ? "tax_form_expired" : "tax_form_missing");
     }
     if (!decryptedPayoutDetails) nextPayoutBlockedBy.push("no_payout_method");
+    else if (methodNotSupported) nextPayoutBlockedBy.push("payout_method_not_supported");
     else if (stripeOnboardingComplete === false) nextPayoutBlockedBy.push("stripe_onboarding_incomplete");
     const coolingRef = scheduledRunAt ?? nowMe;
     if (aff.payout_updated_at != null && coolingRef - aff.payout_updated_at < 86_400_000) nextPayoutBlockedBy.push("cooling_period");
     // Rails this brand/deployment can actually pay (manual payouts: anything the brand pays by hand).
     const portalStripeApp = await service.resolveProgramStripeApp(db, aff.org_id, aff.program_id, aff.env_mode === "test" ? "test" : "live", false);
-    const acceptedPayoutMethods = await describeAcceptedPayoutMethods(db, aff.org_id, aff.program_id, portalPayoutSettings.executionMode, {
-      stripePlatformKey: Boolean(bindings.STRIPE_PLATFORM_KEY || bindings.STRIPE_API_KEY),
-      stripeApp: portalStripeApp?.status === "active",
-    });
+    const acceptedPayoutMethods = (
+      await describeAcceptedPayoutMethods(db, aff.org_id, aff.program_id, payingMode, {
+        stripePlatformKey: Boolean(bindings.STRIPE_PLATFORM_KEY || bindings.STRIPE_API_KEY),
+        stripeApp: portalStripeApp?.status === "active",
+      })
+    ).filter((rail) => !platformCannotPay(ports.payouts, { executionMode: payingMode, envMode: partnerEnv, rail }));
     // A team member works on the partner's links and content; the owner's tax profile, withdrawal
     // requests and where the money goes stay with the owner.
     const ownerOnlyHidden = Boolean(portalAuth.claims.teamMemberId);

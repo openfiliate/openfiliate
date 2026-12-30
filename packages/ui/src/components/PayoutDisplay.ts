@@ -272,6 +272,7 @@ export type PayoutBlockKind =
   | "tax_form_expired"
   | "tax_form_rejected"
   | "no_payout_method"
+  | "payout_method_not_supported"
   | "stripe_onboarding_incomplete"
   | "payout_details_cooling"
   | "manual_payouts"
@@ -298,6 +299,7 @@ export function normalizePayoutBlockReason(code: string | null | undefined): Pay
   if (s.includes("cool") || s.includes("24h") || s.includes("security_hold") || s.includes("recently_changed") || s.includes("destination_changed")) {
     return "payout_details_cooling";
   }
+  if (s.includes("method") && s.includes("support")) return "payout_method_not_supported";
   if (s.includes("method") || s.includes("destination") || s.includes("payout_details")) return "no_payout_method";
   if (s.includes("manual")) return "manual_payouts";
   if (s.includes("request")) return "request_open";
@@ -432,6 +434,8 @@ export function describePayoutBlock(kind: PayoutBlockKind, t: PayoutTranslate, c
       return t("portal.blockTaxRejected", undefined, "The brand asked for changes to your tax form.");
     case "no_payout_method":
       return t("portal.blockNoMethod", undefined, "Add a payout method so we know where to send your money.");
+    case "payout_method_not_supported":
+      return t("portal.blockMethodNotSupported", undefined, "This program can't pay by the method you saved. Choose another payout method.");
     case "stripe_onboarding_incomplete":
       return t("portal.stripeSetupUnfinished", undefined, "Stripe setup isn't finished.");
     case "payout_details_cooling":
@@ -455,6 +459,7 @@ export function blocksPayoutRequest(kind: PayoutBlockKind): boolean {
     kind === "below_minimum" ||
     kind === "no_balance" ||
     kind === "no_payout_method" ||
+    kind === "payout_method_not_supported" ||
     kind === "stripe_onboarding_incomplete" ||
     kind === "request_open" ||
     kind === "agreement_unsigned" ||

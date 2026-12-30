@@ -1605,7 +1605,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       "200": "Paid or queued",
       "400": "`insufficient_payable_balance` / `tax_form_required` / `stripe_onboarding_incomplete` / `payout_destination_cooling_period` / `affiliate_not_active`",
       "404": notFound,
-      "409": "`invalid_status` / `withdrawal_superseded` / `withdrawal_already_processing`",
+      "409": "`invalid_status` / `withdrawal_superseded` / `withdrawal_already_processing` / `payout_method_not_supported`",
     },
   },
   {
@@ -2743,7 +2743,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
               nextScheduledRunAt: { type: ["integer", "null"] },
               nextPayoutBlockedBy: arr(
                 str(undefined, {
-                  enum: ["manual_schedule", "below_minimum", "tax_form_missing", "tax_form_expired", "no_payout_method", "stripe_onboarding_incomplete", "cooling_period"],
+                  enum: ["manual_schedule", "below_minimum", "tax_form_missing", "tax_form_expired", "no_payout_method", "payout_method_not_supported", "stripe_onboarding_incomplete", "cooling_period"],
                 }),
               ),
               requiresVerifiedTaxForm: bool(),

@@ -277,6 +277,12 @@ export interface StripeAppPayoutCredential {
 export interface PayoutExecutionPort {
   readonly mode: "manual_export" | "self_managed_api" | "cloud_auto_payout";
   /**
+   * Optional: the payout methods the host itself can send live money by when it pays partners for the brand
+   * (`cloud_auto_payout`). Unset means all of them. A partner with another method is left out of the run
+   * before anything is locked or invoiced, so a brand never funds a payout that can't be sent.
+   */
+  readonly platformRails?: readonly string[];
+  /**
    * Optional (OpenFiliate Cloud): the brand's Stripe App credential for a program, for the batch or
    * partner's environment. `withToken: false` only reports the status and never returns a token.
    */

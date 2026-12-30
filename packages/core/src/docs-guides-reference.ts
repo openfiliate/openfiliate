@@ -272,6 +272,7 @@ export const ERRORS_GUIDE: DocGuideEntry = {
           ["409", "`payout_destination_cooling_period`", "The partner changed their payout details recently.", "Wait for the cooling period to end."],
           ["400", "`insufficient_payable_balance`", "The withdrawal is larger than the partner's payable balance.", "Approve a smaller amount or wait for more commission to mature."],
           ["400", "`tax_form_required`", "The partner hasn't filed a required tax form.", "Ask the partner to complete it in the portal."],
+          ["409", "`payout_method_not_supported`", "OpenFiliate pays partners for this program and can't send money by this partner's method.", "Ask the partner to choose a supported method in the portal, or pay from your own account or by CSV."],
           ["409", "`stripe_onboarding_incomplete`", "The partner's Stripe account isn't ready for transfers.", "Ask the partner to finish Stripe onboarding."],
           ["409", "`withdrawal_already_processing` / `withdrawal_superseded`", "The request was already handled.", "Refresh the list."],
           ["503", "`withdrawal_approval_failed`", "The payout couldn't be started, so nothing was sent and the request is open again.", "Approve it again in a moment."],

@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "Dein Steuerformular ist abgelaufen. Reiche ein neues ein.",
     "blockTaxRejected": "Die Marke hat Änderungen an deinem Steuerformular angefordert.",
     "blockNoMethod": "Füge eine Auszahlungsmethode hinzu, damit wir wissen, wohin wir dein Geld senden.",
+    "blockMethodNotSupported": "Dieses Programm kann nicht über die gespeicherte Methode auszahlen. Wähle eine andere Auszahlungsmethode.",
     "blockCooling": "Zu deiner Sicherheit werden Auszahlungen 24 Stunden lang pausiert, nachdem du deine Auszahlungsdaten geändert hast.",
     "blockManual": "In diesem Programm erfolgen Auszahlungen manuell: Die Marke sendet sie, wenn sie Auszahlungen durchführt.",
     "blockRequestOpen": "Du hast bereits eine Auszahlungsanfrage in Bearbeitung.",

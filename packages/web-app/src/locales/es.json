@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "Tu formulario fiscal venció. Envía uno nuevo.",
     "blockTaxRejected": "La marca pidió cambios en tu formulario fiscal.",
     "blockNoMethod": "Agrega un método de cobro para que sepamos adónde enviar tu dinero.",
+    "blockMethodNotSupported": "Este programa no puede pagar con el método que guardaste. Elige otro método de pago.",
     "blockCooling": "Por tu seguridad, los pagos se pausan 24 horas después de que cambias tus datos de cobro.",
     "blockManual": "En este programa los pagos son manuales: la marca los envía cuando procesa los pagos.",
     "blockRequestOpen": "Ya tienes una solicitud de pago en curso.",

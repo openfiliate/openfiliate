@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "Votre formulaire fiscal a expiré. Envoyez-en un nouveau.",
     "blockTaxRejected": "La marque a demandé des modifications de votre formulaire fiscal.",
     "blockNoMethod": "Ajoutez un mode de versement pour que nous sachions où envoyer votre argent.",
+    "blockMethodNotSupported": "Ce programme ne peut pas payer avec le moyen que vous avez enregistré. Choisissez un autre moyen de paiement.",
     "blockCooling": "Pour votre sécurité, les versements sont suspendus pendant 24 heures après une modification de vos coordonnées de versement.",
     "blockManual": "Les versements sont manuels dans ce programme : la marque les envoie lorsqu'elle effectue les versements.",
     "blockRequestOpen": "Vous avez déjà une demande de versement en cours.",

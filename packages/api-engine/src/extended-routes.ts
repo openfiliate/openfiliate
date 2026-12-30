@@ -1,3 +1,4 @@
+import { PLATFORM_CANNOT_PAY_ERROR, platformCannotPay } from "./platform-rails.js";
 import { minorToDecimalString } from "./partner-postbacks.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
 import type { Context, Hono } from "hono";
@@ -10629,6 +10630,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         // Explicit readiness instead of guessing from saved keys.
         payoutsConfigured: payoutSetup.configured,
         payoutsSetupNote: payoutSetup.reason,
+        // The methods the host can pay by when it pays partners for the brand; null = no limit.
+        platform_rails: effective.executionMode === "cloud_auto_payout" && ctx.envMode !== "test" ? (ports.payouts.platformRails ?? null) : null,
         // Paying through the brand's Stripe App (never the token itself).
         stripe_app: stripeAppStatus
           ? {
@@ -12249,6 +12252,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     ) as "stripe_connect" | "wise" | "paypal" | "crypto_usdc" | "ach" | "wire" | "stripe_customer_credit" | "manual";
     const cleanDest = decryptedDest ? decryptedDest.replace(/^(usdc|ach|stripe_credit):/i, "") : null;
 
+    if (platformCannotPay(ports.payouts, { executionMode: effectiveMode, envMode: affEnv, rail })) {
+      return c.json({ error: PLATFORM_CANNOT_PAY_ERROR }, 409);
+    }
     if (rail === "stripe_connect") {
       // A Stripe Express account that hasn't finished onboarding can't receive the money yet.
       const stripeReady = await service
@@ -12691,6 +12697,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           ? "stripe_customer_credit"
           : (aff.payout_method_type ?? "stripe_connect");
     const cleanDest = decryptedDest ? decryptedDest.replace(/^(usdc|ach|stripe_credit):/i, "") : null;
+
+    if (platformCannotPay(ports.payouts, { executionMode: instantSettings.executionMode, envMode: affEnv, rail })) {
+      return c.json(
+        { error: { code: PLATFORM_CANNOT_PAY_ERROR.code, message: "This program can't pay by the payout method you saved. Choose another one, then request your payout again." } },
+        409,
+      );
+    }
 
     const reqId = createId("prq", now);
     const invoiceNum = `INV-${new Date(now).getUTCFullYear()}-${reqId.slice(-6).toUpperCase()}`;

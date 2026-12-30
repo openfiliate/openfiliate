@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "你的稅務表格已過期，請提交新的表格。",
     "blockTaxRejected": "品牌要求你修改稅務表格。",
     "blockNoMethod": "請新增收款方式，這樣我們才知道要把款項撥到哪裡。",
+    "blockMethodNotSupported": "此計畫無法透過你儲存的方式付款。請選擇其他收款方式。",
     "blockCooling": "為保障安全，修改收款資訊後 24 小時內暫停撥款。",
     "blockManual": "此計畫為手動撥款：品牌發起撥款時才會付款。",
     "blockRequestOpen": "你已有一筆正在處理的提領申請。",

@@ -1712,6 +1712,7 @@
     "blockTaxExpiredPlain": "Your tax form expired. Submit a new one.",
     "blockTaxRejected": "The brand asked for changes to your tax form.",
     "blockNoMethod": "Add a payout method so we know where to send your money.",
+    "blockMethodNotSupported": "This program can't pay by the method you saved. Choose another payout method.",
     "blockCooling": "For your security, payouts pause for 24 hours after you change your payout details.",
     "blockManual": "Payouts are manual for this program: the brand sends them when it runs payouts.",
     "blockRequestOpen": "You already have a payout request in progress.",

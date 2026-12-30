@@ -18,6 +18,7 @@ Maven Central credentials go in environment variables, never in a file: `ORG_GRA
 `ORG_GRADLE_PROJECT_mavenCentralPassword` and `ORG_GRADLE_PROJECT_signingInMemoryKey` (the armored PGP private key). Keep
 using the same signing key for later versions.
 
-Packagist reads PHP versions from the tags of `openfiliate/openfiliate-php`.
+Packagist reads PHP versions from the tags of `openfiliate/openfiliate-php`. A webhook on that repository tells it about each
+push.
 
 The tracking script is not released as a package: every OpenFiliate instance serves its own matching `/of.js`.

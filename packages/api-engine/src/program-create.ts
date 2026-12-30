@@ -393,15 +393,20 @@ export async function createProgram(
     payoutSettings = { executionMode, scheduleFrequency: schedule, ...(note ? { note } : {}) };
   }
 
-  // Live and test publishable keys for this program.
-  const pkLive = createApiKey("pk", "live");
+  // Live and test publishable keys for this program. A workspace nobody has claimed yet is test-only: its
+  // programs get their live key when a person claims it.
+  const pkLive = ctx.visitorSurfacesDisabled ? null : createApiKey("pk", "live");
   const pkTest = createApiKey("pk", "test");
   await db.batch([
-    db
-      .prepare(
-        "INSERT INTO local_api_keys (key_id, org_id, program_id, key_prefix, key_type, env_mode, created_at) VALUES (?, ?, ?, ?, 'publishable', 'live', ?)",
-      )
-      .bind(createId("key", now), ctx.orgId, id, pkLive.fullKey, now),
+    ...(pkLive
+      ? [
+          db
+            .prepare(
+              "INSERT INTO local_api_keys (key_id, org_id, program_id, key_prefix, key_type, env_mode, created_at) VALUES (?, ?, ?, ?, 'publishable', 'live', ?)",
+            )
+            .bind(createId("key", now), ctx.orgId, id, pkLive.fullKey, now),
+        ]
+      : []),
     db
       .prepare(
         "INSERT INTO local_api_keys (key_id, org_id, program_id, key_prefix, key_type, env_mode, created_at) VALUES (?, ?, ?, ?, 'publishable', 'test', ?)",
@@ -427,7 +432,7 @@ export async function createProgram(
       data: program,
       defaultGroupId: groupId,
       defaultRuleId: ruleId,
-      keys: { live: pkLive.fullKey, test: pkTest.fullKey },
+      keys: { live: pkLive?.fullKey ?? null, test: pkTest.fullKey },
       ...(template ? { templateId: template.id } : {}),
       ...(payoutSettings ? { payoutSettings } : {}),
     },
