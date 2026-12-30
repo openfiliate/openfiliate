@@ -6,18 +6,18 @@ import { normalizeLocale } from "./i18n.js";
  * below then leaves that page and names the SDK as available on the other pages, in every language.
  */
 export const SDK_RELEASES = {
-  "sdk-web": { name: "Web", published: false },
-  "sdk-node": { name: "Node.js", published: false },
+  "sdk-web": { name: "Web", published: true },
+  "sdk-node": { name: "Node.js", published: true },
   "sdk-python": { name: "Python", published: false },
   "sdk-go": { name: "Go", published: true },
   "sdk-php": { name: "PHP", published: false },
   "sdk-ruby": { name: "Ruby", published: false },
   "sdk-java": { name: "Java", published: false },
   "sdk-dotnet": { name: ".NET", published: true },
-  "sdk-rust": { name: "Rust", published: false },
+  "sdk-rust": { name: "Rust", published: true },
   "sdk-swift": { name: "Swift", published: true },
   "sdk-kotlin": { name: "Kotlin", published: false },
-  "sdk-react-native": { name: "React Native", published: false },
+  "sdk-react-native": { name: "React Native", published: true },
   "sdk-flutter": { name: "Flutter", published: true },
 } as const satisfies Record<string, { name: string; published: boolean }>;
 
