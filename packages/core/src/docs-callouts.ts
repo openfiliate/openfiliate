@@ -10,7 +10,7 @@ export const SDK_RELEASES = {
   "sdk-node": { name: "Node.js", published: true },
   "sdk-python": { name: "Python", published: false },
   "sdk-go": { name: "Go", published: true },
-  "sdk-php": { name: "PHP", published: false },
+  "sdk-php": { name: "PHP", published: true },
   "sdk-ruby": { name: "Ruby", published: false },
   "sdk-java": { name: "Java", published: false },
   "sdk-dotnet": { name: ".NET", published: true },
