@@ -1,4 +1,5 @@
 import { normalizeLocale, type SupportedLocaleCode } from "../i18n.js";
+import { isSdkCallout, localizedSdkCallout } from "../docs-callouts.js";
 import {
   DOC_CATEGORIES,
   DOC_GUIDES_CATALOG,
@@ -103,17 +104,19 @@ export function localizeDocGuideEntry(base: DocGuideEntry, locale?: string | nul
   const ov = pack?.guides[base.id];
   if (!pack || !ov) return base;
 
+  // The SDK note is translated in docs-callouts.ts; the pack's callouts match the other ones in order.
+  let next = 0;
   return {
     ...base,
     categoryLabel: pack.categories[base.category] || base.categoryLabel,
     title: ov.title || base.title,
     shortTitle: ov.shortTitle || base.shortTitle,
     summary: ov.summary || base.summary,
-    callouts: base.callouts?.map((c, idx) => ({
-      kind: c.kind,
-      title: ov.callouts?.[idx]?.title || c.title,
-      body: ov.callouts?.[idx]?.body || c.body,
-    })),
+    callouts: base.callouts?.map((c) => {
+      if (isSdkCallout(c)) return localizedSdkCallout(loc);
+      const tr = ov.callouts?.[next++];
+      return { kind: c.kind, title: tr?.title || c.title, body: tr?.body || c.body };
+    }),
     sections: base.sections.map((sec) => {
       const secOv = ov.sections[sec.id];
       if (!secOv) return sec;

@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as core from "../packages/core/src/crypto.js";
+import { DOC_GUIDES_CATALOG } from "../packages/core/src/docs-catalog.js";
+import { isSdkCallout, SDK_RELEASES } from "../packages/core/src/docs-callouts.js";
+import { getLocalizedDocsCatalog } from "../packages/core/src/docs-locales/index.js";
 import { sha256Hex } from "../sdks/sdk-mobile/src/sha256.js";
 import * as signing from "../sdks/sdk-server/src/signing.js";
 
@@ -57,5 +60,26 @@ describe("published SDK packages", () => {
 
   it("the React and Next.js entry points run in the browser when used from a server component", () => {
     for (const file of ["react", "next"]) expect(sdk(`sdk-web/src/${file}.ts`).startsWith('"use client";')).toBe(true);
+  });
+
+  it("an SDK's docs page says it is not published exactly while it is not", () => {
+    for (const [id, { published }] of Object.entries(SDK_RELEASES)) {
+      const page = DOC_GUIDES_CATALOG.find((g) => g.id === id);
+      expect(page, id).toBeDefined();
+      expect((page!.callouts ?? []).some(isSdkCallout), id).toBe(!published);
+    }
+  });
+
+  it("the note is translated, and the other notes keep their own translation", () => {
+    for (const locale of ["de", "fr", "es", "pt-BR", "ja", "ko", "zh-CN", "zh-TW", "ar"]) {
+      const translated = getLocalizedDocsCatalog(locale);
+      for (const guide of DOC_GUIDES_CATALOG) {
+        const callouts = translated.find((g) => g.id === guide.id)?.callouts ?? [];
+        guide.callouts?.forEach((c, i) => {
+          expect(callouts[i]!.body, `${locale} ${guide.id}`).not.toBe(c.body);
+          expect(callouts[i]!.body.includes("`sdks/`"), `${locale} ${guide.id}`).toBe(isSdkCallout(c));
+        });
+      }
+    }
   });
 });

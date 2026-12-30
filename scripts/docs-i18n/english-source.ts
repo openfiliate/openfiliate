@@ -1,5 +1,6 @@
 // The English docs text the 9 translations are made from, in the shape of scripts/docs-i18n/work/<set>-en.json.
 // Shared by export-en.mts and tests/docs-i18n-sync.test.ts so both see exactly the same English.
+import { isSdkCallout } from "../../packages/core/src/docs-callouts.js";
 import { DOC_GUIDES_CATALOG } from "../../packages/core/src/docs-catalog.js";
 import { PROVIDER_GUIDES, SDK_GUIDES, SIGNUP_GUIDES } from "../../packages/core/src/docs-guides-split.js";
 
@@ -22,9 +23,11 @@ export function exportEnglishDocs(set: DocsI18nSet): Record<string, any> {
         ...(s.table ? { table: { headers: s.table.headers, rows: s.table.rows } } : {}), // anchorColumn is not translated
       };
     }
+    // The SDK release note has its translations in docs-callouts.ts.
+    const callouts = (g.callouts ?? []).filter((c: any) => !isSdkCallout(c));
     out[g.id] = {
       ...(set === "core" ? { title: g.title, shortTitle: g.shortTitle, summary: g.summary } : {}),
-      ...(g.callouts?.length ? { callouts: g.callouts.map((c: any) => ({ title: c.title, body: c.body })) } : {}),
+      ...(callouts.length ? { callouts: callouts.map((c: any) => ({ title: c.title, body: c.body })) } : {}),
       sections,
     };
   }

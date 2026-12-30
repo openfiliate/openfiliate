@@ -2,7 +2,7 @@
 
 Official client, mobile and server SDKs (13 packages) plus the browser tracking script, for recording referral clicks, promo-code redemptions and sales from your own code. They work with OpenFiliate Cloud and with self-hosted instances: set the base URL or endpoint to your instance ([docs/06-webhooks-sdks.md](../docs/06-webhooks-sdks.md)).
 
-> **Being released.** Go and Swift can be installed today. The other packages are ready and are going out registry by registry; until yours is there, use the tracking script served by your instance, call the REST API directly, or copy the SDK source from this directory. How releases work: [RELEASING.md](./RELEASING.md).
+> **Being released.** Go, Swift and Flutter can be installed today. The other packages are ready and are going out registry by registry; until yours is there, use the tracking script served by your instance, call the REST API directly, or copy the SDK source from this directory. How releases work: [RELEASING.md](./RELEASING.md).
 
 **License:** everything in this directory, every SDK and the tracking script, is under the [MIT License](./LICENSE). Each package directory includes a copy of it and declares MIT in its manifest where the registry has a license field. The server code outside `sdks/` is under the Elastic License 2.0 ([../LICENSE](../LICENSE)).
 
@@ -27,8 +27,7 @@ Official client, mobile and server SDKs (13 packages) plus the browser tracking 
 
 The hosted [Recipes](https://docs.openfiliate.com/recipes) guide shows which browser and server pieces to combine for
 each kind of setup (hosted checkout, SaaS sign-up, your own billing, Next.js, several domains, Safari, promo codes,
-mobile, B2B, EU consent, journeys, webhooks), leading with the script tag and REST calls that work before the packages
-are published.
+mobile, B2B, EU consent, journeys, webhooks), leading with the script tag and plain REST calls.
 
 ## Tracking script privacy options
 

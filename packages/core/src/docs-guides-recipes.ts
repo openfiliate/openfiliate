@@ -1,5 +1,5 @@
 import type { DocGuideEntry } from "./docs-catalog.js";
-import { SDK_PUBLISHING_CALLOUT } from "./docs-callouts.js";
+import { SDK_CALLOUTS } from "./docs-callouts.js";
 
 /**
  * Recipes: which browser and server pieces to combine for each kind of setup, with copy-paste code.
@@ -19,7 +19,7 @@ export const RECIPES_GUIDE = {
   readingMinutes: 12,
   surfaces: ["cloud", "oss"],
   callouts: [
-    SDK_PUBLISHING_CALLOUT,
+    ...SDK_CALLOUTS,
     {
       kind: "security",
       title: "Two kinds of keys",
@@ -32,7 +32,7 @@ export const RECIPES_GUIDE = {
       heading: "Pick your recipe",
       paragraphs: [
         "Most setups need one browser piece, which remembers the partner link or promo code, and at most one server piece, which tells OpenFiliate about sign-ups and sales that no connected provider reports. Find your setup below, then follow its recipe. Several can apply at once: for example a Next.js SaaS app with Stripe and visitors in the EU uses the sign-up, Next.js and consent recipes together.",
-        "Every recipe starts with what works today: the script tag and plain REST calls (`curl` or `fetch`). SDK examples are alternatives for when the packages are published. In the examples, replace `{{PROGRAM_ID}}` with your program's ID (`prg_…`, from `GET /v1/programs`). Amounts are in minor units: `4900` is $49.00.",
+        "Every recipe starts with what works today: the script tag and plain REST calls (`curl` or `fetch`). SDK examples do the same with typed calls. In the examples, replace `{{PROGRAM_ID}}` with your program's ID (`prg_…`, from `GET /v1/programs`). Amounts are in minor units: `4900` is $49.00.",
       ],
       table: {
         headers: ["Your setup", "Browser", "Server", "Guide"],

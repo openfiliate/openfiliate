@@ -24,8 +24,8 @@ import { DEVELOPER_QUICKSTART_GUIDE } from "./docs-guides-developers.js";
 import { RECIPES_GUIDE } from "./docs-guides-recipes.js";
 import { ERRORS_GUIDE, SCOPES_GUIDE } from "./docs-guides-reference.js";
 import { WEBHOOK_EVENT_TYPES } from "./webhook-events.js";
-import { SDK_PUBLISHING_CALLOUT } from "./docs-callouts.js";
-export { SDK_PUBLISHING_CALLOUT } from "./docs-callouts.js";
+import { PUBLISHED_SDK_NAMES, SDK_CALLOUTS, UNPUBLISHED_SDK_NAMES } from "./docs-callouts.js";
+export { SDK_RELEASES } from "./docs-callouts.js";
 
 export { DOC_GUIDE_IDS, resolveDocGuideSlug } from "./docs-ids.js";
 import { resolveDocGuideSlug, type DocGuideId } from "./docs-ids.js";
@@ -169,7 +169,7 @@ export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
       "Five steps from a new workspace to a tracked test sale: create a program, install the tracking code, add a partner, record a test sale in test mode, then connect your billing.",
     readingMinutes: 6,
     surfaces: ["cloud", "oss"],
-    callouts: [SDK_PUBLISHING_CALLOUT],
+    callouts: [...SDK_CALLOUTS],
     sections: [
       {
         id: "before-you-start",
@@ -565,7 +565,7 @@ export async function POST(request: Request) {
         title: "A small script that drops sensitive URL parameters",
         body: "`of.js` compiles to under 4,000 bytes Brotli with zero third-party dependencies, and automatically strips OAuth/session parameters (`code`, `state`, `token`, `access_token`, `id_token`, `reset`, `sso`, `invite`) from recorded landing URLs.",
       },
-      SDK_PUBLISHING_CALLOUT,
+      ...SDK_CALLOUTS,
     ],
     sections: [
       {
@@ -689,7 +689,7 @@ const identitySignature = crypto.createHmac("sha256", process.env.OPENFILIATE_ID
         title: "Why script-set cookies expire early in Safari",
         body: "Safari ITP caps `document.cookie` and `localStorage` written via JavaScript to 7 days — and shrinks that cap to 24 hours when URLs carry query parameters from known cross-site trackers. Anyone signing up for a 14-day trial on Safari loses attribution before their trial converts unless your origin server sets an HTTP `Set-Cookie` header.",
       },
-      SDK_PUBLISHING_CALLOUT,
+      ...SDK_CALLOUTS,
     ],
     sections: [
       {
@@ -879,7 +879,7 @@ if (res.valid) {
         title: "No IDFA, no ATT prompt, no fingerprinting",
         body: "OpenFiliate never collects IDFA, never triggers an ATT prompt, and never uses probabilistic IP/device fingerprinting. Attribution binds deterministically via creator promo codes, Universal Links / App Links, StoreKit 2 `appAccountToken` (UUIDv5), and Google Play `obfuscatedAccountId`.",
       },
-      SDK_PUBLISHING_CALLOUT,
+      ...SDK_CALLOUTS,
     ],
     sections: [
       {
@@ -1755,7 +1755,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
         title: "Verify the signature on the raw request body",
         body: "Always read `await request.text()` (or `express.raw({ type: 'application/json' })`) BEFORE `JSON.parse`. Re-serializing a parsed object alters whitespace/key order and invalidates `OpenFiliate-Signature: t=<unix_sec>,v1=<hex_hmac>`. Reject timestamps older than 300 seconds to block replay attacks.",
       },
-      SDK_PUBLISHING_CALLOUT,
+      ...SDK_CALLOUTS,
     ],
     sections: [
       {
@@ -2379,7 +2379,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "## Instructions for AI agents",
     "",
     "- Work in test mode first: use test keys (`of_pk_test_…` in the browser or app, `of_sk_test_…` on the server). Test data is separate from live data and never pays anyone. Switch to live keys only when the user asks.",
-    `- The SDK packages (npm, PyPI, Go and others) are not published yet. In the browser use the script tag (\`<script async src="${trackingOrigin}/of.js" data-key="of_pk_test_…"></script>\`); on servers call the REST API over HTTPS (\`POST ${apiOrigin}/v1/conversions\` with \`Authorization: Bearer of_sk_…\`).`,
+    `- SDK packages ready to install: ${PUBLISHED_SDK_NAMES}.${UNPUBLISHED_SDK_NAMES ? ` Not published yet, so don't install them: ${UNPUBLISHED_SDK_NAMES}.` : ""} Without an SDK, use the script tag in the browser (\`<script async src="${trackingOrigin}/of.js" data-key="of_pk_test_…"></script>\`) and call the REST API over HTTPS on servers (\`POST ${apiOrigin}/v1/conversions\` with \`Authorization: Bearer of_sk_…\`).`,
     "- Never put a secret key (`of_sk_…`) in browser or mobile code. Amounts are integer minor units (`4900` = $49.00). Send an `Idempotency-Key` with every sale so retries are not counted twice.",
     `- Errors are \`{ "error": { "code", "message" } }\` (RFC 9457 problem details with \`Accept: application/problem+json\`); every code with its fix: ${docsOrigin}${locPrefix}/errors.md. Scopes each route needs: ${docsOrigin}${locPrefix}/scopes.md. \`GET ${apiOrigin}/v1\` lists where the OpenAPI document, MCP servers and auth metadata are.`,
     `- Remote MCP server: ${apiOrigin}/v1/mcp (OAuth sign-in on OpenFiliate Cloud; see ${docsOrigin}${locPrefix}/ai.md). It speaks MCP 2026-07-28 (stateless; start with \`server/discover\`) and, after \`initialize\`, 2025-11-25 and earlier. A missing permission returns 403 with \`WWW-Authenticate: Bearer error="insufficient_scope", scope="…"\`.`,

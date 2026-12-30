@@ -1,5 +1,6 @@
 import { WEBHOOK_EVENT_TYPES } from "./webhook-events.js";
 import { sha256Hex } from "./crypto.js";
+import { PUBLISHED_SDK_NAMES, UNPUBLISHED_SDK_NAMES } from "./docs-callouts.js";
 import type { DocInterpolationContext } from "./docs-catalog.js";
 
 export interface AgentSkillDefinition {
@@ -245,7 +246,7 @@ metadata:
 
 Follow this decision map to wire click, promo-code and conversion attribution without double-counting or leaking secret keys. Starting from zero? Use \`openfiliate-quickstart\` first.
 
-> The npm, PyPI, Go and other SDK packages are not published yet. Use the \`of.js\` script tag in the browser and call the REST API over HTTPS from your server (\`POST ${c.apiOrigin}/v1/conversions\` with \`Authorization: Bearer $OPENFILIATE_SECRET_KEY\`).
+> SDK packages ready to install: ${PUBLISHED_SDK_NAMES}.${UNPUBLISHED_SDK_NAMES ? ` Not published yet, so don't install them: ${UNPUBLISHED_SDK_NAMES}.` : ""} Without an SDK, use the \`of.js\` script tag in the browser and call the REST API over HTTPS from your server (\`POST ${c.apiOrigin}/v1/conversions\` with \`Authorization: Bearer $OPENFILIATE_SECRET_KEY\`).
 
 ${agentGroundRules(c)}
 

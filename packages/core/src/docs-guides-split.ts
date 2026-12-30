@@ -3,7 +3,7 @@
  * for the shared types. Keep every call here in step with the integrations and SDK sources.
  */
 import type { DocGuideEntry } from "./docs-catalog.js";
-import { SDK_PUBLISHING_CALLOUT } from "./docs-callouts.js";
+import { sdkPageCallouts } from "./docs-callouts.js";
 export { PROVIDER_GUIDE_IDS, SDK_GUIDE_IDS, SIGNUP_GUIDE_IDS } from "./docs-ids.js";
 
 
@@ -1162,7 +1162,7 @@ export const SIGNUP_GUIDES = [
   }
 ] as unknown as ReadonlyArray<DocGuideEntry>;
 
-// Every SDK page shows the package-publishing note once (the registry packages are not published yet).
+// An SDK's page says so while its package is not published yet (docs-callouts.ts).
 export const SDK_GUIDES = ([
   {
     "id": "sdk-web",
@@ -1542,7 +1542,7 @@ export const SDK_GUIDES = ([
             "lang": "xml",
             "label": "Maven",
             "filename": "pom.xml",
-            "code": "<dependency>\n  <groupId>com.openfiliate</groupId>\n  <artifactId>openfiliate-java</artifactId>\n  <version>1.1.0</version>\n</dependency>"
+            "code": "<dependency>\n  <groupId>com.openfiliate</groupId>\n  <artifactId>openfiliate-java</artifactId>\n  <version>1.1.1</version>\n</dependency>"
           }
         ]
       },
@@ -1710,7 +1710,7 @@ export const SDK_GUIDES = ([
             "lang": "swift",
             "label": "Swift Package Manager",
             "filename": "Package.swift",
-            "code": "// Add the OpenFiliateKit package (sdks/sdk-swift in github.com/openfiliate/openfiliate)\n.product(name: \"OpenFiliateKit\", package: \"OpenFiliateKit\")"
+            "code": "// In Xcode: File > Add Package Dependencies, then paste the URL below\n.package(url: \"https://github.com/openfiliate/openfiliate-swift\", from: \"1.1.1\")\n\n// In your target's dependencies\n.product(name: \"OpenFiliateKit\", package: \"openfiliate-swift\")"
           }
         ]
       },
@@ -1767,7 +1767,7 @@ export const SDK_GUIDES = ([
             "lang": "kotlin",
             "label": "Gradle",
             "filename": "build.gradle.kts",
-            "code": "// Add the sdks/sdk-kotlin module from github.com/openfiliate/openfiliate\nimplementation(project(\":openfiliate-android\"))"
+            "code": "implementation(\"com.openfiliate:sdk-android:1.1.1\")"
           }
         ]
       },
@@ -1881,7 +1881,7 @@ export const SDK_GUIDES = ([
             "lang": "yaml",
             "label": "pubspec.yaml",
             "filename": "pubspec.yaml",
-            "code": "dependencies:\n  openfiliate_flutter: ^1.1.0"
+            "code": "dependencies:\n  openfiliate_flutter: ^1.1.1"
           }
         ]
       },
@@ -1911,4 +1911,4 @@ export const SDK_GUIDES = ([
       }
     ]
   }
-] as unknown as DocGuideEntry[]).map((g) => ({ ...g, callouts: [...(g.callouts ?? []), SDK_PUBLISHING_CALLOUT] })) as ReadonlyArray<DocGuideEntry>;
+] as unknown as DocGuideEntry[]).map((g) => ({ ...g, callouts: [...(g.callouts ?? []), ...sdkPageCallouts(g.id)] })) as ReadonlyArray<DocGuideEntry>;

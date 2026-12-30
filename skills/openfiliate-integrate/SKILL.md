@@ -13,7 +13,7 @@ metadata:
 
 Follow this decision map to wire click, promo-code and conversion attribution without double-counting or leaking secret keys. Starting from zero? Use `openfiliate-quickstart` first.
 
-> The npm, PyPI, Go and other SDK packages are not published yet. Use the `of.js` script tag in the browser and call the REST API over HTTPS from your server (`POST https://app.openfiliate.com/v1/conversions` with `Authorization: Bearer $OPENFILIATE_SECRET_KEY`).
+> SDK packages ready to install: Go, Swift, Flutter. Not published yet, so don't install them: Web, Node.js, Python, PHP, Ruby, Java, .NET, Rust, Kotlin, React Native. Without an SDK, use the `of.js` script tag in the browser and call the REST API over HTTPS from your server (`POST https://app.openfiliate.com/v1/conversions` with `Authorization: Bearer $OPENFILIATE_SECRET_KEY`).
 
 ## Ground rules (read first)
 
