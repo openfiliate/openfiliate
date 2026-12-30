@@ -11,8 +11,12 @@ SDK's `User-Agent` string, then run the tests.
 | `sdk-rust` | crates.io | `cargo publish` | `cargo login` |
 | `sdk-dotnet` | NuGet | `dotnet pack -c Release -o out && dotnet nuget push out/*.nupkg -s https://api.nuget.org/v3/index.json -k KEY` | NuGet API key |
 | `sdk-flutter` | pub.dev | `dart pub publish` | Google sign-in |
-| `sdk-java`, `sdk-kotlin` | Maven Central | `gradle publishToMavenCentral`, then release it in the portal | `com.openfiliate` namespace, portal token, GPG key |
+| `sdk-java`, `sdk-kotlin` | Maven Central | `gradle publishToMavenCentral`, then release it in the portal | `com.openfiliate` namespace, portal token, signing key (see below) |
 | `sdk-go`, `sdk-swift`, `sdk-php` | Git tag | `../scripts/mirror.sh go VERSION` (or `swift`, `php`) | Push access to `openfiliate/openfiliate-go`, `-swift`, `-php` |
+
+Maven Central credentials go in environment variables, never in a file: `ORG_GRADLE_PROJECT_mavenCentralUsername`,
+`ORG_GRADLE_PROJECT_mavenCentralPassword` and `ORG_GRADLE_PROJECT_signingInMemoryKey` (the armored PGP private key). Keep
+using the same signing key for later versions.
 
 Packagist reads PHP versions from the tags of `openfiliate/openfiliate-php`.
 
