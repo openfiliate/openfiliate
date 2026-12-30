@@ -12,11 +12,11 @@ export const SDK_RELEASES = {
   "sdk-go": { name: "Go", published: true },
   "sdk-php": { name: "PHP", published: true },
   "sdk-ruby": { name: "Ruby", published: true },
-  "sdk-java": { name: "Java", published: false },
+  "sdk-java": { name: "Java", published: true },
   "sdk-dotnet": { name: ".NET", published: true },
   "sdk-rust": { name: "Rust", published: true },
   "sdk-swift": { name: "Swift", published: true },
-  "sdk-kotlin": { name: "Kotlin", published: false },
+  "sdk-kotlin": { name: "Kotlin", published: true },
   "sdk-react-native": { name: "React Native", published: true },
   "sdk-flutter": { name: "Flutter", published: true },
 } as const satisfies Record<string, { name: string; published: boolean }>;
