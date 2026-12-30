@@ -1,4 +1,4 @@
-import { normalizeCouponCode, signPayloadToken, verifyWebhookHeader } from "@openfiliate/core";
+import { normalizeCouponCode, signPayloadToken, verifyWebhookHeader } from "./signing.js";
 
 export interface OpenFiliateServerConfig {
   secretKey: string;

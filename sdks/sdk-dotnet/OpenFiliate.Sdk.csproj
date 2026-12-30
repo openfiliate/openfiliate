@@ -5,7 +5,16 @@
     <Nullable>enable</Nullable>
     <PackageId>OpenFiliate.Sdk</PackageId>
     <Version>1.1.1</Version>
+    <Authors>OpenFiliate</Authors>
+    <PackageProjectUrl>https://docs.openfiliate.com/sdk-dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/openfiliate/openfiliate</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>openfiliate;affiliate;referral;attribution;webhooks</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>Official .NET 8+ Server SDK for OpenFiliate attribution, creator codes &amp; HMAC webhooks</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

@@ -1,3 +1,5 @@
+"use client";
+
 import type { OpenFiliateWebClient, OpenFiliateWebConfig } from "./index.js";
 import {
   OpenFiliateProvider,

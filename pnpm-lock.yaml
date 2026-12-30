@@ -408,11 +408,7 @@ importers:
 
   sdks/sdk-mobile: {}
 
-  sdks/sdk-server:
-    dependencies:
-      '@openfiliate/core':
-        specifier: workspace:*
-        version: link:../../packages/core
+  sdks/sdk-server: {}
 
   sdks/sdk-web: {}
 

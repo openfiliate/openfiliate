@@ -4,6 +4,12 @@ version = "1.1.1"
 edition = "2021"
 license = "MIT"
 description = "Official Rust Server SDK for OpenFiliate attribution, creator promo codes & HMAC webhooks"
+repository = "https://github.com/openfiliate/openfiliate"
+homepage = "https://openfiliate.com"
+documentation = "https://docs.rs/openfiliate"
+readme = "README.md"
+keywords = ["affiliate", "referral", "attribution", "webhooks", "openfiliate"]
+categories = ["api-bindings"]
 
 [dependencies]
 hmac = "0.12"

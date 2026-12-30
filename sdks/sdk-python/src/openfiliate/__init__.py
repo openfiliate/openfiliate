@@ -1,8 +1,7 @@
-"""Official OpenFiliate Python Server SDK (Python 3.9+, zero mandatory runtime dependencies).
+"""Official OpenFiliate Python Server SDK (Python 3.9+, no runtime dependencies).
 
-Supports thread-safe synchronous calls via stdlib ``urllib.request``, optional ``asyncio`` via
-``httpx`` when installed, deterministic ``Idempotency-Key`` retries, first-party Safari ITP cookie
-parsing, and raw-bytes constant-time ``OpenFiliate-Signature`` HMAC-SHA256 webhook verification.
+Thread-safe synchronous calls via stdlib ``urllib.request``, ``Idempotency-Key`` on writes,
+first-party Safari ITP cookie parsing, and raw-bytes constant-time ``OpenFiliate-Signature`` HMAC-SHA256 webhook verification.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 Official client, mobile and server SDKs (13 packages) plus the browser tracking script, for recording referral clicks, promo-code redemptions and sales from your own code. They work with OpenFiliate Cloud and with self-hosted instances: set the base URL or endpoint to your instance ([docs/06-webhooks-sdks.md](../docs/06-webhooks-sdks.md)).
 
-> **Not published to package registries yet.** The package names below are the intended coordinates; none of them is on npm, PyPI, RubyGems, crates.io, pub.dev, NuGet, Packagist or Maven Central yet, and the Go module path's repository does not exist yet. Until then, use the tracking script served by your instance, call the REST API directly, or vendor the SDK source from this directory.
+> **Being released.** Go and Swift can be installed today. The other packages are ready and are going out registry by registry; until yours is there, use the tracking script served by your instance, call the REST API directly, or copy the SDK source from this directory. How releases work: [RELEASING.md](./RELEASING.md).
 
 **License:** everything in this directory, every SDK and the tracking script, is under the [MIT License](./LICENSE). Each package directory includes a copy of it and declares MIT in its manifest where the registry has a license field. The server code outside `sdks/` is under the Elastic License 2.0 ([../LICENSE](../LICENSE)).
 
@@ -65,6 +65,13 @@ consent banner and privacy notice; this is not legal advice.
 Every `verifyAndParse` / `verify_webhook_signature` helper needs the request body exactly as received, not JSON you parsed and re-serialized (that changes spacing and key order, so the signature no longer matches). For example `await request.text()` in Workers / Next.js / Hono, or `express.raw({ type: "application/json" })` in Express.
 
 ## Changelog
+
+### First registry release
+
+- `sdk-server` has no dependencies any more, and needs Node.js 20 or later.
+- `sdk-web/react` and `sdk-web/next` are marked `"use client"`, so `<OpenFiliateAnalytics>` works in a Next.js root layout. Without it, it ran only on the server and recorded nothing.
+- `sdk-mobile` no longer needs `crypto.subtle`, which React Native doesn't have. Deriving the Google Play account id from an email address failed there.
+- `sdk-java` and `sdk-kotlin` build with Gradle.
 
 ### Patch release (web/mobile/server 1.0.1; Python, Ruby, Go, Rust, .NET, Java, Flutter 1.1.1; create-openfiliate 1.0.1)
 

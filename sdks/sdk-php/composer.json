@@ -3,6 +3,13 @@
   "description": "Official PHP 8.1+ Server SDK for OpenFiliate — Web Affiliate Links, Mobile Promo Codes & Double-Entry Payouts",
   "type": "library",
   "license": "MIT",
+  "homepage": "https://openfiliate.com",
+  "keywords": ["openfiliate", "affiliate", "referral", "attribution", "webhooks"],
+  "authors": [{ "name": "OpenFiliate", "homepage": "https://openfiliate.com" }],
+  "support": {
+    "docs": "https://docs.openfiliate.com/sdk-php",
+    "issues": "https://github.com/openfiliate/openfiliate/issues"
+  },
   "require": {
     "php": ">=8.1",
     "ext-json": "*",

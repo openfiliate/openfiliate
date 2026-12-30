@@ -1,3 +1,5 @@
+import { sha256Hex } from "./sha256.js";
+
 export interface OpenFiliateMobileStorage {
   getItem: (key: string) => string | null | Promise<string | null>;
   setItem: (key: string, value: string) => void | Promise<void>;
@@ -387,8 +389,7 @@ export class OpenFiliateMobile {
     if (/^[a-zA-Z0-9_-]{1,64}$/.test(clean) && !clean.includes("@")) {
       return clean;
     }
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`openfiliate:gplay:${clean}`));
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    return sha256Hex(`openfiliate:gplay:${clean}`);
   }
 }
 
