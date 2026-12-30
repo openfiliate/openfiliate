@@ -1380,6 +1380,10 @@ export default {
         })
         .catch((err) => console.error("[scheduled] ledger repair failed:", err instanceof Error ? err.message : err));
 
+      await service.approveOrdersWithoutCommission(env.DB, now).catch((err) =>
+        console.error("[scheduled] approving orders without a commission failed:", err instanceof Error ? err.message : err),
+      );
+
       for (const p of programs.results ?? []) {
         // One program's failure (a bad commission row, a provider outage) must never stop the
         // maturation, reconciliation or scheduled payout of every program after it.

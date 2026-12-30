@@ -3214,6 +3214,23 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .catch(() => {});
     }
 
+    // The customer's first step is often a code typed in the app, days before they buy. The sale uses the same
+    // key, so it isn't counted twice. Never blocks the redemption.
+    try {
+      await recordCustomerEvent(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
+        programId: coupon.program_id,
+        customerId,
+        type: "coupon",
+        affiliateId: coupon.affiliate_id,
+        couponId: coupon.id,
+        source: sdkAuth.keyType === "secret" ? "server" : "browser",
+        dedupeKey: `coupon:${customerId}:${coupon.id}`,
+        occurredAt: now,
+      });
+    } catch (err) {
+      console.warn("[journey] could not record code redemption", err instanceof Error ? err.message : String(err));
+    }
+
     await service.getLiveDO(ctx.orgId).broadcastEvent({
       id: createId("evt", now),
       type: "coupon.redeemed",

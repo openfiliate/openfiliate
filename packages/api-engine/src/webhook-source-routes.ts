@@ -1,4 +1,4 @@
-import { billingEventOutcome } from "./billing-event-routes.js";
+import { billingEventOutcome, billingEventReason } from "./billing-event-routes.js";
 import type { Hono } from "hono";
 import { createId, decryptStoredField, encryptField } from "@openfiliate/core";
 import {
@@ -233,7 +233,7 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     return {
       // A refused sale is listed as not credited, with the reason; refunds, disputes and status changes as applied.
       outcome: judged.outcome === "refused" ? "not_credited" : judged.outcome,
-      detail: result.reason,
+      detail: billingEventReason(event as never, result) ?? undefined,
       eventName: sniffedEvent ?? undefined,
       // Refused (plan or program paused) or named a partner nobody matched: it can be processed again.
       keepPayload: judged.keepEvent,

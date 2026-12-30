@@ -161,7 +161,7 @@ export function BillingEventsCard({
                     <span className={`of-badge ${e.outcome === "credited" ? "of-badge-ok" : e.outcome === "refused" || e.outcome === "error" ? "of-badge-err" : ""}`}>
                       {outcomeLabel(t, e.outcome)}
                     </span>
-                    {e.reason && (e.outcome === "refused" || e.outcome === "not_credited" || e.outcome === "error") ? (
+                    {e.reason && (e.outcome === "refused" || e.outcome === "not_credited" || e.outcome === "error" || e.reason === "no_commission_due") ? (
                       <span className="of-muted"> {reasonLabel(t, e.reason)}</span>
                     ) : null}
                   </td>
@@ -232,6 +232,7 @@ function reasonLabel(t: T, reason: string | null): string {
   if (reason === "sticky_affiliate_banned_or_inactive") return t("billingEvents.rPartner", undefined, "The partner isn't active.");
   if (reason.startsWith("house_promo_excluded")) return t("billingEvents.rHousePromo", undefined, "Your own promo code was used, and the program doesn't pay on those.");
   if (reason.startsWith("excluded_sku")) return t("billingEvents.rSku", undefined, "This product is excluded from commissions.");
+  if (reason === "no_commission_due") return t("billingEvents.rNoCommission", undefined, "The partner earns nothing on this order under your commission rules.");
   if (reason === "test_event_on_live_connector") return t("billingEvents.rTestOnLive", undefined, "A test event, but this connection only takes live ones.");
   if (reason === "price_unknown") return t("billingEvents.rPriceUnknown", undefined, "The store didn't send the price. The customer is linked to the partner; add this sale yourself.");
   if (reason === "refund_amount_unknown") return t("billingEvents.rRefundUnknown", undefined, "The store didn't say how much was refunded. Refund the order yourself in Orders.");

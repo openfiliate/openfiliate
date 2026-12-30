@@ -21,7 +21,7 @@ export const BILLING_EVENT_RETENTION_MS = 30 * 86_400_000;
 export type BillingEventOutcome = "credited" | "not_credited" | "refused" | "applied" | "no_match" | "duplicate" | "error";
 
 type Connector = { id: string; org_id: string; program_id: string };
-type IngestResult = { attributed?: boolean; duplicate?: boolean; reason?: string; kind?: string; reinstated?: boolean; refusedReason?: string };
+type IngestResult = { attributed?: boolean; duplicate?: boolean; reason?: string; commissions?: unknown[]; kind?: string; reinstated?: boolean; refusedReason?: string };
 
 const hasReferral = (e: Record<string, unknown>) =>
   Boolean(
@@ -56,6 +56,14 @@ export function billingEventOutcome(event: NormalizedBillingEvent, result: Inges
   return { outcome: "applied", keepEvent: false };
 }
 
+/** Why the event ended the way it did. A sale can be credited to a partner and still earn them nothing. */
+export function billingEventReason(event: NormalizedBillingEvent, result: IngestResult): string | null {
+  if (amountUnknown(event)) return event.kind === "refund_or_dispute" ? "refund_amount_unknown" : "price_unknown";
+  if (result.reason) return result.reason;
+  const unpaid = event.kind === "payment_succeeded" && result.attributed && !result.duplicate && result.commissions?.length === 0;
+  return unpaid ? "no_commission_due" : null;
+}
+
 /** Never throws: the log must not change how a provider's event is answered. */
 export async function recordBillingEvent(
   db: D1Database,
@@ -69,7 +77,7 @@ export async function recordBillingEvent(
   const e = event as unknown as { envMode?: string; externalEventId?: string; externalOrderId?: string };
   const now = Date.now();
   const { outcome, keepEvent } = billingEventOutcome(event, result);
-  const reason = result && amountUnknown(event) ? (event.kind === "refund_or_dispute" ? "refund_amount_unknown" : "price_unknown") : result ? result.reason : error instanceof Error ? error.message : error ? String(error) : null;
+  const reason = result ? billingEventReason(event, result) : error instanceof Error ? error.message : error ? String(error) : null;
   await db
     .prepare(
       `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, attempts, received_at, updated_at)
@@ -149,7 +157,7 @@ async function replayRow(db: D1Database, service: OpenFiliateService, ctx: Tenan
     // The sale was recorded some other way (the provider's retry, or by hand): nothing left to replay.
     await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
   }
-  return { outcome, reason: result.reason ?? null };
+  return { outcome, reason: billingEventReason(event, result) };
 }
 
 export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {

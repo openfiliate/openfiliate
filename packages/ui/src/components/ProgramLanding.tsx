@@ -268,7 +268,15 @@ export function LandingPageEditor({
       </div>
       {canWrite && (
         <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="of-btn of-btn-sm" disabled={busy} onClick={() => save({ ...page }, t("programLanding.saved", undefined, "Page saved."))}>
+          <button type="button" className="of-btn of-btn-sm" disabled={busy} onClick={() =>
+              save(
+                { ...page },
+                page.enabled
+                  ? t("programLanding.saved", undefined, "Page saved.")
+                  : t("programLanding.savedDraft", undefined, "Saved, but not public yet. Choose “Save and publish” to show it."),
+              )
+            }
+          >
             {t("programLanding.save", undefined, "Save")}
           </button>
           <button

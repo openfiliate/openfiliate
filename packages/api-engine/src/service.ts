@@ -7016,6 +7016,28 @@ export class OpenFiliateService {
     return result;
   }
 
+  /**
+   * Orders no partner earns on (a renewal under a first-order-only rule, a 0% product) have no commission to
+   * mature, so nothing else ends their wait: approves them once their hold is over. All workspaces, hourly.
+   * The extra hour leaves alone an order whose commissions are still being written. CROSS JOIN keeps SQLite
+   * going program by program through the (program, workspace, mode, status, matures_at) index.
+   */
+  async approveOrdersWithoutCommission(db: D1Database, nowMs: number = Date.now()): Promise<number> {
+    const res = await db
+      .prepare(
+        `UPDATE conversions SET status = 'approved', approved_at = ?
+         WHERE status = 'pending' AND id IN (
+           SELECT cv.id FROM programs p
+           CROSS JOIN conversions cv ON cv.program_id = p.id AND cv.org_id = p.org_id
+             AND cv.env_mode IN ('live', 'test') AND cv.status = 'pending' AND cv.matures_at <= ?
+           WHERE cv.created_at <= ? AND NOT EXISTS (SELECT 1 FROM commissions c WHERE c.conversion_id = cv.id)
+           LIMIT 500)`,
+      )
+      .bind(nowMs, nowMs, nowMs - 3_600_000)
+      .run();
+    return Number(res.meta?.changes ?? 0);
+  }
+
   async maturePendingCommissions(
     db: D1Database,
     orgId: string,

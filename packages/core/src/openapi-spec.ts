@@ -1210,7 +1210,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           operationId: "listBillingEvents",
           summary: "What happened to each event a connected billing provider sent",
           description:
-            "Newest first, one row per provider event, kept for 30 days. Use it to find out why a sale wasn't credited. `outcome` is `credited`, `not_credited` (no active partner link or code), `refused` (the workspace's billing or the program is paused), `applied` (refund, cancellation…), `no_match` (a refund for a sale no partner was credited for), `duplicate` or `error`; `reason` says why. `canReplay` is true while the sale can be processed again. Holds no customer details. Covers providers connected with a webhook secret; for custom webhook sources see `GET /v1/webhook-sources/{id}/deliveries`.",
+            "Newest first, one row per provider event, kept for 30 days. Use it to find out why a sale wasn't credited. `outcome` is `credited`, `not_credited` (no active partner link or code), `refused` (the workspace's billing or the program is paused), `applied` (refund, cancellation…), `no_match` (a refund for a sale no partner was credited for), `duplicate` or `error`; `reason` says why (a `credited` sale the partner earns nothing on, such as a renewal under a first-order-only rule, has `no_commission_due`). `canReplay` is true while the sale can be processed again. Holds no customer details. Covers providers connected with a webhook secret; for custom webhook sources see `GET /v1/webhook-sources/{id}/deliveries`.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
           parameters: [
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
