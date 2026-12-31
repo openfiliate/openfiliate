@@ -2715,6 +2715,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       protectedSlugTerms?: string[] | null;
       /** Accepted only unchanged: the slug is fixed at creation so old links that carry it keep working. */
       slug?: string;
+      /** Accepted only unchanged: every amount of the program is kept in it. */
+      currency?: string;
     };
     // "within_days" may rely on days already saved on the program.
     const progErrors = validateProgramSettings(
@@ -2728,6 +2730,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         field: "slug",
         message:
           "A program's slug can't be changed after it is created, so links that already use it keep working. Change the program name instead; links and the API use the program ID.",
+      });
+    }
+    if (body.currency !== undefined && String(body.currency).trim().toUpperCase() !== existing.currency) {
+      progErrors.push({
+        field: "currency",
+        message: `A program's currency can't be changed after it is created (this one uses ${existing.currency}). Create a new program in the other currency and archive this one.`,
       });
     }
     // The custom domain ends up in partner emails and links: a bare public hostname only.
@@ -5673,28 +5681,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
 
     const now = Date.now();
     const id = createId("aff", now);
-    let rawHandle = (body.referralHandle || body.preferredHandle || body.displayName || body.email.split("@")[0] || "creator")
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, "")
-      .slice(0, 18);
-    // A handle the partner typed must not impersonate the brand or the platform; one we derived
-    // from their name/email silently falls back to a neutral generated handle instead.
-    const explicitHandle = Boolean(body.referralHandle || body.preferredHandle);
-    const handlePolicyError = rawHandle
-      ? partnerSlugPolicyError(rawHandle, brandTermsFor(program.name, program.primary_landing_url), {
-          protectedTerms: parseProtectedSlugTerms((program as { protected_slug_terms_json?: string | null }).protected_slug_terms_json),
-        })
-      : null;
-    if (handlePolicyError && explicitHandle) {
-      return c.json({ error: { code: "handle_not_allowed", message: handlePolicyError, field: "referralHandle" } }, 400);
-    }
-    if (handlePolicyError) rawHandle = `creator_${now.toString(36).slice(-5)}`;
-    const existingHandle = await db
-      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode IN ('live', 'test') AND referral_handle = ?")
-      .bind(targetCtx.orgId, program.id, rawHandle)
-      .first() ?? (await isReservedPartnerHandle(db, targetCtx.orgId, program.id, rawHandle));
-    const handle = existingHandle ? `${rawHandle}_${now.toString(36).slice(-3)}` : rawHandle || `creator_${now.toString(36).slice(-4)}`;
+    const chosenHandle = await choosePartnerHandle(db, {
+      program,
+      typed: body.referralHandle || body.preferredHandle,
+      fallback: body.displayName || body.email.split("@")[0],
+      now,
+    });
+    if ("error" in chosenHandle) return c.json({ error: chosenHandle.error }, 400);
+    const handle = chosenHandle.handle;
     const pwHash = await hashPassword(body.password);
     const defaultGroup = await db
       .prepare("SELECT id FROM affiliate_groups WHERE org_id = ? AND program_id = ? AND is_default = 1 LIMIT 1")
@@ -5874,6 +5868,37 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   app.post("/portal/api/join", handlePortalJoin);
   app.post("/portal/api/register", handlePortalJoin);
 
+  /**
+   * A new partner's referral handle. One they typed must not impersonate the brand or the platform; one
+   * derived from their name or email silently falls back to a neutral generated handle instead. A handle
+   * someone else has gets a suffix.
+   */
+  async function choosePartnerHandle(
+    db: D1Database,
+    input: { program: ProgramRow; typed: string | null | undefined; fallback: string | null | undefined; now: number },
+  ): Promise<{ handle: string } | { error: { code: "handle_not_allowed"; message: string; field: "referralHandle" } }> {
+    const { program, now } = input;
+    const typed = typeof input.typed === "string" ? input.typed : "";
+    let rawHandle = (typed || input.fallback || "creator")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "")
+      .slice(0, 18);
+    const policyError = rawHandle
+      ? partnerSlugPolicyError(rawHandle, brandTermsFor(program.name, program.primary_landing_url), {
+          protectedTerms: parseProtectedSlugTerms((program as { protected_slug_terms_json?: string | null }).protected_slug_terms_json),
+        })
+      : null;
+    if (policyError && typed) return { error: { code: "handle_not_allowed", message: policyError, field: "referralHandle" } };
+    if (policyError) rawHandle = `creator_${now.toString(36).slice(-5)}`;
+    const taken =
+      (await db
+        .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode IN ('live', 'test') AND referral_handle = ?")
+        .bind(program.org_id, program.id, rawHandle)
+        .first()) ?? (await isReservedPartnerHandle(db, program.org_id, program.id, rawHandle));
+    return { handle: taken ? `${rawHandle}_${now.toString(36).slice(-3)}` : rawHandle || `creator_${now.toString(36).slice(-4)}` };
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Partner self-service account: data export (GDPR Art. 15/20), leave program, erase personal data.
   // Every query is keyed on the session's own affiliate id + org; nothing here accepts an id from
@@ -5919,6 +5944,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     c: Context,
     currency: string,
     outstanding: Awaited<ReturnType<typeof readOwnOutstandingBalance>>,
+    canGiveUpBalance = false,
   ) =>
     c.json(
       {
@@ -5932,6 +5958,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           lockedMinor: outstanding.lockedMinor,
           hasOpenPayoutRequest: outstanding.hasOpenPayoutRequest,
           nextReleaseAt: outstanding.nextReleaseAt,
+          // The rest is under the payout minimum: erasing works with `giveUpBalance: true`.
+          canGiveUpBalance,
         },
       },
       409,
@@ -6199,7 +6227,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!(await checkAuthRateLimit(db, `portal_${mode}:${aff.id}`, 5, 3_600_000))) {
       return c.json({ error: { code: "rate_limited", message: "Too many attempts; please try again later" } }, 429);
     }
-    const body = (await c.req.json().catch(() => ({}))) as { confirmEmail?: string; reason?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { confirmEmail?: string; reason?: string; giveUpBalance?: boolean };
     // Typed confirmation: a destructive action must be an explicit act by the account owner.
     if ((body.confirmEmail ?? "").trim().toLowerCase() !== aff.email.trim().toLowerCase()) {
       return c.json(
@@ -6220,7 +6248,19 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .bind(aff.program_id, aff.org_id)
       .first<{ id: string; name: string; currency: string | null }>();
     const outstanding = await readOwnOutstandingBalance(db, aff);
-    if (outstanding.outstanding) return outstandingBalanceResponse(c, program?.currency ?? "USD", outstanding);
+    // Earnings under the payout minimum can't be cashed out while active, so they must not lock the partner
+    // in: they may leave (and then withdraw that amount, whatever the minimum), or erase their data after
+    // saying they give it up.
+    const belowMinimumOnly =
+      outstanding.outstanding &&
+      outstanding.pendingMinor === 0 &&
+      outstanding.lockedMinor === 0 &&
+      !outstanding.hasOpenPayoutRequest &&
+      outstanding.payableMinor < (await service.resolvePayoutSettings(db, aff.org_id, aff.program_id)).minPayoutMinor;
+    const givenUp = mode === "erase" && belowMinimumOnly && body.giveUpBalance === true ? outstanding.payableMinor : 0;
+    if (outstanding.outstanding && !(mode === "leave" && belowMinimumOnly) && !givenUp) {
+      return outstandingBalanceResponse(c, program?.currency ?? "USD", outstanding, mode === "erase" && belowMinimumOnly);
+    }
     // A partner who owes the brand can leave too, but the brand is told how much stays unrecovered.
     const owed = outstanding.unrecoveredMinor > 0 ? { unrecoveredMinor: outstanding.unrecoveredMinor, currency: program?.currency ?? "USD" } : {};
 
@@ -6268,6 +6308,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .writeAuditLog(db, aff.org_id, "affiliate", aff.id, mode === "erase" ? "affiliate.self_erased" : "affiliate.left_program", "affiliate", aff.id, {
         ...(reason ? { reason } : {}),
         ...owed,
+        ...(givenUp ? { givenUpMinor: givenUp, currency: program?.currency ?? "USD" } : {}),
       })
       .catch(() => {});
     await service
@@ -6325,13 +6366,6 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       return c.json({ error: { code: "impersonated_session_forbidden", message: "Switching programs isn't available in a preview or team session." } }, 403);
     }
     const currentAff = portalAuth.affiliate;
-    if (currentAff.status !== "active") {
-      return c.json(
-        { error: { code: "affiliate_not_active", message: "Your current partner membership must be active before switching programs" } },
-        403,
-      );
-    }
-
     // Memberships are linked by email string, so the caller must have PROVEN control of that
     // address. Otherwise anyone could self-register in an open program under a victim's email and
     // switch straight into the victim's other memberships (balances, payout destination).
@@ -8105,7 +8139,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       personalMessage: string | null,
       offered: { groupId: string | null; customRateBps: number | null },
     ) => {
-      const inviteUrl = `${inviteOrigin}/portal/join?invite=${inviteToken}`;
+      // The program ID makes the page show this program's name and terms, not the workspace's newest one.
+      const inviteUrl = `${inviteOrigin}/portal/join?invite=${inviteToken}&programId=${encodeURIComponent(programId)}`;
       const brand = await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId, origin: inviteOrigin });
       const terms = await loadInviteTerms(db, { orgId: ctx.orgId, programId, ...offered });
       const sent = await service.dispatchAndLogEmail(db, {
@@ -8253,7 +8288,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const token = c.req.param("token");
-    const body = (await c.req.json().catch(() => ({}))) as { displayName?: string; password?: string; preferredCouponCode?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { displayName?: string; password?: string; preferredCouponCode?: string; locale?: string; referralHandle?: string; applicationAnswers?: unknown };
     if (body.password !== undefined && body.password.length > 0 && body.password.length < 8) {
       return c.json({ error: { code: "weak_password", message: "Password must be at least 8 characters" } }, 400);
     }
@@ -8318,15 +8353,54 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       );
     }
 
+    // A code the partner chose is checked before the account exists, so they can pick another one. It is
+    // stored on the partner and issued by the approval below, as for any application.
+    const affEnv: "live" | "test" = ctx.envMode === "test" ? "test" : "live";
+    const preferredInviteCode = typeof body.preferredCouponCode === "string" ? normalizeCouponCode(body.preferredCouponCode) : "";
+    if (preferredInviteCode) {
+      if (preferredInviteCode.length < 3 || preferredInviteCode.length > 22) {
+        return c.json(
+          { error: { code: "invalid_coupon_code", message: "Your preferred promo code needs 3–22 letters, digits, '-' or '_'.", field: "preferredCouponCode" } },
+          400,
+        );
+      }
+      const takenErr = await preferredCouponCodeTakenError(db, {
+        orgId: inv.org_id,
+        programId: inv.program_id,
+        envMode: affEnv,
+        code: preferredInviteCode,
+        now,
+      });
+      if (takenErr) return c.json({ error: takenErr }, 409);
+      const codeErr = await partnerChosenCouponCodeError(db, service, inv.org_id, inv.program_id, preferredInviteCode, affEnv);
+      if (codeErr) return c.json({ error: { code: codeErr.code, message: codeErr.message, field: "preferredCouponCode" } }, codeErr.status);
+    }
+    const inviteGuard = await db
+      .prepare("SELECT default_locale FROM program_guardrails WHERE program_id = ?")
+      .bind(inv.program_id)
+      .first<{ default_locale: string | null }>()
+      .catch(nullIfMissingSchema);
+    const inviteLocale = resolveRequestLocale(c.req.raw, body.locale ?? inviteGuard?.default_locale).locale;
+
+    const inviteProgram = await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(inv.program_id, inv.org_id).first<ProgramRow>();
+    if (!inviteProgram) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
+    const typedHandle = typeof body.referralHandle === "string" ? body.referralHandle.trim() : "";
+    const derivedHandle = `${displayName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14) || "vip"}${createId("aff", now).slice(-4).toLowerCase()}`;
+    const chosenHandle = await choosePartnerHandle(db, { program: inviteProgram, typed: typedHandle, fallback: derivedHandle, now });
+    if ("error" in chosenHandle) return c.json({ error: chosenHandle.error }, 400);
+
     const affId = createId("aff", now);
     {
-      const handle = `${displayName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14) || "vip"}${createId("aff", now).slice(-4).toLowerCase()}`;
+      const handle = chosenHandle.handle;
       await db
         .prepare(
-          `INSERT INTO affiliates (id, org_id, program_id, env_mode, group_id, referral_handle, email, normalized_email, display_name, password_hash, status, created_at, approved_at, email_verified_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+          `INSERT INTO affiliates (id, org_id, program_id, env_mode, group_id, referral_handle, email, normalized_email, display_name, password_hash, status, application_answers_json, accepted_terms_version,
+             preferred_locale, preferred_coupon_code, created_at, approved_at, email_verified_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, NULL)`,
         )
-        .bind(affId, inv.org_id, inv.program_id, ctx.envMode, inv.group_id, handle, inv.email, normalizeEmail(inv.email), displayName, pwHash, now, now)
+        .bind(affId, inv.org_id, inv.program_id, ctx.envMode, inv.group_id, handle, inv.email, normalizeEmail(inv.email), displayName, pwHash,
+          JSON.stringify(partnerSuppliedApplicationAnswers(body.applicationAnswers)), inviteProgram.terms_version ?? 1,
+          inviteLocale, preferredInviteCode || null, now, now)
         .run();
     }
 
@@ -8342,24 +8416,6 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
 
     const inviteCtx = await tenantContextForOrg(ports, c.req.raw, ctx, inv.org_id);
     const approved = await service.approveAffiliate(db, inviteCtx, affId, new URL(c.req.url).origin);
-    let finalCoupon = approved.autoCoupon;
-    const preferredInviteCode = body.preferredCouponCode ? normalizeCouponCode(body.preferredCouponCode) : "";
-    if (
-      preferredInviteCode.length >= 3 &&
-      preferredInviteCode.length <= 24 &&
-      !(await partnerChosenCouponCodeError(db, service, inv.org_id, inv.program_id, preferredInviteCode, ctx.envMode === "test" ? "test" : "live"))
-    ) {
-      try {
-        finalCoupon = await service.createAndSyncCoupon(db, inviteCtx, {
-          programId: inv.program_id,
-          affiliateId: affId,
-          code: preferredInviteCode,
-          buyerDiscountLabel: "VIP Partner Offer",
-        });
-      } catch {
-        // Keep autoCoupon if preferred code was already claimed
-      }
-    }
     await db
       .prepare("UPDATE affiliate_invitations SET status = 'accepted', accepted_affiliate_id = ? WHERE id = ?")
       .bind(affId, inv.id)
@@ -8375,7 +8431,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       `of_portal_sess=${portalToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86_400}${isHttpsInv ? "; Secure" : ""}`,
       { append: true },
     );
-    return c.json({ affiliateId: affId, status: "active", couponCode: finalCoupon?.code ?? null, token: portalToken }, 201);
+    return c.json({ affiliateId: affId, status: "active", couponCode: approved.autoCoupon?.code ?? null, token: portalToken }, 201);
   });
 
   // 3. Live Test Webhook Trigger (`POST /v1/webhooks/:id/test`)
@@ -12649,7 +12705,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       ctx: claimCtx,
       programMinPayoutMinor: prog.min_payout_minor,
     });
-    const effectiveMinPayout = instantSettings.minPayoutMinor;
+    // Whoever left can always take out the rest: it can't grow to the minimum any more.
+    const effectiveMinPayout = isPartnerWhoLeftProgram(aff as { left_program_at?: number | null }) && aff.status === "paused" ? 0 : instantSettings.minPayoutMinor;
     const rawReqAmt = body.amountMinor != null ? Number(body.amountMinor) : null;
     if (rawReqAmt != null && moneyAmountInputError(rawReqAmt, "amountMinor", { positive: true })) {
       return c.json(

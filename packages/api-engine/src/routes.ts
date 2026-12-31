@@ -53,11 +53,10 @@ import {
   extractIpSubnet,
   formatLocalizedMoney,
   formatMinorCurrency,
+  appStoreOf,
   generateBrandThemeTokens,
   getAgentSkillByName,
   getEnabledLocales,
-  getLocaleDirection,
-  jsonForInlineScript,
   hasMlmCycle,
   hasRolePermission,
   hashPassword,
@@ -91,7 +90,6 @@ import {
   sha256Hex,
   signPayloadToken,
   signWebhookHeader,
-  tForLocale,
   timingSafeEqualString,
   verifyPassword,
   verifyPayloadToken,
@@ -210,6 +208,7 @@ import {
   type ExternalAuthResult,
   isTrustedInternalRequest,
 } from "./auth.js";
+import { linkNotFound, renderCodePage, storeUrlFor } from "./code-page.js";
 import { assessApplicantRisk, isTestOnlyConnector, registerExtendedRoutes, TEST_KEY_LIVE_CONNECTOR_ERROR, type ApplicantRiskFlag } from "./extended-routes.js";
 import { registerWebhookSourceRoutes } from "./webhook-source-routes.js";
 import { recordBillingEvent, registerBillingEventRoutes } from "./billing-event-routes.js";
@@ -464,7 +463,7 @@ export async function signedIdentifyProblem(
 }
 
 /** What a partner who left the program may still change: getting paid for what they already earned. */
-const LEFT_PARTNER_WRITE_ALLOW = /^\/portal\/api\/(payout-settings|payouts\/stripe-connect\/onboard|tax-profile|payout-requests(\/[^/]+\/cancel)?|logout|locale)$/;
+const LEFT_PARTNER_WRITE_ALLOW = /^\/portal\/api\/(payout-settings|payouts\/stripe-connect\/onboard|tax-profile|contracts\/[^/]+\/accept|payout-requests(\/[^/]+\/cancel)?|logout|locale)$/;
 /** Set by the partner's own "leave program" action (the brand pausing a partner never sets it). */
 export function isPartnerWhoLeftProgram(aff: { status?: string; left_program_at?: number | null }): boolean {
   return aff.left_program_at != null;
@@ -1850,8 +1849,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
   // Creator vanity promo link: `go.brand.com/c/MAYA20` (short-link domains rewrite clean paths to
   // `/r/...`, so `/r/c/:code` is the same route). It only ever redirects to the code's own program
-  // landing URL with `?promo=CODE` (no caller-supplied destination, so no open redirect), and only
-  // for an active, unexpired code of an active partner in this workspace. of.js on the landing page
+  // landing URL with `?promo=CODE` (no caller-supplied destination, so no open redirect), and with the
+  // code only while it is active and unexpired and its partner is active. of.js on the landing page
   // validates the code, stores it and pre-fills checkout, so a later purchase is credited even if
   // the buyer never retypes it.
   const handleVanityPromo = async (c: Context) => {
@@ -1871,18 +1870,31 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       code.length >= 3 && code.length <= 24
         ? await db
             .prepare(
-              `SELECT c.code, p.primary_landing_url
+              `SELECT c.code, c.buyer_discount_label, p.id AS program_id, p.name AS program_name, p.primary_landing_url,
+                      p.ios_app_store_url, p.android_play_store_url, p.branding_json, a.display_name AS partner_name,
+                      CASE WHEN c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at >= ?)
+                             AND a.status = 'active' AND p.status = 'active' THEN 1 ELSE 0 END AS usable
                FROM coupons c
                JOIN programs p ON p.id = c.program_id
                JOIN affiliates a ON a.id = c.affiliate_id
                WHERE (? = 0 OR c.org_id = ?) AND c.env_mode = 'live' AND c.code = ? AND (? IS NULL OR c.program_id = ?)
-                 AND c.status = 'active' AND COALESCE(c.is_safelink, 0) = 0
-                 AND (c.expires_at IS NULL OR c.expires_at >= ?)
-                 AND a.status = 'active' AND p.status = 'active'
+                 AND COALESCE(c.is_safelink, 0) = 0
+               ORDER BY usable DESC
                LIMIT 1`,
             )
-            .bind(scopeToOrg ? 1 : 0, ctx.orgId, code, domainProgramId, domainProgramId, now)
-            .first<{ code: string; primary_landing_url: string }>()
+            .bind(now, scopeToOrg ? 1 : 0, ctx.orgId, code, domainProgramId, domainProgramId)
+            .first<{
+              code: string;
+              buyer_discount_label: string | null;
+              program_id: string;
+              program_name: string;
+              primary_landing_url: string;
+              ios_app_store_url: string | null;
+              android_play_store_url: string | null;
+              branding_json: string | null;
+              partner_name: string;
+              usable: number;
+            }>()
         : null;
     const safe = row ? isSafePublicHttpUrl(row.primary_landing_url, { allowLocalhost: true }) : null;
     c.header("X-Robots-Tag", "noindex, nofollow");
@@ -1891,7 +1903,30 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const fallback = gatewayCtx?.verifiedNotFoundRedirectUrl?.trim();
       const safeFallback = fallback ? isSafePublicHttpUrl(fallback, { allowLocalhost: true }) : null;
       if (safeFallback?.ok) return c.redirect(safeFallback.url.toString(), 302);
-      return c.json({ error: { code: "promo_code_not_found", message: "This promo code is not active" } }, 404);
+      return linkNotFound(c, { code: "promo_code_not_found", message: "This promo code is not active" });
+    }
+    // The code ended, but the shopper still wants the shop: its page without the code, credited to nobody.
+    if (!row.usable) return c.redirect(safe.url.toString(), 302);
+    // An app store ignores `?promo=`: show the code to copy first, as short links to a store do.
+    if (appStoreOf(row.primary_landing_url)) {
+      const guard = await db
+        .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ?")
+        .bind(row.program_id)
+        .first<{ default_locale: string | null; i18n_overrides_json: string | null }>()
+        .catch(() => null);
+      return renderCodePage(c, {
+        programName: row.program_name,
+        partnerName: row.partner_name,
+        code: row.code,
+        offer: row.buyer_discount_label,
+        storeUrl: storeUrlFor(c.req.header("User-Agent") ?? "", {
+          ios: row.ios_app_store_url,
+          android: row.android_play_store_url,
+          fallback: row.primary_landing_url,
+        }),
+        brandingJson: row.branding_json,
+        guard,
+      });
     }
     const dest = safe.url;
     // Keep campaign tags (utm_*, sub1..sub5) from the creator's link; never let them override the code.
@@ -2022,7 +2057,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         }
       }
       c.header("X-Robots-Tag", "noindex, nofollow");
-      return c.json({ error: { code: "link_not_found", message: "Referral link not found" } }, 404);
+      return linkNotFound(c, { code: "link_not_found", message: "Referral link not found" });
     }
     const effectiveOrgId = link.org_id || ctx.orgId;
     const linkEnvMode: "live" | "test" = link.affiliate_env_mode === "test" ? "test" : "live";
@@ -2214,8 +2249,6 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     // Flow M4: Privacy-Safe Branded Web-to-App Interstitial ("Copy ALEX20 & Download App") — Localized End-to-End!
     if (link.link_mode === "web_to_app_bridge") {
-      const escAttr = (s: string) =>
-        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
       const [coupon, guard] = await Promise.all([
         db
           .prepare(
@@ -2229,66 +2262,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .first<{ default_locale?: string | null; i18n_overrides_json?: string | null }>()
           .catch(() => null),
       ]);
-      const { locale: bridgeLocale } = resolveRequestLocale(c.req.raw, guard?.default_locale);
-      const bridgeDir = getLocaleDirection(bridgeLocale);
-      const bridgeOverrides = parseCustomI18nOverridesJson(guard?.i18n_overrides_json);
-      const rawStoreUrl =
-        deviceOs === "Android"
-          ? link.android_play_store_url ?? link.destination_url
-          : link.ios_app_store_url ?? link.destination_url;
-      let storeUrl = "#";
-      try {
-        const parsedStore = new URL(rawStoreUrl);
-        if (parsedStore.protocol === "https:" || parsedStore.protocol === "http:") {
-          storeUrl = parsedStore.toString();
-        }
-      } catch {}
-      const branding = JSON.parse(link.branding_json || "{}") as { primaryColor?: string };
-      const theme = generateBrandThemeTokens(branding.primaryColor ?? "#5b6f00");
-      const safeProg = escAttr(link.program_name);
-      const safeAff = escAttr(link.affiliate_name);
-      const safeTitle = escAttr(
-        tForLocale(bridgeLocale, "bridge.pageTitle", { program: link.program_name, name: link.affiliate_name }, bridgeOverrides),
-      );
-      const safeInvitedHeading = escAttr(
-        tForLocale(bridgeLocale, "bridge.invitedYou", { name: link.affiliate_name }, bridgeOverrides),
-      );
-      const safeOffer = escAttr(
-        coupon?.buyer_discount_label ??
-          tForLocale(bridgeLocale, "bridge.defaultOffer", undefined, bridgeOverrides),
-      );
-      const safeCta = escAttr(tForLocale(bridgeLocale, "bridge.copyAndContinue", undefined, bridgeOverrides));
-      const copiedJs = jsonForInlineScript(tForLocale(bridgeLocale, "bridge.copied", undefined, bridgeOverrides));
-      const copiedOpeningJs = jsonForInlineScript(
-        tForLocale(bridgeLocale, "bridge.copiedOpeningStore", undefined, bridgeOverrides),
-      );
-      const safeCode = coupon ? escAttr(coupon.code) : "";
-      const safeStoreUrl = escAttr(storeUrl);
-      const nonce = crypto.randomUUID().replace(/-/g, "");
-
-      const html = `<!doctype html>
-<html lang="${bridgeLocale}" dir="${bridgeDir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>${safeTitle}</title>
-<style>body{font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,sans-serif;background:#fcfcf8;color:#292929;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:20px;direction:${bridgeDir}}
-.card{max-width:410px;width:100%;background:#f7f7f2;border:1px solid #e5e5de;border-radius:24px;padding:30px;text-align:center;box-shadow:0 12px 32px -8px rgba(41,41,41,0.08)}
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:28px;letter-spacing:3px;font-weight:700;background:#ffffff;border:1.5px dashed ${theme.primaryHex};color:#292929;padding:14px;border-radius:14px;margin:18px 0;cursor:pointer;direction:ltr}
-.btn{display:block;width:100%;padding:14px 20px;border-radius:999px;border:none;font-weight:600;font-size:15px;cursor:pointer;background:${theme.primaryHex};color:${theme.onPrimaryHex};text-decoration:none;box-sizing:border-box}</style>
-</head><body><div class="card">
-<div style="font-size:11.5px;color:#686862;text-transform:uppercase;letter-spacing:0.08em;font-weight:600">${safeProg}</div>
-<h1 style="font-size:24px;margin:10px 0 6px;font-weight:600">${safeInvitedHeading}</h1>
-<p style="color:#686862;font-size:14.5px;margin:0">${safeOffer}</p>
-${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</div>` : ""}
-<a class="btn" id="cta" href="${safeStoreUrl}" data-code="${safeCode}">${safeCta}</a>
-<script nonce="${nonce}">(function(){var copiedLabel=${copiedJs};var openingLabel=${copiedOpeningJs};var copy=function(c){if(!c)return;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(c).catch(function(){});}else{var t=document.createElement("textarea");t.value=c.toString();document.body.appendChild(t);t.select();try{document.execCommand("copy");}catch(e){}t.remove();}};var codeEl=document.getElementById("code");if(codeEl)codeEl.addEventListener("click",function(){copy(codeEl.getAttribute("data-code"));codeEl.textContent=copiedLabel;setTimeout(function(){codeEl.textContent=codeEl.getAttribute("data-code");},1500);});var cta=document.getElementById("cta");if(cta)cta.addEventListener("click",function(){var c=cta.getAttribute("data-code");if(c){copy(c);cta.textContent=openingLabel;}});})();</script>
-</div></body></html>`;
-      c.header("X-Robots-Tag", "noindex, nofollow");
-      // This page shows texts the brand wrote, on a host that may also hold sign-in sessions: only our
-      // own script runs, and the page can't call any API.
-      c.header(
-        "Content-Security-Policy",
-        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-      );
-      return c.html(html, 200);
+      return renderCodePage(c, {
+        programName: link.program_name,
+        partnerName: link.affiliate_name,
+        code: coupon?.code ?? null,
+        offer: coupon?.buyer_discount_label ?? null,
+        storeUrl: storeUrlFor(ua, { ios: link.ios_app_store_url, android: link.android_play_store_url, fallback: link.destination_url }),
+        brandingJson: link.branding_json,
+        guard,
+      });
     }
 
     let dest: URL;
@@ -5759,9 +5741,17 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         } catch {}
       }
     }
-    // Its Shopify discount follows (switched off while the code is unusable, on again after).
-    if (nextStatus !== existing.status || nextExpires !== existing.expires_at) {
-      await service.requestCouponStoreSync(ctx.orgId, existing.program_id, existing.env_mode === "test" ? "test" : "live", "coupon.updated");
+    // Its Shopify discount follows (switched off while the code is unusable, on again after; a changed
+    // buyer discount is sent to the store too).
+    const labelChanged = nextLabel !== existing.buyer_discount_label;
+    if (nextStatus !== existing.status || nextExpires !== existing.expires_at || labelChanged) {
+      await service.requestCouponStoreSync(
+        ctx.orgId,
+        existing.program_id,
+        existing.env_mode === "test" ? "test" : "live",
+        labelChanged ? "coupon.discount_changed" : "coupon.updated",
+        id,
+      );
     }
     return c.json({ data: await db.prepare("SELECT * FROM coupons WHERE id = ?").bind(id).first() });
   });
@@ -10704,9 +10694,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         404,
       );
     }
-    if (aff.status === "rejected" || aff.status === "paused" || aff.status === "banned_fraud") {
-      return c.json({ error: { code: "account_suspended", message: "This partner account is inactive or suspended." } }, 403);
-    }
+    // Same answer as the password sign-in: a paused partner gets in, read-only, and sees the brand's note.
+    const googleStateError = portalAccountStateError(c, aff);
+    if (googleStateError) return googleStateError;
 
     const nowLogin = Date.now();
     const effectiveOrg = aff.org_id || ctx.orgId;
@@ -11168,7 +11158,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
     const commissionTerms = selectedRule ? commissionTermsOf(selectedRule) : null;
     const termsLocale = resolveRequestLocale(c.req.raw, portalGuard?.default_locale).locale;
     const commissionSummary = describeCommissionTerms(commissionTerms, (minor) => formatLocalizedMoney(minor, portalCurrency, termsLocale), termsLocale);
-    const effectiveMinPayoutMinor = portalPayoutSettings.minPayoutMinor;
+    // Whoever left the program can take out the rest, whatever the minimum (as POST /portal/api/payout-requests).
+    const effectiveMinPayoutMinor =
+      aff.status === "paused" && isPartnerWhoLeftProgram(aff as { left_program_at?: number | null }) ? 0 : portalPayoutSettings.minPayoutMinor;
     const payoutFrequency = portalPayoutSettings.scheduleFrequency;
     const nowMe = Date.now();
     const taxRow = taxProfile as { status?: string; expires_at?: number | null } | null;

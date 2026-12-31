@@ -263,7 +263,7 @@ export async function loadCustomerJourney(db: D1Database, scope: Scope, customer
       .prepare(
         `SELECT r.idempotency_key, r.conversion_id, r.refund_amount_minor, r.event_kind, r.created_at, v.base_currency
          FROM refund_events r JOIN conversions v ON v.id = r.conversion_id AND v.org_id = r.org_id
-         WHERE +r.org_id = ? AND +v.env_mode = ? AND v.customer_id = ? ORDER BY r.created_at ASC LIMIT 500`,
+         WHERE +r.org_id = ? AND +v.env_mode = ? AND v.customer_id = ? AND r.idempotency_key NOT LIKE 'intent:%' ORDER BY r.created_at ASC LIMIT 500`,
       )
       .bind(scope.orgId, scope.envMode, cust.id)
       .all<{ idempotency_key: string; conversion_id: string; refund_amount_minor: number; event_kind: string; created_at: number; base_currency: string }>(),

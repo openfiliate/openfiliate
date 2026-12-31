@@ -954,10 +954,27 @@ export function PortalPage({
   const apiFetch = <T = unknown,>(path: string, init: RequestInit = {}, overrideCtx = portalCtx) =>
     rawApiFetch<T>(path, init, overrideCtx);
 
+  const invitePreviewQuery = useQuery({
+    queryKey: ["portal-invite-preview", inviteToken],
+    enabled: !portalToken && Boolean(inviteToken),
+    queryFn: () =>
+      apiFetch<{
+        valid: boolean;
+        email: string;
+        displayName: string | null;
+        customRateBps: number | null;
+        personalMessage: string | null;
+        programId: string;
+        programName: string;
+      }>(`/portal/api/invitations/${encodeURIComponent(inviteToken)}`, {}, publicPortalCtx),
+  });
+
+  // An invitation belongs to one program: its page shows that program, not the workspace's newest one.
+  const publicProgramId = invitePreviewQuery.data?.programId || queryProgramId;
   const publicProgQuery = useQuery({
-    queryKey: ["portal-public-prog", boot.orgId || "", queryProgramId],
+    queryKey: ["portal-public-prog", boot.orgId || "", publicProgramId],
     // Public data: also needed when a stored session has expired (the sign-in screen shows it).
-    enabled: true,
+    enabled: !invitePreviewQuery.isLoading,
     queryFn: () =>
       apiFetch<{
         data: {
@@ -981,7 +998,7 @@ export function PortalPage({
           landingPage?: LandingPageData | null;
           commissionTerms?: { calcType?: string; flatAmountMinor?: number } | null;
         } | null;
-      }>(`/portal/api/public-program${queryProgramId ? `?programId=${encodeURIComponent(queryProgramId)}` : ""}`, {}, publicPortalCtx),
+      }>(`/portal/api/public-program${publicProgramId ? `?programId=${encodeURIComponent(publicProgramId)}` : ""}`, {}, publicPortalCtx),
   });
 
   // Old links name the program by its slug (`?program=acme`, `?slug=acme`). Once the server has
@@ -1015,21 +1032,6 @@ export function PortalPage({
       setLocale(pubData.defaultLocale, { replace: true });
     }
   }, [publicProgQuery.data?.data]);
-
-  const invitePreviewQuery = useQuery({
-    queryKey: ["portal-invite-preview", inviteToken],
-    enabled: !portalToken && Boolean(inviteToken),
-    queryFn: () =>
-      apiFetch<{
-        valid: boolean;
-        email: string;
-        displayName: string | null;
-        customRateBps: number | null;
-        personalMessage: string | null;
-        programId: string;
-        programName: string;
-      }>(`/portal/api/invitations/${encodeURIComponent(inviteToken)}`, {}, publicPortalCtx),
-  });
 
   useEffect(() => {
     if (invitePreviewQuery.data?.email) {
@@ -1228,7 +1230,13 @@ export function PortalPage({
               `/portal/api/invitations/${encodeURIComponent(inviteToken)}/accept`,
               {
                 method: "POST",
-                body: JSON.stringify({ displayName, password, preferredCouponCode: preferredCode }),
+                body: JSON.stringify({
+                  displayName,
+                  password,
+                  referralHandle: preferredHandle || undefined,
+                  preferredCouponCode: preferredCode || undefined,
+                  applicationAnswers: { social_handle: socialHandle, ...customAnswers },
+                }),
               },
               publicPortalCtx,
             );
@@ -1430,7 +1438,7 @@ export function PortalPage({
 
   if (resetToken && !resetCompleted) {
     return (
-      <div className="of-portal-wrap" style={{ maxWidth: 440, paddingTop: 48 }}>
+      <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 440, paddingTop: 48 }}>
         <div className="of-card of-stack" style={{ padding: 24 }}>
           <h2 style={{ margin: 0, fontSize: 24 }}>{t("auth.resetNewPasswordTitle")}</h2>
           <p className="of-muted" style={{ margin: 0 }}>{t("portal.resetPasswordHelp", undefined, "Enter a new password (at least 8 characters) for your partner account.")}</p>
@@ -1481,7 +1489,7 @@ export function PortalPage({
             {t("auth.saveNewPassword")}
           </button>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -1522,7 +1530,7 @@ export function PortalPage({
 
   if (portalToken && meQuery.isError && !meUnauthorized && !wantsProgramJoin) {
     return (
-      <div className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
+      <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
         <div className="of-card of-stack" role="alert" style={{ padding: 24, gap: 12 }}>
           <div className="of-row" style={{ gap: 10 }}>
             <AlertCircle size={18} color="var(--err)" aria-hidden="true" />
@@ -1554,14 +1562,14 @@ export function PortalPage({
             </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
   if (!portalToken || meUnauthorized || wantsProgramJoin) {
     const pubProg = publicProgQuery.data?.data;
     return (
-      <div className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
+      <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
         <div className="of-macos-window of-stack" style={{ padding: 26, background: "var(--surface)" }}>
           <div className="of-row" style={{ justifyContent: "space-between", gap: 8 }}>
             <div className="of-brand" style={{ padding: 0 }}>
@@ -1661,7 +1669,9 @@ export function PortalPage({
           )}
 
           <h1 className="of-sr-only">
-            {t("portal.signInHeading", { program: pubProg?.name ?? boot.brandName }, "Sign in to the {{program}} partner portal")}
+            {authView === "join"
+              ? t("portal.joinHeading", { program: pubProg?.name ?? boot.brandName }, "Join the {{program}} partner program")
+              : t("portal.signInHeading", { program: pubProg?.name ?? boot.brandName }, "Sign in to the {{program}} partner portal")}
           </h1>
           <div className="of-tabs">
             <button type="button" className={`of-tab ${authView === "login" ? "active" : ""}`} onClick={() => setAuthView("login")}>
@@ -1987,7 +1997,7 @@ export function PortalPage({
               )}
           </pre>
         </ModalDialog>
-      </div>
+      </main>
     );
   }
 
@@ -2336,12 +2346,14 @@ export function PortalPage({
   }
 
   return (
-    <div className="of-portal-wrap">
+    <main id="main" tabIndex={-1} className="of-portal-wrap">
       <div className="of-row" style={{ justifyContent: "space-between", marginBottom: 18 }}>
         <div className="of-brand" style={{ padding: 0 }}>
           <TenantProgramMark brandName={me?.program.name ?? boot.brandName} primaryColorHex={brandColor} size={34} />
           <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>{me?.program.name ?? boot.brandName}</div>
+            <h1 style={{ margin: 0, fontFamily: "inherit", fontWeight: 700, fontSize: 16, lineHeight: "inherit", letterSpacing: "inherit" }}>
+              {me?.program.name ?? boot.brandName}
+            </h1>
             <div className="of-muted" style={{ fontSize: 12 }}>
               @{me?.affiliate.referral_handle} •{" "}
               <StatusBadge status={me?.affiliate.status} style={{ fontSize: 10.5, padding: "1px 7px" }} />
@@ -2435,7 +2447,7 @@ export function PortalPage({
               className="of-btn of-btn-sm"
               data-testid="portal-account-btn"
               onClick={() => {
-                selectTab("recruit");
+                selectTab("account");
                 setTimeout(() => document.getElementById("portal-account")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
               }}
             >
@@ -3076,7 +3088,8 @@ export function PortalPage({
                 )}
                 {me.coupons.map((c) => {
                   const promoWebUrl = (() => {
-                    if (!hasLandingPage) return "";
+                    // An app store ignores ?promo=: partners share the short code link instead.
+                    if (!hasLandingPage || appStoreOf(baseLanding)) return "";
                     try {
                       const u = new URL(baseLanding);
                       u.searchParams.set("promo", c.code);
@@ -3710,7 +3723,7 @@ export function PortalPage({
                         )}
                       </div>
                     </div>
-                    {(d.status === "revision_requested" || d.status === "rejected") && (
+                    {d.status === "revision_requested" && (
                       <div className="of-row" style={{ gap: 6 }}>
                         <input
                           className="of-input"
@@ -4897,6 +4910,6 @@ export function PortalPage({
           {toast.msg}
         </div>
       )}
-    </div>
+    </main>
   );
 }

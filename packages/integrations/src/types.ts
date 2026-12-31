@@ -179,3 +179,13 @@ export type NormalizedBillingEvent =
 
 export type NormalizedPaymentSucceededEvent = Extract<NormalizedBillingEvent, { kind: "payment_succeeded" }>;
 export type NormalizedRefundOrDisputeEvent = Extract<NormalizedBillingEvent, { kind: "refund_or_dispute" }>;
+
+/**
+ * App-store sales arrive in the buyer's currency together with the same price in US dollars: that pair is
+ * the exact rate of this sale, better than any daily one. Null when either price is missing or zero.
+ */
+export function usdRateFromPrices(currency: string, nativeMajor: number, usdMajor: unknown): { fxRateMicros: number; fxTargetCurrency: "USD" } | null {
+  if (currency === "USD" || typeof usdMajor !== "number") return null;
+  const fxRateMicros = Math.round((Math.abs(usdMajor) / Math.abs(nativeMajor)) * 1_000_000);
+  return Number.isSafeInteger(fxRateMicros) && fxRateMicros > 0 ? { fxRateMicros, fxTargetCurrency: "USD" } : null;
+}

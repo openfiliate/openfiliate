@@ -473,6 +473,18 @@ export class ProgramLedgerDO<TEnv extends ProgramLedgerEnv = ProgramLedgerEnv> e
       .map((r) => ({ idempotencyKey: r.idempotency_key, txType: r.tx_type, referenceType: r.reference_type, referenceId: r.reference_id }));
   }
 
+  /** The amount of one booked transaction (its debits); null when the ledger doesn't have it. Reads the postings, so only for rare questions. */
+  async getTransactionAmount(idempotencyKey: string): Promise<number | null> {
+    const tx = this.ctx.storage.sql
+      .exec<{ seq: number }>("SELECT seq FROM journal_transactions WHERE idempotency_key = ?", idempotencyKey)
+      .toArray()[0];
+    if (!tx) return null;
+    const row = this.ctx.storage.sql
+      .exec<{ amount_minor: number }>("SELECT COALESCE(SUM(debit_minor), 0) AS amount_minor FROM journal_postings WHERE tx_seq = ?", tx.seq)
+      .toArray()[0];
+    return Number(row?.amount_minor ?? 0);
+  }
+
   /**
    * Atomically reads `AFF_PAYABLE:<affiliateId>` and writes off any negative carryover balance (`< 0`)
    * inside a single serialized Durable Object turn — preventing concurrent double-writeoffs from crediting cash.

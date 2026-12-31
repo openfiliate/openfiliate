@@ -166,7 +166,9 @@
     "copyAndContinue": "نسخ الكود والمتابعة",
     "copied": "تم النسخ!",
     "copiedOpeningStore": "تم النسخ! جارٍ فتح المتجر…",
-    "pageTitle": "{{program}} — دعوة من {{name}}"
+    "pageTitle": "{{program}} — دعوة من {{name}}",
+    "linkNotFoundTitle": "هذا الرابط غير نشط",
+    "linkNotFoundBody": "ربما انتهت صلاحيته أو كُتب بشكل خاطئ. اطلب رابطاً جديداً ممن شاركه."
   },
   "emails": {
     "partnersSuffix": "للشركاء",

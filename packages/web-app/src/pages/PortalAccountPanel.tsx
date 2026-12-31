@@ -13,7 +13,8 @@ export interface PortalAccountPanelProps {
   notify: (msg: string, kind?: "info" | "error") => void;
   me: {
     affiliate: { email: string; display_name: string; status: string };
-    program: { name?: string; currency?: string };
+    program: { name?: string; currency?: string; minPayoutMinor?: number };
+    balance?: { payable_minor?: number };
   };
   /** Called after a change so the dashboard reloads (name saved, left the program). */
   onChanged: () => void;
@@ -34,6 +35,9 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
   const [name, setName] = useState(me.affiliate.display_name);
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<"leave" | "erase" | null>(null);
+  /** What is left is under the payout minimum: erasing needs the partner to give it up. */
+  const [giveUpOffered, setGiveUpOffered] = useState(false);
+  const [giveUp, setGiveUp] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [reason, setReason] = useState("");
   const [blocker, setBlocker] = useState<string | null>(null);
@@ -159,7 +163,7 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
       // Read the raw error body for the balance guard: it carries amounts and the next release date.
       await apiFetch(`/portal/api/account/${mode}`, {
         method: "POST",
-        body: JSON.stringify({ confirmEmail: confirmEmail.trim(), reason: reason.trim() || undefined }),
+        body: JSON.stringify({ confirmEmail: confirmEmail.trim(), reason: reason.trim() || undefined, ...(mode === "erase" && giveUp ? { giveUpBalance: true } : {}) }),
       });
       if (mode === "erase") {
         notify(t("portal.accountErased", undefined, "Your personal data was erased and you've left the program."));
@@ -176,6 +180,18 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
         const detail = await apiFetch<{ balance?: { pending_minor?: number; payable_minor?: number } }>("/portal/api/me").catch(() => null);
         const pending = detail?.balance?.pending_minor ?? 0;
         const payable = detail?.balance?.payable_minor ?? 0;
+        const minimum = me.program.minPayoutMinor ?? 0;
+        if (mode === "erase" && pending <= 0 && payable > 0 && payable < minimum) {
+          setGiveUpOffered(true);
+          setBlocker(
+            t(
+              "portal.accountGiveUpHelp",
+              { payable: formatMoney(payable, currency), min: formatMoney(minimum, currency) },
+              "You still have {{payable}} here, less than the {{min}} minimum payout. To get it, leave the program first (without erasing), then cash it out. Or give it up and erase now.",
+            ),
+          );
+          return;
+        }
         setBlocker(
           t(
             "portal.accountBalanceBlocker",
@@ -231,7 +247,7 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
             {t("platformFlows.portalEmailPrefsTitle", undefined, "Emails you get")}
           </legend>
           {emailPrefLabels.map(([key, label]) => (
-            <label key={key} className="of-row" style={{ gap: 8, fontSize: 13 }}>
+            <label key={key} className="of-row" style={{ gap: 8, fontSize: 13, flexWrap: "nowrap" }}>
               <input
                 type="checkbox"
                 checked={emailPrefs[key] !== false}
@@ -304,11 +320,11 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
         </span>
         <div className="of-portal-account-actions">
           {!left && (
-            <button type="button" className="of-btn" onClick={() => { setMode("leave"); setBlocker(null); }}>
+            <button type="button" className="of-btn" onClick={() => { setMode("leave"); setBlocker(null); setGiveUpOffered(false); setGiveUp(false); }}>
               <LogOut size={13} aria-hidden="true" /> {t("portal.accountLeave", undefined, "Leave this program")}
             </button>
           )}
-          <button type="button" className="of-btn" onClick={() => { setMode("erase"); setBlocker(null); }}>
+          <button type="button" className="of-btn" onClick={() => { setMode("erase"); setBlocker(null); setGiveUpOffered(false); setGiveUp(false); }}>
             <Trash2 size={13} aria-hidden="true" /> {t("portal.accountErase", undefined, "Leave and erase my personal data")}
           </button>
         </div>
@@ -329,6 +345,9 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
                   "Your name, email, payout details and tax details are removed and you are signed out. Payment records the brand must keep by law are kept without your personal details. This can't be undone — download your data first if you want a copy.",
                 )
               : t("portal.accountLeaveConfirmHelp", undefined, "The brand is told you left. You can ask the brand to resume your partnership later.")}
+            {mode === "leave" && (me.balance?.payable_minor ?? 0) > 0 && (
+              <> {t("portal.accountLeaveBalanceHelp", undefined, "Released earnings stay yours: after leaving you can cash out any amount, even below the minimum.")}</>
+            )}
           </span>
           <label className="of-stack" style={{ gap: 4 }}>
             <span style={{ fontSize: 13 }}>{t("portal.accountReasonLabel", undefined, "Reason (optional, shared with the brand)")}</span>
@@ -348,6 +367,12 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
             <div className="of-muted" role="alert" style={{ fontSize: 13 }}>
               {blocker}
             </div>
+          )}
+          {mode === "erase" && giveUpOffered && (
+            <label className="of-row" style={{ gap: 8, fontSize: 13, flexWrap: "nowrap" }}>
+              <input type="checkbox" checked={giveUp} onChange={(e) => setGiveUp(e.target.checked)} />
+              <span>{t("portal.accountGiveUpLabel", undefined, "I give up my remaining balance")}</span>
+            </label>
           )}
           <div className="of-portal-account-actions">
             <button

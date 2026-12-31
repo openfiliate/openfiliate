@@ -535,9 +535,17 @@ export function DataTable<TData>({
                         />
                       </td>
                     )}
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      // Names and other phrases keep a readable width: the table scrolls sideways instead of
+                      // breaking them into one word per line.
+                      const value = cell.getValue();
+                      const phrase = typeof value === "string" && value.length > 12 && value.trim().includes(" ");
+                      return (
+                        <td key={cell.id} style={phrase ? { minWidth: 140 } : undefined}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })

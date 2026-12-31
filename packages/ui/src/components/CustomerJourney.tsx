@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ColumnChart, Legend, SegmentedBar, intlLocale } from "./Charts.js";
+import { humanizeStatusLabel } from "./ConsolePrimitives.js";
 import { HistoryLimitNotice, type HistoryLimit } from "./AnalyticsPanels.js";
 
 /**
@@ -190,10 +191,28 @@ const ICON: Record<JourneyEvent["type"], string> = {
   churned: "×",
 };
 
+/** The sale named the partner itself (`referralHandle`): the server stores that as a click nobody made. */
+const isNamedReferral = (e: JourneyEvent) => e.type === "click" && e.details?.sub1 === "referral_handle";
+
+const CHANNEL: Record<string, string> = { web: "Web", ios: "iOS", android: "Android", api: "API" };
+
+/** Where a sale was made, as people write it. */
+export const saleChannelLabel = (channel: string): string => CHANNEL[channel] ?? channel.replace(/_/g, " ");
+
+/** What a sale was: first payment, renewal, one-time purchase. */
+
+export function saleKindLabel(kind: string, t: T): string {
+  if (kind === "initial") return t("journey.kindInitial", undefined, "first payment");
+  if (kind === "renewal") return t("journey.kindRenewal", undefined, "renewal");
+  if (kind === "one_time") return t("journey.kindOneTime", undefined, "one-time purchase");
+  return kind.replace(/_/g, " ");
+}
+
 function eventTitle(e: JourneyEvent, t: T, money: Money): string {
   const who = e.affiliateName || e.affiliateId || "";
   switch (e.type) {
     case "click":
+      if (who && isNamedReferral(e)) return t("journey.evReferred", { partner: who }, "Referred by {{partner}}");
       return who ? t("journey.evClick", { partner: who }, "Clicked {{partner}}'s link") : t("journey.evClickNoPartner", undefined, "Clicked a partner link");
     case "coupon":
       return t("journey.evCoupon", { code: e.label ?? "", partner: who }, "Used code {{code}} ({{partner}})");
@@ -218,6 +237,7 @@ function Chips({ e, t }: { e: JourneyEvent; t: T }) {
   const add = (label: string, v: unknown) => {
     if (v != null && v !== "" && v !== false) chips.push([label, String(v)]);
   };
+  if (isNamedReferral(e)) return null;
   if (e.type === "click") {
     add(t("journey.chipLanding", undefined, "Landing"), d.landingPage);
     add(t("journey.chipFrom", undefined, "From"), d.referrer);
@@ -228,9 +248,9 @@ function Chips({ e, t }: { e: JourneyEvent; t: T }) {
     add("sub1", d.sub1);
     add(t("journey.chipVia", undefined, "Via"), e.label === "link" ? t("journey.viaShortLink", undefined, "short link") : t("journey.viaSite", undefined, "your site"));
   } else if (e.type === "sale") {
-    add(t("journey.chipStatus", undefined, "Status"), d.status);
-    add(t("journey.chipKind", undefined, "Kind"), d.kind);
-    if (e.label) add(t("journey.chipVia", undefined, "Via"), e.label);
+    add(t("journey.chipStatus", undefined, "Status"), d.status ? humanizeStatusLabel(String(d.status)) : null);
+    add(t("journey.chipKind", undefined, "Kind"), d.kind ? saleKindLabel(String(d.kind), t) : null);
+    if (e.label) add(t("journey.chipVia", undefined, "Via"), saleChannelLabel(e.label));
   } else if (e.type !== "refund") {
     for (const [k, v] of Object.entries(d)) if (k !== "source") add(k, v);
   }
@@ -327,7 +347,7 @@ export function CustomerJourneyView({
             {journey.customer.redacted ? t("journey.redactedCustomer", undefined, "Erased customer") : journey.customer.externalId}
           </h3>
           <span className="of-muted" style={{ fontSize: 12.5 }}>
-            {journey.customer.status ? `${journey.customer.status} · ` : ""}
+            {journey.customer.status ? `${humanizeStatusLabel(journey.customer.status)} · ` : ""}
             <span className="of-mono">{journey.customer.id}</span>
           </span>
         </div>
@@ -541,7 +561,7 @@ export function CustomersPanel({
           <option value="">{t("journey.allStatuses", undefined, "All statuses")}</option>
           {statuses.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {humanizeStatusLabel(s)}
             </option>
           ))}
         </select>
@@ -583,7 +603,7 @@ export function CustomersPanel({
                       <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {r.gdpr_redacted_at ? t("journey.redactedCustomer", undefined, "Erased customer") : r.external_id}
                       </strong>
-                      <span className="of-badge">{r.subscription_status ?? "—"}</span>
+                      <span className="of-badge">{humanizeStatusLabel(r.subscription_status)}</span>
                       <span className="ofj-rowmeta">
                         <span>{partner ? t("journey.rowPartner", { partner }, "via {{partner}}") : t("journey.rowNoPartner", undefined, "no partner")}</span>
                         <time dateTime={new Date(r.created_at).toISOString()}>{fmtTime(r.created_at, locale)}</time>

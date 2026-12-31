@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, XCircle } from "lucide-react";
-import { createIdempotencyKey, CurrencyAmountInput, SlideOverDrawer, StatusBadge, useActionLock } from "@openfiliate/ui";
+import { createIdempotencyKey, CurrencyAmountInput, saleChannelLabel, saleKindLabel, SlideOverDrawer, StatusBadge, useActionLock } from "@openfiliate/ui";
 import { apiFetch } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
@@ -720,12 +720,15 @@ export function OrderDetailDrawer({
           <div className="ofp-fact">
             <span className="ofp-fact-label">{t("partnerFlows.orders.refunded", undefined, "Refunded")}</span>
             <span className="ofp-fact-value">{formatMoney(order.refunded_amount_minor ?? 0, currency)}</span>
+            {order.gross_amount_minor !== order.net_basis_amount_minor && (
+              <span className="ofp-hint">{t("partnerFlows.orders.refundedHint", undefined, "Of the amount commission is based on, so without tax and fees.")}</span>
+            )}
           </div>
         )}
         <div className="ofp-fact">
           <span className="ofp-fact-label">{t("console.colSoldOn", undefined, "Sold on")}</span>
-          <span className="ofp-fact-value">{order.channel}</span>
-          <span className="ofp-hint">{order.event_kind.replace(/_/g, " ")}</span>
+          <span className="ofp-fact-value">{saleChannelLabel(order.channel)}</span>
+          <span className="ofp-hint">{saleKindLabel(order.event_kind, t)}</span>
         </div>
         <div className="ofp-fact">
           <span className="ofp-fact-label">{t("console.colFraudRisk", undefined, "Fraud risk")}</span>

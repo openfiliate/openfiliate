@@ -166,7 +166,9 @@
     "copyAndContinue": "複製折扣碼並前往下載",
     "copied": "已複製！",
     "copiedOpeningStore": "已複製！正在開啟商店…",
-    "pageTitle": "{{program}} — 來自 {{name}} 的專屬邀請"
+    "pageTitle": "{{program}} — 來自 {{name}} 的專屬邀請",
+    "linkNotFoundTitle": "此連結已失效",
+    "linkNotFoundBody": "它可能已過期或輸入有誤。請向分享者索取新連結。"
   },
   "emails": {
     "partnersSuffix": "合作夥伴中心",

@@ -244,7 +244,7 @@ export { lazyPage, loadFirstPage, routePage, type PreloadablePage } from "./lazy
 export { createFallbackMemoryRouter, FallbackRouterShell } from "./fallback-router.js";
 export { MerchantConsoleView } from "./merchant-console.js";
 export { CreatorPortalView } from "./creator-portal.js";
-export { CustomersPanel, CustomerJourneyView, ConversionPathsReport, formatJourneyDuration } from "./components/CustomerJourney.js";
+export { CustomersPanel, CustomerJourneyView, ConversionPathsReport, formatJourneyDuration, saleChannelLabel, saleKindLabel } from "./components/CustomerJourney.js";
 export { BarList, ColumnChart, SegmentedBar, Legend, ChartStyles, formatRate, wilsonInterval, SMALL_SAMPLE, ROLE_COLORS, CHART_SERIES, type ChartRow } from "./components/Charts.js";
 export { FunnelReport, TrackingHealthCard, HistoryLimitNotice, dimensionLabel } from "./components/AnalyticsPanels.js";
 export { ClickRetentionCard } from "./components/CustomerJourney.js";

@@ -166,7 +166,9 @@
     "copyAndContinue": "Copy Code & Continue",
     "copied": "Copied!",
     "copiedOpeningStore": "Copied! Opening Store…",
-    "pageTitle": "{{program}} — Invite from {{name}}"
+    "pageTitle": "{{program}} — Invite from {{name}}",
+    "linkNotFoundTitle": "This link isn't active",
+    "linkNotFoundBody": "It may have expired or been typed wrong. Ask the person who shared it for a new one."
   },
   "emails": {
     "partnersSuffix": "Partners",

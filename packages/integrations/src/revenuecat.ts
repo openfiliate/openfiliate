@@ -1,5 +1,5 @@
 import { majorToMinorUnits, normalizeCouponCode, timingSafeEqualString } from "@openfiliate/core";
-import type { NormalizedBillingEvent } from "./types.js";
+import { usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
 
 export function verifyRevenueCatAuthHeader(
   authHeader: string | null,
@@ -223,6 +223,7 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
       appleOfferIdentifier: typeof evt.offer_code === "string" ? evt.offer_code : null,
       skuCode,
       currency,
+      ...usdRateFromPrices(currency, safeMajorPrice, evt.price),
       grossAmountMinor: grossMinor,
       taxAmountMinor: taxMinor,
       storeFeeAmountMinor: storeFeeMinor,

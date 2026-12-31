@@ -166,7 +166,9 @@
     "copyAndContinue": "코드 복사 후 스토어로 이동",
     "copied": "복사됨!",
     "copiedOpeningStore": "복사 완료! 스토어를 여는 중…",
-    "pageTitle": "{{program}} — {{name}} 님의 초대"
+    "pageTitle": "{{program}} — {{name}} 님의 초대",
+    "linkNotFoundTitle": "사용할 수 없는 링크입니다",
+    "linkNotFoundBody": "만료되었거나 잘못 입력되었을 수 있습니다. 공유한 사람에게 새 링크를 요청하세요."
   },
   "emails": {
     "partnersSuffix": "파트너스",

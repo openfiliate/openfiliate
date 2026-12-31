@@ -49,7 +49,7 @@ export function registerPortalLinkStatsRoutes(
    *   GET /portal/api/attribution-rules
    */
   app.get("/portal/api/attribution-rules", async (c) => {
-    const { db, bindings } = await initRequest(c.req.raw);
+    const { db, bindings, service } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
     const auth = await authenticatePortalAffiliate(c, db, secretRes.secret, { allowPausedRead: true });
@@ -95,7 +95,8 @@ export function registerPortalLinkStatsRoutes(
         cookieWindowDays: prog?.cookie_window_days ?? null,
         attributionModel: prog?.attribution_model ?? "last_touch",
         couponVsClickPriority: prog?.coupon_vs_click_priority ?? "coupon_wins",
-        holdWindowDays: prog?.hold_window_days ?? null,
+        // The partner's own hold (their tier can change it), as shown with their earnings.
+        holdWindowDays: prog?.hold_window_days == null ? null : await service.holdDaysFor(db, aff.org_id, prog.hold_window_days, aff.id),
         oneTimePurchasePolicy: policy.oneTimePurchases,
         firstPurchaseWindowDays: policy.firstPurchaseWindowDays,
         refundClawbackPolicy: policy.refundClawbackPolicy,

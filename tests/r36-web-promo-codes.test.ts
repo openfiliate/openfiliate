@@ -630,7 +630,8 @@ describe("Round 36: creator promo codes for web-only products, end to end", () =
     const paused = await t.call(`/v1/coupons/${cid}`, { method: "PATCH", headers: t.H, body: JSON.stringify({ status: "paused" }) });
     expect(paused.status).toBe(200);
     expect((await t.post("/v1/sdk/coupons/validate", { code: "MAYAYT" }, PK)).json.reason).toBe("inactive");
-    expect((await t.call("/c/MAYAYT")).status).toBe(404);
+    // The shopper still reaches the shop, without the code.
+    expect((await t.call("/c/MAYAYT")).headers.get("Location")).not.toContain("promo=");
     await t.call(`/v1/coupons/${cid}`, { method: "PATCH", headers: t.H, body: JSON.stringify({ status: "active" }) });
     const rotated = await t.post(`/v1/coupons/${cid}/rotate`, { replacementCode: "MAYAVIP" });
     expect(rotated.status).toBe(200);

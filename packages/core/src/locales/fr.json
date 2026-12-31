@@ -166,7 +166,9 @@
     "copyAndContinue": "Copier le code et continuer",
     "copied": "Copié !",
     "copiedOpeningStore": "Copié ! Ouverture de la boutique…",
-    "pageTitle": "{{program}} — Invitation de {{name}}"
+    "pageTitle": "{{program}} — Invitation de {{name}}",
+    "linkNotFoundTitle": "Ce lien n'est pas actif",
+    "linkNotFoundBody": "Il a peut-être expiré ou été mal saisi. Demandez-en un nouveau à la personne qui l'a partagé."
   },
   "emails": {
     "partnersSuffix": "Partenaires",

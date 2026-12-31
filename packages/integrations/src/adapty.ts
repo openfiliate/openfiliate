@@ -1,5 +1,5 @@
 import { hmacSha256Hex, majorToMinorUnits, normalizeCouponCode, timingSafeEqualString } from "@openfiliate/core";
-import type { NormalizedBillingEvent } from "./types.js";
+import { usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
 
 /**
  * Verifies Adapty S2S Webhook Authorization (`Authorization: Bearer <secret>` or `<secret>` or HMAC `X-Adapty-Signature`).
@@ -235,6 +235,7 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       appleOfferIdentifier: typeof props.promotional_offer_id === "string" ? props.promotional_offer_id : null,
       skuCode,
       currency,
+      ...usdRateFromPrices(currency, priceMajor, props.price_usd),
       grossAmountMinor: grossMinor,
       taxAmountMinor: taxMinor,
       storeFeeAmountMinor: storeFeeMinor,

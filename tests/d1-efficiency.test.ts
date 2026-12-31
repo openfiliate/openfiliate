@@ -53,10 +53,10 @@ describe("schema version", () => {
   });
 
   it("the revision was bumped with the upgrade code", () => {
-    // Changed applyDataPlaneSchema? Raise DATA_PLANE_SCHEMA_REVISION (deployed databases skip the upgrade
+    // Changed upgradeDataPlaneSchema? Raise DATA_PLANE_SCHEMA_REVISION (deployed databases skip the upgrade
     // otherwise), then record the new pair here.
-    const upgrade = source.slice(source.indexOf("export async function applyDataPlaneSchema"));
-    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2026-12-30.2:9e2a39d953ed7d24");
+    const upgrade = source.slice(source.indexOf("async function upgradeDataPlaneSchema"));
+    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2026-12-30.2:46ca5ac9fa03d520");
   });
 
   it("an older Worker leaves a newer database alone; a database from before is upgraded and loses the replaced indexes", async () => {

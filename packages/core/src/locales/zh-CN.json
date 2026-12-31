@@ -166,7 +166,9 @@
     "copyAndContinue": "复制优惠码并前往下载",
     "copied": "已复制！",
     "copiedOpeningStore": "已复制！正在打开应用商店…",
-    "pageTitle": "{{program}} — 来自 {{name}} 的专属邀请"
+    "pageTitle": "{{program}} — 来自 {{name}} 的专属邀请",
+    "linkNotFoundTitle": "此链接已失效",
+    "linkNotFoundBody": "它可能已过期或输入有误。请向分享者索取新链接。"
   },
   "emails": {
     "partnersSuffix": "合作伙伴中心",

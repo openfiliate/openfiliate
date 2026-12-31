@@ -69,8 +69,9 @@ export const CURRENCY_EXPONENTS: Record<string, number> = {
 };
 
 /**
- * Fallback approximate FX rates into USD (`1_000_000` = 1.0 USD per 1 major unit of currency)
- * used when an inbound webhook omits an explicit settlement `fxRateMicros`.
+ * Approximate FX rates into USD (`1_000_000` = 1.0 USD per 1 major unit of currency): the last resort when
+ * the provider sent no rate and no daily rates were ever fetched (`fx-rates.ts` in `@openfiliate/db`).
+ * They drift by tens of percent for some currencies, so never use this table directly.
  */
 export const DEFAULT_TO_USD_FX_MICROS: Record<string, number> = {
   USD: 1_000_000,
@@ -137,12 +138,15 @@ export const DEFAULT_TO_USD_FX_MICROS: Record<string, number> = {
   VUV: 8_300,
 };
 
-export function resolveFxRateMicros(
-  originalCurrency: string,
-  baseCurrency: string,
-  explicitFxRateMicros?: number | null,
-  liveToUsdFxMicros?: Record<string, number> | null,
-): number {
+/** The daily rates in use in this isolate (they belong to no workspace), or null before any were fetched. */
+let liveToUsdFxMicros: Readonly<Record<string, number>> | null = null;
+
+export function setLiveToUsdFxMicros(rates: Readonly<Record<string, number>> | null): void {
+  liveToUsdFxMicros = rates;
+}
+
+/** Order of preference: the rate the provider used, today's published rate, the built-in approximation. */
+export function resolveFxRateMicros(originalCurrency: string, baseCurrency: string, explicitFxRateMicros?: number | null): number {
   if (explicitFxRateMicros != null && explicitFxRateMicros > 0) {
     return Math.round(explicitFxRateMicros);
   }
@@ -152,8 +156,7 @@ export function resolveFxRateMicros(
   const fromUsd = liveToUsdFxMicros?.[fromCode] ?? DEFAULT_TO_USD_FX_MICROS[fromCode];
   const toUsd = liveToUsdFxMicros?.[toCode] ?? DEFAULT_TO_USD_FX_MICROS[toCode];
   if (fromUsd && toUsd && fromUsd > 0 && toUsd > 0) {
-    const ratio = (BigInt(Math.round(fromUsd)) * 1_000_000n + BigInt(Math.floor(toUsd / 2))) / BigInt(Math.round(toUsd));
-    return Math.max(1, Number(ratio));
+    return Math.max(1, Math.round((fromUsd / toUsd) * 1_000_000));
   }
   throw new FxRateUnavailableError(fromCode, toCode);
 }

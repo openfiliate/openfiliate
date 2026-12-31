@@ -826,7 +826,8 @@ input[type="checkbox"] {
 }
 
 .of-mobile-tab {
-  flex: 1 1 0;
+  /* Sized by its label, and may shrink: every tab stays on screen in languages with longer words. */
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -838,7 +839,7 @@ input[type="checkbox"] {
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
-  padding: 6px 4px;
+  padding: 6px 3px;
   border-radius: 999px;
   transition: all 0.16s ease;
 }

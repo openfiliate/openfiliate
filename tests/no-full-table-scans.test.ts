@@ -69,7 +69,7 @@ beforeAll(async () => {
     ].filter((f) => !/\/(oss-docs-locales|web-app|ui)\//.test(f)),
     databases: [{ name: "data", db: await makeSchemaDb(applyDataPlaneSchema) }],
     classifyReceiver: () => ["data"],
-    skipFunctions: ["applyDataPlaneSchema", "applyIndexStatements"],
+    skipFunctions: ["upgradeDataPlaneSchema", "applyIndexStatements"],
   });
   costly = findCostlyReads(report.ok);
 }, 60_000);

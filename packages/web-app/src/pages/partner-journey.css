@@ -10,5 +10,7 @@
 @media (max-width: 480px) {
   .of-portal-account-actions > * {
     flex: 1 1 100%;
+    min-width: 0;
+    white-space: normal;
   }
 }

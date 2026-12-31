@@ -1,4 +1,5 @@
 import { normalizeEmail } from "@openfiliate/core";
+import { loadFxRates } from "./fx-rates.js";
 
 export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS programs (
@@ -1739,7 +1740,13 @@ export function watchUpgradeFailures(db: D1Database): { db: D1Database; failure:
   return { db: watchedDb, failure: () => failure };
 }
 
+/** Prepares the database for use: upgrades its tables when needed, and loads the exchange rates. */
 export async function applyDataPlaneSchema(target: D1Database): Promise<void> {
+  await upgradeDataPlaneSchema(target);
+  await loadFxRates(target);
+}
+
+async function upgradeDataPlaneSchema(target: D1Database): Promise<void> {
   if (target && typeof target === "object" && initializedDataPlaneDbs.has(target)) {
     return;
   }

@@ -572,17 +572,19 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     body: obj({
       password: str(undefined, { minLength: 8 }),
       displayName: str(),
-      preferredCouponCode: str("3–24 characters; ignored if taken or not allowed."),
+      preferredCouponCode: str("3–22 characters. Refused with 400 or 409 when it is taken or not allowed; the invitation stays usable."),
+      referralHandle: str("The partner's own link name; generated from the name when missing."),
+      applicationAnswers: obj({}, [], { additionalProperties: true }),
     }, ["password"]),
     responses: {
       "201": {
         description: "Partner created and signed in",
         schema: obj({ affiliateId: str(), status: { type: "string", const: "active" }, couponCode: nullable("string"), token: str() }, ["affiliateId", "status", "token"]),
       },
-      "400": "`weak_password` / `password_required`",
+      "400": "`weak_password` / `password_required` / `invalid_coupon_code` / `coupon_code_not_allowed` / `handle_not_allowed`",
       "403": "`account_suspended`",
       "404": "`invalid_invite`",
-      "409": "`existing_partner_sign_in`: already a partner of this program; sign in instead",
+      "409": "`existing_partner_sign_in`: already a partner of this program; sign in instead. `coupon_taken`: choose another promo code",
     },
   },
   {
@@ -738,7 +740,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "leavePortalProgram",
     summary: "Leave the program: pauses the membership and its promo codes, ends retainers",
     description:
-      "Only once nothing is owed either way: no pending, payable or locked balance and no open withdrawal (otherwise 409 `balance_outstanding` with the amounts). A partner who left can still sign in, see their history, and use payout/tax settings. Owner only, signed in directly.",
+      "Not while earnings are pending, locked in a payout, being withdrawn, or large enough to cash out (409 `balance_outstanding` with the amounts). A payable balance below the program's minimum payout doesn't block leaving: a partner who left can still sign in, see their history, use payout/tax settings and withdraw any amount. Owner only, signed in directly.",
     auth: "portal",
     body: obj({ confirmEmail: str("The account email, typed to confirm."), reason: str("Optional, up to 300 characters; shared with the brand.", { maxLength: 300 }) }, ["confirmEmail"]),
     responses: {
@@ -749,7 +751,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
       "400": "`confirmation_required` (`field: confirmEmail`)",
       "401": SESSION_401,
       "403": MONEY_403,
-      "409": "`balance_outstanding` (error has `currency`, `pendingMinor`, `payableMinor`, `lockedMinor`, `hasOpenPayoutRequest`, `nextReleaseAt`)",
+      "409": "`balance_outstanding` (error has `currency`, `pendingMinor`, `payableMinor`, `lockedMinor`, `hasOpenPayoutRequest`, `nextReleaseAt`, `canGiveUpBalance`)",
       "429": "`rate_limited` (5 per hour)",
     },
   },
@@ -759,9 +761,9 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: TAG,
     operationId: "erasePortalAccount",
     summary: "Leave the program and erase the partner's personal data (GDPR erasure); signs out",
-    description: "Same conditions as /portal/api/account/leave. Personal data is redacted; ledger amounts stay for the brand's accounting. Clears the session cookie.",
+    description: "Only with no balance and no open withdrawal, except that a payable balance below the minimum payout can be given up with `giveUpBalance: true` (the 409 says so in `canGiveUpBalance`). Personal data is redacted; ledger amounts stay for the brand's accounting. Clears the session cookie.",
     auth: "portal",
-    body: obj({ confirmEmail: str("The account email, typed to confirm."), reason: str(undefined, { maxLength: 300 }) }, ["confirmEmail"]),
+    body: obj({ confirmEmail: str("The account email, typed to confirm."), reason: str(undefined, { maxLength: 300 }), giveUpBalance: bool() }, ["confirmEmail"]),
     responses: {
       "200": {
         description: "Erased",
@@ -770,7 +772,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
       "400": "`confirmation_required`",
       "401": SESSION_401,
       "403": MONEY_403,
-      "409": "`balance_outstanding`",
+      "409": "`balance_outstanding` (same fields as when leaving)",
       "429": "`rate_limited`",
     },
   },

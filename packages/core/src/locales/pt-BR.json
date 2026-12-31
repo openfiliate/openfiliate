@@ -166,7 +166,9 @@
     "copyAndContinue": "Copiar cupom e continuar",
     "copied": "Copiado!",
     "copiedOpeningStore": "Copiado! Abrindo a loja…",
-    "pageTitle": "{{program}} — Convite de {{name}}"
+    "pageTitle": "{{program}} — Convite de {{name}}",
+    "linkNotFoundTitle": "Este link não está ativo",
+    "linkNotFoundBody": "Ele pode ter expirado ou sido digitado errado. Peça um novo a quem o compartilhou."
   },
   "emails": {
     "partnersSuffix": "Parceiros",

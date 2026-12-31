@@ -166,7 +166,9 @@
     "copyAndContinue": "コードをコピーしてアプリへ進む",
     "copied": "コピーしました！",
     "copiedOpeningStore": "コピー完了！ストアを開いています…",
-    "pageTitle": "{{program}} — {{name}} さんからの招待"
+    "pageTitle": "{{program}} — {{name}} さんからの招待",
+    "linkNotFoundTitle": "このリンクは無効です",
+    "linkNotFoundBody": "期限切れか、入力ミスの可能性があります。共有した人に新しいリンクを確認してください。"
   },
   "emails": {
     "partnersSuffix": "パートナーズ",

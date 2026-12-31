@@ -64,7 +64,7 @@ import {
   runIdempotentWorkflowStart,
   type OpenFiliateQueueEvent,
 } from "@openfiliate/api-engine";
-import { applyDataPlaneSchema, resumeLedgerIntents, type AffiliateRow, type ProgramRow } from "@openfiliate/db";
+import { applyDataPlaneSchema, refreshFxRates, resumeLedgerIntents, type AffiliateRow, type ProgramRow } from "@openfiliate/db";
 import {
   CouponCoordinatorDO,
   LiveStreamDO,
@@ -1329,6 +1329,7 @@ export default {
       ).all<{ id: string }>();
       const app = buildApp(env);
       await service.pruneApiRequestLogs(env.DB, now);
+      await refreshFxRates(env.DB, { now }).catch((err) => console.error("[scheduled] exchange rates failed:", err instanceof Error ? err.message : err));
       // Pending-application digest to the merchant (once a day) and optional auto-expiry.
       await service
         .runApplicationReviewSweep(env.DB, {

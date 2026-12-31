@@ -1,3 +1,4 @@
+import { getCurrencyMinorExponent } from "@openfiliate/core";
 import { parseCustomWebhook, type CustomWebhookParseResult } from "./custom.js";
 
 /**
@@ -95,10 +96,6 @@ export interface FieldMapping {
 const MAX_PATH = 200;
 const MAX_PATHS = 600;
 const TEST_MODES: ReadonlySet<string> = new Set(["true", "1", "test", "testing", "sandbox", "local", "test_mode"]);
-const ZERO_DECIMAL = new Set([
-  "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
-]);
-const THREE_DECIMAL = new Set(["BHD", "JOD", "KWD", "OMR", "TND"]);
 
 /** Reads `a.b[0].c` (also `$.a.b`, `a.0.c`, and keys containing dots via `a["x.y"]`). Never throws. */
 export function readPath(obj: unknown, path: string | undefined): unknown {
@@ -140,9 +137,8 @@ export function toMinorUnits(raw: unknown, unit: "minor" | "major", currency: st
   const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw.trim()) : NaN;
   if (!Number.isFinite(n) || n < 0) return null;
   if (unit === "minor") return Number.isInteger(n) ? n : Math.round(n);
-  const cur = currency.toUpperCase();
-  const factor = ZERO_DECIMAL.has(cur) ? 1 : THREE_DECIMAL.has(cur) ? 1000 : 100;
-  return Math.round(n * factor);
+  // The same decimals the rest of the engine reads the amount with.
+  return Math.round(n * 10 ** getCurrencyMinorExponent(currency));
 }
 
 export type MappedParseResult =

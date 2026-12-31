@@ -264,7 +264,8 @@ export function registerPartnerMessageRoutes(
     if (r.claims.impersonatedBy) {
       return c.json({ error: { code: "impersonated_session_forbidden", message: "Team previews can read but not send messages as the partner." } }, 403);
     }
-    if (r.aff.status !== "active" && r.aff.status !== "pending") {
+    // A paused partner is told to message the brand about it, so they can.
+    if (r.aff.status !== "active" && r.aff.status !== "pending" && r.aff.status !== "paused") {
       return c.json({ error: { code: "account_inactive", message: "Messages are available while your partnership is active." } }, 403);
     }
     // Applicants write once they've confirmed their email, so throwaway sign-ups can't flood the brand.
