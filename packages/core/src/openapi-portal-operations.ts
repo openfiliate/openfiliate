@@ -468,7 +468,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
               defaultRatePct: nullable("number", "Null for flat-amount commissions."),
               recurrenceMode: nullable("string"),
               commissionTerms: nullable("object", "calcType, initialRateBps, renewalRateBps, flatAmountMinor, recurrenceMode, maxRecurringPayments, maxRecurringDays, laterRateBps, laterRateAfterDays, minCustomerRevenueMinor, maxCommissionPerPartnerMinor; null when the brand set none."),
-              commissionSummary: str("Plain-language summary of the terms."),
+              commissionSummary: str("Plain-language summary of the terms, in the language of the request (`X-OpenFiliate-Locale` or `Accept-Language`)."),
               buyerDiscountLabel: nullable("string"),
               customSignupFields: arr(obj({ key: str(), label: str(), required: bool() }), { description: "Extra questions; required ones must be answered in `applicationAnswers` on join." }),
               terms_markdown: nullable("string"),

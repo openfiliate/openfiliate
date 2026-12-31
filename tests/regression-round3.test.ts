@@ -349,7 +349,7 @@ describe("9. shared short domain: a slug belongs to whoever took it first, renam
       "INSERT INTO referral_links (id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, 'direct', ?)",
     ).run(id, org, `prg_${org}`, `aff_${org}`, slug, `https://${org}.example/`, createdAt);
 
-  it("renaming an old link onto another workspace's slug doesn't take its traffic; deleting it doesn't take it down", async () => {
+  it("another workspace's slug can't be taken by renaming an old link; its traffic and the old link stay", async () => {
     const h = await harness();
     seedOrg(h.sq, "org_a", h.now);
     seedOrg(h.sq, "org_b", h.now);
@@ -361,19 +361,23 @@ describe("9. shared short domain: a slug belongs to whoever took it first, renam
     // Attack: org_b renames its hour-old link to /spring (created_at would have made it the "first" registrant).
     const ownerB = await h.sessionFor("org_b");
     const renamed = await h.call("/v1/links/lnk_b", { method: "PATCH", headers: ownerB, body: { shortSlug: "spring" } });
-    expect(renamed.status).toBe(200);
-    const reg = (h.sq.prepare("SELECT slug_registered_at FROM referral_links WHERE id = 'lnk_b'").get() as J).slug_registered_at as number;
-    expect(reg).toBeGreaterThanOrEqual(h.now);
-    // The old slug's retirement records when that slug was taken.
-    expect(h.sq.prepare("SELECT link_created_at FROM retired_short_slugs WHERE org_id = 'org_b' AND short_slug = 'old-b'").get()).toEqual({
-      link_created_at: h.now - 3_600_000,
-    });
-    const res = await h.call("/r/spring", { headers: {} });
-    expect([301, 302, 303, 307]).toContain(res.status);
-    expect(res.headers.get("location") ?? "").toContain("org_a.example");
+    expect([renamed.status, renamed.json.error?.code]).toEqual([409, "slug_taken"]);
+    expect(h.sq.prepare("SELECT short_slug FROM referral_links WHERE id = 'lnk_b'").get()).toEqual({ short_slug: "old-b" });
+    expect((await h.call("/r/spring", { headers: {} })).headers.get("location") ?? "").toContain("org_a.example");
+    expect((await h.call("/r/old-b", { headers: {} })).headers.get("location") ?? "").toContain("org_b.example");
+  });
 
-    // org_b deleting its renamed link retires /spring as of the rename, which can't hide org_a's older link.
-    expect((await h.call("/v1/links/lnk_b", { method: "DELETE", headers: ownerB })).status).toBe(200);
+  it("two links that already share a slug (from before it was refused): the first keeps the traffic, deleting the later one doesn't take it down", async () => {
+    const h = await harness();
+    seedOrg(h.sq, "org_a", h.now);
+    seedOrg(h.sq, "org_b", h.now);
+    addLink(h.sq, "org_a", "lnk_a", "spring", h.now - 60_000);
+    addLink(h.sq, "org_b", "lnk_b", "old-b", h.now - 3_600_000);
+    h.sq.prepare("UPDATE referral_links SET short_slug = 'spring' WHERE id = 'lnk_b'").run();
+    const reg = (h.sq.prepare("SELECT slug_registered_at FROM referral_links WHERE id = 'lnk_b'").get() as J).slug_registered_at as number;
+    expect(reg).toBeGreaterThan(h.now - 60_000);
+    expect((await h.call("/r/spring", { headers: {} })).headers.get("location") ?? "").toContain("org_a.example");
+    expect((await h.call("/v1/links/lnk_b", { method: "DELETE", headers: await h.sessionFor("org_b") })).status).toBe(200);
     expect(h.sq.prepare("SELECT link_created_at FROM retired_short_slugs WHERE org_id = 'org_b' AND short_slug = 'spring'").get()).toEqual({ link_created_at: reg });
     expect((await h.call("/r/spring", { headers: {} })).headers.get("location") ?? "").toContain("org_a.example");
   });

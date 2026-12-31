@@ -15,7 +15,8 @@ import {
 } from "@openfiliate/ui";
 import { DataTable, type CsvExportColumn, type DataTableLabels } from "../../components/DataTable";
 import { apiFetch } from "../../lib/auth-client";
-import { formatMoney, getBootConfig } from "../../lib/boot";
+import { partnerShareUrl } from "@openfiliate/ui";
+import { formatMoney, getBootConfig, shortLinkUrl } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
 import { withoutOneShotSearch } from "../../route-constants";
 import type { ProgramItem } from "./OverviewAndPrograms";
@@ -38,6 +39,8 @@ export interface FlowPartner {
   display_name: string;
   email: string;
   referral_handle: string;
+  /** The short link they share by default (from the partner list). */
+  default_link_slug?: string | null;
   status: string;
 }
 
@@ -235,17 +238,13 @@ export function programDiscountLabel(codes: readonly PromoCodeItem[]): string {
   return best;
 }
 
-/** `https://brand.com/?via=handle` (empty when the program has no landing page yet). */
-export function referralLinkFor(landingUrl: string | null | undefined, handle: string): string {
-  const base = (landingUrl ?? "").trim();
-  if (!base || !handle) return "";
-  try {
-    const u = new URL(base);
-    u.searchParams.set("via", handle);
-    return u.toString();
-  } catch {
-    return "";
-  }
+/**
+ * The link a partner shares: `https://brand.com/?via=handle`, or their short link (`slug`) when the landing
+ * page is an app store page. Empty when the program has no landing page yet.
+ */
+export function referralLinkFor(landingUrl: string | null | undefined, handle: string, slug: string | null | undefined): string {
+  if (!handle) return "";
+  return partnerShareUrl({ landingUrl, handle, shortUrl: slug ? shortLinkUrl(slug) : null }) ?? "";
 }
 
 /**
@@ -740,6 +739,7 @@ export function AddPartnerDrawer({
             const res = await apiFetch<{
               data?: { id?: string; referral_handle?: string; display_name?: string };
               autoCoupon?: { code?: string } | null;
+              defaultLinkSlug?: string | null;
             }>("/v1/affiliates", {
               method: "POST",
               body: JSON.stringify({ programId: program.id, displayName, email, referralHandle: handle }),
@@ -771,7 +771,7 @@ export function AddPartnerDrawer({
               ok: true,
               name: res.data?.display_name ?? displayName,
               handle: finalHandle,
-              link: referralLinkFor(program.primary_landing_url, finalHandle),
+              link: referralLinkFor(program.primary_landing_url, finalHandle, res.defaultLinkSlug),
               code: res.autoCoupon?.code ?? null,
               message: notes.length ? notes.join(", ") : undefined,
             });
@@ -927,7 +927,7 @@ export function AddPartnerDrawer({
             {previewList.map((email) => {
               const handle = handleFor(email);
               const displayName = single && name.trim() ? name.trim() : nameFromEmail(email);
-              const link = referralLinkFor(program.primary_landing_url, handle);
+              const link = referralLinkFor(program.primary_landing_url, handle, handle);
               const code = codePreviewFor(handle, displayName);
               return (
                 <div key={email} className="ofp-preview-row" data-testid="generated-handle">

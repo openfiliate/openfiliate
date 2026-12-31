@@ -9,6 +9,7 @@ import {
   EMPTY_LANDING_PAGE,
   type OpenFiliatePorts,
   type TenantContext,
+  appStoreOf,
 } from "@openfiliate/core";
 import type { ProgramRow } from "@openfiliate/db";
 import { hasActorPermission, type AuthenticatedActor } from "./auth.js";
@@ -253,8 +254,8 @@ export async function createProgram(
       programName,
       currency,
       landingUrl,
-      body.iosAppStoreUrl ?? null,
-      body.androidPlayStoreUrl ?? null,
+      body.iosAppStoreUrl ?? (appStoreOf(landingUrl) === "ios" ? landingUrl : null),
+      body.androidPlayStoreUrl ?? (appStoreOf(landingUrl) === "android" ? landingUrl : null),
       pick(body.cookieWindowDays, tpl?.cookieWindowDays ?? 30),
       pick(body.holdWindowDays, tpl?.holdWindowDays ?? 30),
       minPayoutMinor,

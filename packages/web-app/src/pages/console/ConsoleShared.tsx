@@ -2,6 +2,8 @@ import React, { useCallback } from "react";
 import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { copyToClipboard, StatusBadge, type StatusBadgeProps } from "@openfiliate/ui";
+import { partnerShareUrl } from "@openfiliate/ui";
+import { shortLinkUrl } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
 import {
   consolePath,
@@ -43,17 +45,17 @@ export function useCopyText(notify: ConsoleNotify) {
   );
 }
 
-/** `https://brand.com/?via=handle` — the link the tracking script recognizes. */
-export function buildReferralLink(landingUrl: string | null | undefined, handle: string): string {
-  const base = (landingUrl ?? "").trim();
-  if (!base || !handle) return "";
-  try {
-    const u = new URL(base);
-    u.searchParams.set("via", handle);
-    return u.toString();
-  } catch {
-    return `${base}${base.includes("?") ? "&" : "?"}via=${encodeURIComponent(handle)}`;
-  }
+/**
+ * The link a partner shares: `https://brand.com/?via=handle`, which the tracking script recognizes, or
+ * their short link when the landing page is an app store page (stores ignore `via`).
+ */
+export function buildReferralLink(
+  landingUrl: string | null | undefined,
+  partner: { referral_handle: string; default_link_slug?: string | null },
+): string {
+  if (!partner.referral_handle) return "";
+  const shortUrl = partner.default_link_slug ? shortLinkUrl(partner.default_link_slug) : null;
+  return partnerShareUrl({ landingUrl, handle: partner.referral_handle, shortUrl }) ?? "";
 }
 
 /** The one tracking snippet used everywhere in the console. Returns "" when there is no publishable key yet. */

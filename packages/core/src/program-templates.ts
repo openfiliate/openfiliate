@@ -100,8 +100,8 @@ export const PROGRAM_TEMPLATES: readonly ProgramTemplate[] = [
   },
   {
     id: "ecommerce_per_order",
-    name: "E-commerce: 10% per order",
-    description: "10% of each referred order before tax, 30-day cookie, 30-day hold for returns, a promo code for every partner.",
+    name: "E-commerce: 10% of the first order",
+    description: "10% of each new customer's first order before tax, 30-day cookie, 30-day hold for returns, a promo code for every partner.",
     bestFor: "Online stores (Shopify, WooCommerce and others)",
     commission: { calcType: "percentage", rateBps: 1000, recurrenceMode: "one_time" },
     cookieWindowDays: 30,
@@ -114,15 +114,15 @@ export const PROGRAM_TEMPLATES: readonly ProgramTemplate[] = [
     commissionBasis: "net_excl_tax",
     coupons: { autoIssueCouponOnApprove: true, autoCouponTemplate: "{HANDLE}10", doubleSidedEnabled: true, buyerDiscountPercent: 10, buyerDiscountLabel: "10% off your order" },
     onboarding: {
-      heroTitle: "Earn 10% on every order you send to {{brand}}",
-      heroIntro: "Get your own link and discount code, and earn 10% of every order your followers place at {{brand}}.",
-      features: ["10% per referred order", "Your own discount code for followers", "30-day cookie"],
+      heroTitle: "Earn 10% when you send new customers to {{brand}}",
+      heroIntro: "Get your own link and discount code, and earn 10% of each new customer's first order at {{brand}}.",
+      features: ["10% of each new customer's first order", "Your own discount code for followers", "30-day cookie"],
     },
   },
   {
     id: "creator_coupon",
     name: "Creators & influencers: code first",
-    description: "Each approved creator gets a code that gives followers 15% off and earns 15% per order; codes win over links. Applications are reviewed.",
+    description: "Each approved creator gets a code that gives followers 15% off and earns 15% of each new customer's first order; codes win over links. Applications are reviewed.",
     bestFor: "Brands working with YouTube, TikTok, Instagram and podcast creators",
     commission: { calcType: "percentage", rateBps: 1500, recurrenceMode: "one_time" },
     cookieWindowDays: 30,
@@ -136,8 +136,8 @@ export const PROGRAM_TEMPLATES: readonly ProgramTemplate[] = [
     coupons: { autoIssueCouponOnApprove: true, autoCouponTemplate: "{HANDLE}15", doubleSidedEnabled: true, buyerDiscountPercent: 15, buyerDiscountLabel: "15% off with a creator's code" },
     onboarding: {
       heroTitle: "Partner with {{brand}} as a creator",
-      heroIntro: "Get a personal code that gives your followers 15% off, and earn 15% of every order placed with it.",
-      features: ["Personal discount code", "15% per order", "Monthly payouts"],
+      heroIntro: "Get a personal code that gives your followers 15% off, and earn 15% of each new customer's first order placed with it.",
+      features: ["Personal discount code", "15% of each new customer's first order", "Monthly payouts"],
     },
   },
   {

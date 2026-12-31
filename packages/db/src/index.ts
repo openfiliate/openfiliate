@@ -4,6 +4,14 @@ export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schem
 export * from "./types.js";
 export { ledgerIntent, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resumeLedgerIntents, type LedgerIntent, type LedgerPoster } from "./ledger-intents.js";
 export { PARTNER_COMMISSION_TOTAL_SQL, partnerCommissionTotal } from "./partner-commission-total.js";
+export {
+  SHARE_SLUG_SQL,
+  insertDefaultReferralLink,
+  isReservedPartnerHandle,
+  isShortSlugUnavailable,
+  partnerDefaultSlug,
+  pickAvailableShortSlug,
+} from "./short-slugs.js";
 export { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema };
 
 export type D1Queryable = Pick<D1Database, "prepare" | "batch">;

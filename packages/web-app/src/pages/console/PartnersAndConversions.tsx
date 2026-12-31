@@ -463,7 +463,7 @@ export function PartnersTab({
     { header: "Name", accessor: (r) => r.display_name },
     { header: "Email", accessor: (r) => r.email },
     { header: "Handle", accessor: (r) => r.referral_handle },
-    { header: "Referral Link", accessor: (r) => buildReferralLink(program?.primary_landing_url, r.referral_handle) },
+    { header: "Referral Link", accessor: (r) => buildReferralLink(program?.primary_landing_url, r) },
     { header: "Status", accessor: (r) => r.status },
     { header: "Group", accessor: (r) => (r.group_id ? (groupNameById.get(r.group_id) ?? "") : "") },
     { header: "On Hold", accessor: (r) => formatMoney(r.pending_minor ?? 0, currency) },
@@ -539,7 +539,7 @@ export function PartnersTab({
       header: t("common.actions"),
       cell: (i) => {
         const aff = i.row.original;
-        const referralLink = buildReferralLink(program?.primary_landing_url, aff.referral_handle);
+        const referralLink = buildReferralLink(program?.primary_landing_url, aff);
         const canWrite = rbac.canWriteAffiliates;
         return (
           <div className="of-row" style={{ gap: 6, flexWrap: "nowrap" }} onClick={(e) => e.stopPropagation()}>

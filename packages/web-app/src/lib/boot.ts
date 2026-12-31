@@ -171,3 +171,10 @@ export function majorToMinor(major: number | string | null | undefined, currency
   if (!Number.isFinite(num)) return 0;
   return Math.round(num * getCurrencyMinorFactor(currency));
 }
+
+/** A short link as partners share it. */
+export function shortLinkUrl(slug: string): string {
+  const boot = getBootConfig() as ReturnType<typeof getBootConfig> & { shortLinkCleanPaths?: boolean };
+  const origin = boot.shortLinkOrigin || (typeof window !== "undefined" ? window.location.origin : "");
+  return `${origin}${boot.shortLinkCleanPaths ? "" : "/r"}/${encodeURIComponent(slug)}`;
+}

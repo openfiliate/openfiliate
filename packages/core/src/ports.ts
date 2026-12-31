@@ -197,6 +197,11 @@ export interface EmailDeliveryPort {
    * Partner emails link here; never the brand's marketing site.
    */
   resolvePartnerPortalUrl?(orgId: string, programId: string): Promise<string | null>;
+  /**
+   * Optional: what a program's short links start with, without the slug (Cloud: `https://go.openfiliate.com`
+   * or the workspace's own short domain). Without it they are `/r/<slug>` on the portal's host.
+   */
+  resolveShortLinkBase?(orgId: string, programId: string): Promise<string | null>;
 }
 
 export interface ClickTelemetryPoint {

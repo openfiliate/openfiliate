@@ -54,6 +54,8 @@ import {
   isSafeOutboundWebhookUrl,
   markTrustedInternalRequest,
   OpenFiliateService,
+  insertDefaultReferralLink,
+  partnerDefaultSlug,
   SCHEDULED_PAYOUT_ACTOR_ID,
   recordWorkflowRunFinish,
   recordWorkflowRunStart,
@@ -317,12 +319,16 @@ export class PartnerLifecycleWorkflow extends WorkflowEntrypoint<
           );
           code = created.code;
         }
-        await this.env.DB.prepare(
-          `INSERT OR IGNORE INTO referral_links (id, org_id, program_id, affiliate_id, short_slug, destination_url, link_mode, created_at)
-           VALUES (?, 'org_default', ?, ?, ?, ?, 'direct', ?)`,
-        )
-          .bind(createId("lnk"), programId, affiliateId, loaded.aff.referral_handle, loaded.prog.primary_landing_url, Date.now())
-          .run();
+        if (!(await partnerDefaultSlug(this.env.DB, "org_default", affiliateId))) {
+          await insertDefaultReferralLink(this.env.DB, {
+            orgId: "org_default",
+            programId,
+            affiliateId,
+            slugBase: loaded.aff.referral_handle,
+            destinationUrl: loaded.prog.primary_landing_url,
+            now: Date.now(),
+          });
+        }
         return code;
       });
       await recordWorkflowRunStep(this.env.DB, runId, {
@@ -337,7 +343,7 @@ export class PartnerLifecycleWorkflow extends WorkflowEntrypoint<
       await step.do("send-welcome-email", async () => {
         const ports = createSingleTenantPorts(this.env);
         const service = new OpenFiliateService(this.env, ports);
-        const referralUrl = `${loaded.prog.primary_landing_url}${loaded.prog.primary_landing_url.includes("?") ? "&" : "?"}via=${loaded.aff.referral_handle}`;
+        const referralUrl = await service.partnerReferralUrl(this.env.DB, "org_default", loaded.prog, loaded.aff, portalOrigin ?? "");
         const mail = renderPartnerApprovedEmail(
           {
             brandName: loaded.prog.name,

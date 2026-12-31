@@ -97,6 +97,8 @@ import {
   systemTenantContext,
   isMissingSchemaError,
   nullIfMissingSchema,
+  appStoreOf,
+  partnerShareUrl,
 } from "@openfiliate/core";
 import {
   deliverPartnerPostback,
@@ -141,7 +143,7 @@ import {
   type NormalizedBillingEvent,
 } from "@openfiliate/integrations";
 import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
-import { insertDefaultReferralLink } from "./short-slugs.js";
+import { insertDefaultReferralLink, partnerDefaultSlug } from "./short-slugs.js";
 import { normalizeCustomHostname } from "./validation.js";
 
 /**
@@ -1092,6 +1094,30 @@ export class OpenFiliateService {
   }
 
   /**
+   * The link a partner shares, as written in emails, events and API answers: the landing page with
+   * `?via=<handle>`, or the partner's short link when the landing page is an app store page (stores
+   * ignore `via`). `portalUrl` is the partner's portal: its host also serves `/r/<slug>`.
+   */
+  async partnerReferralUrl(
+    db: D1Database,
+    orgId: string,
+    program: { id: string; primary_landing_url: string },
+    affiliate: { id: string; referral_handle: string },
+    portalUrl: string,
+  ): Promise<string> {
+    const landingUrl = program.primary_landing_url;
+    let shortUrl: string | null = null;
+    if (appStoreOf(landingUrl)) {
+      const slug = await partnerDefaultSlug(db, orgId, affiliate.id);
+      const email = this.ports.email;
+      const hostBase = email?.resolveShortLinkBase ? await email.resolveShortLinkBase(orgId, program.id).catch(() => null) : null;
+      const base = hostBase ?? (URL.canParse(portalUrl) ? `${new URL(portalUrl).origin}/r` : null);
+      if (slug && base) shortUrl = `${base.replace(/\/+$/, "")}/${encodeURIComponent(slug)}`;
+    }
+    return partnerShareUrl({ landingUrl, handle: affiliate.referral_handle, shortUrl }) ?? landingUrl;
+  }
+
+  /**
    * One place that decides what a webhook delivery result does to its endpoint:
    * - success resets the failure count and resumes an endpoint we paused automatically (never one
    *   the merchant turned off);
@@ -1533,8 +1559,9 @@ export class OpenFiliateService {
           await db.prepare("DELETE FROM partner_onboarding_emails WHERE affiliate_id = ? AND step = ?").bind(a.id, s.step).run().catch(() => {});
           continue;
         }
-        const landing = a.primary_landing_url ?? "";
-        const referralUrl = landing ? `${landing}${landing.includes("?") ? "&" : "?"}via=${a.referral_handle}` : portalUrl;
+        const referralUrl = a.primary_landing_url
+          ? await this.partnerReferralUrl(db, a.org_id, { id: a.program_id, primary_landing_url: a.primary_landing_url }, a, portalUrl)
+          : portalUrl;
         const mail = renderPartnerOnboardingEmail(
           {
             brandName: a.program_name,
@@ -8513,12 +8540,13 @@ export class OpenFiliateService {
       }
     }
 
-    const referralUrl = `${program.primary_landing_url}${program.primary_landing_url.includes("?") ? "&" : "?"}via=${aff.referral_handle}`;
+    const partnerPortal = await this.partnerPortalUrl(ctx.orgId, program, { portalOrigin });
+    const referralUrl = await this.partnerReferralUrl(db, ctx.orgId, program, aff, partnerPortal);
     if (!options?.suppressWelcomeEmail) {
       const email = renderPartnerApprovedEmail(
         {
           brandName: program.name,
-          portalUrl: await this.partnerPortalUrl(ctx.orgId, program, { portalOrigin }),
+          portalUrl: partnerPortal,
           locale: normalizeLocale(aff.preferred_locale ?? guardrails?.default_locale),
           i18nOverrides: parseCustomI18nOverridesJson(guardrails?.i18n_overrides_json),
         },
@@ -8707,7 +8735,7 @@ export class OpenFiliateService {
 
     // Stored live-stream event bodies may still name the partner: drop them.
     await this.purgeStoredStreamEvents(ctx.orgId);
-    await this.writeAuditLog(db, ctx.orgId, "merchant_user", "privacy_officer", "affiliate.gdpr_erased", "affiliate", affiliateId, owed);
+    await this.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "privacy_officer", "affiliate.gdpr_erased", "affiliate", affiliateId, owed);
   }
 
   /**

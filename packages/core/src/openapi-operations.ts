@@ -634,7 +634,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "secret",
     scope: "programs:read",
     responses: {
-      "200": { description: "`aiAvailable`: whether POST …/landing-page/draft works on this deployment", schema: obj({ data: ref("LandingPage"), aiAvailable: bool() }, ["data", "aiAvailable"]) },
+      "200": { description: "`aiAvailable`: whether POST …/landing-page/draft works on this deployment. `commissionSummary`: the reward the page shows, from the program's default commission rule (null without one)", schema: obj({ data: ref("LandingPage"), aiAvailable: bool(), commissionSummary: nullable(str()), currency: str() }, ["data", "aiAvailable", "commissionSummary", "currency"]) },
       "404": notFound,
     },
   },

@@ -40,6 +40,7 @@ export interface PartnerDrawerAffiliateItem {
   display_name: string;
   email: string;
   referral_handle: string;
+  default_link_slug?: string | null;
   status: string;
   rejection_reason?: string | null;
   group_id: string | null;
@@ -267,7 +268,7 @@ export function PartnerDetailDrawer({
   const partnerTax = (taxProfilesQuery.data?.data ?? []).find((tp) => tp.affiliate_id === partner.id) ?? null;
   const partnerFlags = (fraudFlagsQuery.data?.data ?? []).filter((ff) => ff.affiliate_id === partner.id);
   const shortOrigin = boot.shortLinkOrigin || (typeof window !== "undefined" ? window.location.origin : "");
-  const referralLink = buildReferralLink(program?.primary_landing_url, partner.referral_handle);
+  const referralLink = buildReferralLink(program?.primary_landing_url, partner);
   const canWrite = rbac.canWriteAffiliates;
   const totalClicks = partnerLinks.reduce((sum, l) => sum + Number(l.clicks_count ?? 0), 0);
 

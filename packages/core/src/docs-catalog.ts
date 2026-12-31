@@ -222,8 +222,8 @@ export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
           rows: [
             ["SaaS: 20% recurring for 12 months (`saas_recurring`)", "20% of each payment for 12 payments, 60-day click window, 30-day refund wait, monthly payouts"],
             ["SaaS: 30% of the first payment (`saas_one_time`)", "30% of the first payment, 60-day click window, 30-day refund wait, monthly payouts"],
-            ["E-commerce: 10% per order (`ecommerce_per_order`)", "10% of the order before tax, 30-day click window, a promo code for every partner, 10% off for referred customers"],
-            ["Creators & influencers: code first (`creator_coupon`)", "15% per order, codes win over links, 15% off for followers, applications reviewed"],
+            ["E-commerce: 10% of the first order (`ecommerce_per_order`)", "10% of each new customer's first order before tax, 30-day click window, a promo code for every partner, 10% off for referred customers"],
+            ["Creators & influencers: code first (`creator_coupon`)", "15% of each new customer's first order, codes win over links, 15% off for followers, applications reviewed"],
             ["B2B referrals: flat bounty (`b2b_bounty`)", "A fixed 500 per paying customer, 90-day click window, 60-day refund wait, the first referrer is credited, partners reviewed"],
             ["Customer referrals: give 20%, get a reward (`two_sided_referral`)", "A fixed 20 per new customer, 20% off for referred friends, anyone can join"],
           ],
@@ -919,6 +919,7 @@ if (res.valid) {
         heading: "Redeem In-App Creator Codes & Present Discounted Offerings",
         paragraphs: [
           "Add an \"Enter Creator Code\" field to your onboarding or paywall screen. Redeeming a code (`POST /v1/sdk/coupons/redeem` with your publishable key, or `redeemCoupon` in the SDKs) checks the code's limits, binds the user for future renewals, and returns the exact StoreKit 2 promotional offer ID, Google Play offer tag, and RevenueCat offering key to unlock.",
+          "When a program's landing page is an App Store or Google Play page, partners share their short link instead of a `?via=` link, because the stores ignore `via`. The short link counts the click and shows a page with the partner's promo code to copy, then opens the store. The sale is credited when the buyer redeems the code in your app.",
         ],
         codeTabs: [
           {

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { CurrencyAmountInput } from "./ConsolePrimitives";
 
 type T = (key: string, vars?: Record<string, string | number>, fallback?: string) => string;
 
@@ -148,13 +149,15 @@ export function LandingPageEditor({
   type Page = LandingPageData & { enabled: boolean };
   const [page, setPage] = useState<Page | null>(null);
   const [aiAvailable, setAiAvailable] = useState(false);
+  const [terms, setTerms] = useState<{ reward: string | null; currency: string }>({ reward: null, currency: "USD" });
   const [busy, setBusy] = useState(false);
   const base = `/v1/programs/${encodeURIComponent(programId)}/landing-page`;
   React.useEffect(() => {
-    apiFetch<{ data: Page; aiAvailable: boolean }>(base)
+    apiFetch<{ data: Page; aiAvailable: boolean; commissionSummary?: string | null; currency?: string }>(base)
       .then((r) => {
         setPage(r.data);
         setAiAvailable(r.aiAvailable);
+        setTerms({ reward: r.commissionSummary ?? null, currency: r.currency ?? "USD" });
       })
       .catch(() => setPage(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,6 +222,15 @@ export function LandingPageEditor({
           "Shown above the partner sign-up form. Rewards are taken from your commission settings automatically. Plain text only.",
         )}
       </p>
+      {terms.reward && (
+        <p role="note" style={{ margin: 0, fontSize: 13 }} data-testid="landing-reward-note">
+          {t(
+            "programLanding.rewardNote",
+            { reward: terms.reward },
+            "Shown to partners as the reward, from your commission settings: {{reward}}. Make sure your title and introduction say the same.",
+          )}
+        </p>
+      )}
       {field(
         t("programLanding.fieldLabel", undefined, "Small label"),
         <input className="of-input" maxLength={40} disabled={!canWrite} value={page.hero.label} onChange={(e) => setPage({ ...page, hero: { ...page.hero, label: valueOf(e) } })} />,
@@ -254,15 +266,13 @@ export function LandingPageEditor({
           {t("programLanding.fieldCalculator", undefined, "Show an earnings calculator")}
         </label>
         <label className="of-row" style={{ gap: 6, fontSize: 13 }}>
-          {t("programLanding.fieldAverageSale", undefined, "Average sale (minor units, e.g. 4900 = 49.00)")}
-          <input
-            className="of-input"
-            type="number"
-            min={0}
+          {t("programLanding.fieldAverageSale", undefined, "Average sale")} ({terms.currency})
+          <CurrencyAmountInput
             style={{ width: 120 }}
             disabled={!canWrite}
-            value={page.calculator.averageSaleMinor || ""}
-            onChange={(e) => setPage({ ...page, calculator: { ...page.calculator, averageSaleMinor: Math.max(0, Math.round(Number(valueOf(e)) || 0)) } })}
+            currency={terms.currency}
+            valueMinor={page.calculator.averageSaleMinor}
+            onChangeMinor={(averageSaleMinor) => setPage({ ...page, calculator: { ...page.calculator, averageSaleMinor } })}
           />
         </label>
       </div>

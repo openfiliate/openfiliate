@@ -1,4 +1,6 @@
 import type { CommissionRuleRecord } from "./commissions.js";
+import { getLocaleDefinition } from "./i18n.js";
+import { termsTextFor } from "./partner-terms-text.js";
 
 /**
  * Plain-language commission terms and payout timing for partners, derived only from the
@@ -55,52 +57,47 @@ export function commissionDaysToMonths(days: number): number {
   return Math.max(1, Math.round(days / AVG_MONTH_DAYS + 0.5));
 }
 
-const pct = (bps: number) => {
-  const v = bps / 100;
-  return Number.isInteger(v) ? `${v}%` : `${v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
-};
-
-const period = (days: number) => {
-  const months = days >= 15 ? commissionDaysToMonths(days) : 0;
-  return months >= 1 ? `${months} month${months === 1 ? "" : "s"}` : `${days} days`;
-};
-
-/** e.g. "20% of each payment for 12 months" / "$50 per new customer" / "20% of the first payment". */
+/**
+ * The terms in one sentence, in the reader's language (English by default): "20% of each payment for
+ * 12 months", "$50 per new customer", "20 % der ersten Zahlung".
+ */
 export function describeCommissionTerms(
   terms: PartnerCommissionTerms | null,
   formatMoney: (minor: number) => string,
+  locale?: string | null,
 ): string | null {
   if (!terms) return null;
+  const text = termsTextFor(locale);
+  const { intlLocale } = getLocaleDefinition(locale);
+  const pct = (bps: number) => new Intl.NumberFormat(intlLocale, { style: "percent", maximumFractionDigits: 2 }).format(bps / 10_000);
+  const unit = (n: number, name: "month" | "day") => new Intl.NumberFormat(intlLocale, { style: "unit", unit: name, unitDisplay: "long" }).format(n);
+  const period = (days: number) => (days >= 15 ? unit(commissionDaysToMonths(days), "month") : unit(days, "day"));
+
+  const rate = () => {
+    const once = terms.recurrenceMode === "one_time";
+    const flat = formatMoney(terms.flatAmountMinor);
+    if (once && terms.calcType === "flat") return text.perCustomer(flat);
+    const share = once ? text.first(pct(terms.initialRateBps)) : text.each(pct(terms.initialRateBps));
+    // The fixed part of a mixed reward is paid once per customer, the percentage on every payment.
+    const base =
+      terms.calcType === "flat" ? text.perSale(flat) : terms.calcType === "hybrid" && terms.flatAmountMinor > 0 ? `${text.perCustomer(flat)} + ${share}` : share;
+    if (once) return base;
+    const renewal =
+      terms.calcType !== "flat" && terms.renewalRateBps > 0 && terms.renewalRateBps !== terms.initialRateBps
+        ? text.renewal(pct(terms.initialRateBps), pct(terms.renewalRateBps))
+        : "";
+    const capped = terms.recurrenceMode === "recurring_capped";
+    if (capped && terms.maxRecurringPayments) return `${base}${text.forPayments(terms.maxRecurringPayments)}${renewal}`;
+    if (capped && terms.maxRecurringDays) return `${base}${text.forPeriod(period(terms.maxRecurringDays))}${renewal}`;
+    return `${base}${text.lifetime}${renewal}`;
+  };
   const later =
     terms.laterRateBps != null && terms.laterRateAfterDays != null && terms.recurrenceMode !== "one_time" && terms.calcType !== "flat"
-      ? `, ${pct(terms.laterRateBps)} after ${period(terms.laterRateAfterDays)}`
+      ? text.later(pct(terms.laterRateBps), period(terms.laterRateAfterDays))
       : "";
-  const minimum = terms.minCustomerRevenueMinor ? `, once the customer has paid ${formatMoney(terms.minCustomerRevenueMinor)}` : "";
-  const limit = terms.maxCommissionPerPartnerMinor != null ? `, up to ${formatMoney(terms.maxCommissionPerPartnerMinor)} in total` : "";
-  return `${describeRate(terms, formatMoney)}${later}${minimum}${limit}`;
-}
-
-function describeRate(terms: PartnerCommissionTerms, formatMoney: (minor: number) => string): string {
-  const base =
-    terms.calcType === "flat"
-      ? `${formatMoney(terms.flatAmountMinor)} per sale`
-      : terms.calcType === "hybrid"
-        ? `${formatMoney(terms.flatAmountMinor)} + ${pct(terms.initialRateBps)} of each payment`
-        : `${pct(terms.initialRateBps)} of each payment`;
-  if (terms.recurrenceMode === "one_time") {
-    return terms.calcType === "flat" ? `${formatMoney(terms.flatAmountMinor)} per new customer` : `${pct(terms.initialRateBps)} of the first payment`;
-  }
-  const renewalNote =
-    terms.calcType !== "flat" && terms.renewalRateBps > 0 && terms.renewalRateBps !== terms.initialRateBps
-      ? ` (${pct(terms.initialRateBps)} first payment, then ${pct(terms.renewalRateBps)})`
-      : "";
-  if (terms.recurrenceMode === "recurring_capped") {
-    if (terms.maxRecurringPayments) return `${base} for up to ${terms.maxRecurringPayments} payments${renewalNote}`;
-    if (terms.maxRecurringDays) {
-      return `${base} for ${period(terms.maxRecurringDays)}${renewalNote}`;
-    }
-  }
-  return `${base} for as long as the customer stays${renewalNote}`;
+  const minimum = terms.minCustomerRevenueMinor ? text.minimum(formatMoney(terms.minCustomerRevenueMinor)) : "";
+  const limit = terms.maxCommissionPerPartnerMinor != null ? text.limit(formatMoney(terms.maxCommissionPerPartnerMinor)) : "";
+  return `${rate()}${later}${minimum}${limit}`;
 }
 
 export type PayoutScheduleFrequency = "manual" | "weekly" | "monthly_1st" | "instant_on_request";

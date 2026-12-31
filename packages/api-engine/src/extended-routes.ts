@@ -15,8 +15,9 @@ import {
 import { afterBrandSignIn } from "./brand-sign-in-alert.js";
 import { loadInviteTerms, loadPartnerEmailBrand } from "./partner-email-brand.js";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
-import { isReservedPartnerHandle, insertDefaultReferralLink } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
+import { publicDefaultRule } from "./public-terms.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 import {
   isEdgeRequest,
@@ -51,6 +52,7 @@ import {
   escapeCsvCell,
   escapeHtml,
   extractIpSubnet,
+  formatLocalizedMoney,
   formatMinorCurrency,
   moneyAmountInputError,
   generateBrandThemeTokens,
@@ -105,6 +107,9 @@ import {
   summarizePayoutDestination,
   portalSessionRevoked,
   nullIfMissingSchema,
+  appStoreOf,
+  defaultLinkMode,
+  partnerShareUrl,
 } from "@openfiliate/core";
 import { isOwnCreativeFileKey, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
@@ -193,6 +198,18 @@ export interface ExtendedRouteHelpers {
   >;
   setAuthenticatedActor?: (req: Request, actor: AuthenticatedActor) => void;
   getAuthenticatedActor?: (req: Request) => AuthenticatedActor | undefined;
+}
+
+/** For audit entries of an edit: the stored values of the fields the request changes, under the request's names. */
+export function valuesBefore(body: object, row: object): Record<string, unknown> {
+  const stored = row as Record<string, unknown>;
+  const before: Record<string, unknown> = {};
+  for (const key of Object.keys(body)) {
+    const column = key.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
+    if (column in stored) before[key] = stored[column];
+    else if (`${column}_json` in stored) before[key] = stored[`${column}_json`];
+  }
+  return before;
 }
 
 /**
@@ -1142,7 +1159,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     let signupBodyClone: { email?: string; name?: string } | null = null;
 
     if (isEmailSignup && !externalAuthVerifier) {
-      signupBodyClone = (await c.req.raw.clone().json().catch(() => ({}))) as { email?: string; name?: string };
+      signupBodyClone = ((await c.req.raw.clone().json().catch(() => null)) ?? {}) as { email?: string; name?: string };
       // Only console members count: a sign-in user row with no member (a refused Google sign-in, a
       // partner) must never lock the instance out of its first-owner setup.
       const countRow = await db
@@ -2788,8 +2805,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         body.name ?? existing.name,
         body.status ?? existing.status,
         body.primaryLandingUrl ?? existing.primary_landing_url,
-        body.iosAppStoreUrl !== undefined ? body.iosAppStoreUrl : existing.ios_app_store_url,
-        body.androidPlayStoreUrl !== undefined ? body.androidPlayStoreUrl : existing.android_play_store_url,
+        // A landing page on an app store also is that store's address, unless one is set.
+        body.iosAppStoreUrl !== undefined
+          ? body.iosAppStoreUrl
+          : (existing.ios_app_store_url ?? (appStoreOf(body.primaryLandingUrl) === "ios" ? body.primaryLandingUrl! : null)),
+        body.androidPlayStoreUrl !== undefined
+          ? body.androidPlayStoreUrl
+          : (existing.android_play_store_url ?? (appStoreOf(body.primaryLandingUrl) === "android" ? body.primaryLandingUrl! : null)),
         body.cookieWindowDays ?? existing.cookie_window_days,
         body.holdWindowDays ?? existing.hold_window_days,
         body.minPayoutMinor ?? existing.min_payout_minor,
@@ -2968,7 +2990,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       }
     }
 
-    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "program.updated", "program", id, body);
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "program.updated", "program", id, { ...body, before: valuesBefore(body, existing) });
 
     // Pausing, closing or reopening the whole program changes what partners earn: tell them.
     // (Paused/archived programs also drop out of the public marketplace automatically.)
@@ -3242,16 +3264,21 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ctx.orgId,
       )
       .run();
-    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "commission_rule.updated", "commission_rule", ruleId, body);
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "commission_rule.updated", "commission_rule", ruleId, { ...body, before: valuesBefore(body, existing) });
     return c.json({ data: await db.prepare("SELECT * FROM commission_rules WHERE id = ?").bind(ruleId).first() });
   });
 
   app.delete("/v1/programs/:id/commission-rules/:ruleId", async (c) => {
-    const { ctx, db } = await initRequest(c.req.raw);
-    await db
-      .prepare("DELETE FROM commission_rules WHERE id = ? AND program_id = ? AND org_id = ?")
-      .bind(c.req.param("ruleId"), c.req.param("id"), ctx.orgId)
-      .run();
+    const { ctx, db, service } = await initRequest(c.req.raw);
+    const ruleId = c.req.param("ruleId");
+    const removed = await db
+      .prepare("DELETE FROM commission_rules WHERE id = ? AND program_id = ? AND org_id = ? RETURNING *")
+      .bind(ruleId, c.req.param("id"), ctx.orgId)
+      .first<Record<string, unknown>>();
+    // What partners earn changed: keep who removed the rule and what it said.
+    if (removed) {
+      await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "commission_rule.deleted", "commission_rule", ruleId, { before: removed });
+    }
     return c.json({ deleted: true });
   });
 
@@ -4185,14 +4212,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       }
       if (cleaned !== existing.short_slug) {
         // A deleted link's slug stays reserved (retired_short_slugs), like a live one.
-        const dup = await db
-          .prepare(
-            "SELECT id FROM referral_links WHERE org_id = ? AND short_slug = ? AND id != ? UNION ALL SELECT org_id FROM retired_short_slugs WHERE org_id = ? AND short_slug = ? LIMIT 1",
-          )
-          .bind(ctx.orgId, cleaned, linkId, ctx.orgId, cleaned)
-          .first<{ id: string }>()
-          .catch(() => null);
-        if (dup) {
+        if (await isShortSlugUnavailable(db, ctx.orgId, cleaned, linkId)) {
           return c.json({ error: { code: "slug_taken", message: `Short slug /${cleaned} is already in use` } }, 409);
         }
         nextSlug = cleaned;
@@ -6642,14 +6662,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     } catch {
       return c.json({ error: { code: "invalid_destination_url", message: "Malformed destination URL" } }, 400);
     }
-    const existingLink = await db
-      .prepare(
-        "SELECT id FROM referral_links WHERE org_id = ? AND short_slug = ? UNION ALL SELECT org_id FROM retired_short_slugs WHERE org_id = ? AND short_slug = ? LIMIT 1",
-      )
-      .bind(claims.orgId, cleanSlug, claims.orgId, cleanSlug)
-      .first()
-      .catch(() => null);
-    if (existingLink) {
+    if (await isShortSlugUnavailable(db, claims.orgId, cleanSlug)) {
       return c.json({ error: { code: "slug_taken", message: `Short link '/${cleanSlug}' is already in use` } }, 409);
     }
     const id = createId("lnk");
@@ -6665,7 +6678,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         claims.sub,
         cleanSlug,
         cleanDestUrl,
-        body.linkMode ?? "direct",
+        body.linkMode ?? defaultLinkMode(cleanDestUrl),
         body.defaultSub1 ?? null,
         Date.now(),
       )
@@ -7709,7 +7722,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .bind(programId, ctx.orgId, nextDefaultLocale, overridesJson, now, body.i18nOverrides !== undefined ? 1 : 0)
       .run();
 
-    await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "program.i18n_updated", "program", programId, {
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "program.i18n_updated", "program", programId, {
       defaultLocale: nextDefaultLocale,
     });
     const saved = await db
@@ -7986,7 +7999,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(body.clickRetentionMonths, programId, ctx.orgId)
         .run();
     }
-    await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "program.guardrails_updated", "program", programId, body);
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "program.guardrails_updated", "program", programId, body);
     return c.json({
       data: guardrailsWithoutSecret(await db.prepare("SELECT * FROM program_guardrails WHERE program_id = ?").bind(programId).first<Record<string, unknown>>()),
     });
@@ -9003,14 +9016,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           .bind(ctx.orgId)
           .first<PublicProgramLookupRow>();
     if (!prog) return c.json({ data: null });
-    const rule = await db
-      .prepare(
-        // A rate for some countries only is never shown as everyone's.
-        "SELECT * FROM commission_rules WHERE program_id = ? AND scope_type = 'program_default' AND active = 1 AND country_codes_json IS NULL ORDER BY priority DESC LIMIT 1",
-      )
-      .bind(prog.id)
-      .first<CommissionRuleRow>()
-      .catch(() => null);
+    const rule = await publicDefaultRule(db, prog.id);
     // Partners see only the program's real terms; nothing is invented when a value isn't set.
     const publicCurrency = (prog as { currency?: string }).currency ?? "USD";
     const publicTerms = rule ? commissionTermsOf(toCommissionRule(rule)) : null;
@@ -9028,6 +9034,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         i18n_overrides_json?: string | null;
       }>()
       .catch(() => null);
+    const termsLocale = resolveRequestLocale(c.req.raw, guard?.default_locale).locale;
     return c.json({
       data: {
         ...prog,
@@ -9039,7 +9046,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         defaultRatePct: rule && rule.calc_type !== "flat" ? (rule.initial_rate_bps ?? 0) / 100 : null,
         recurrenceMode: rule?.recurrence_mode ?? null,
         commissionTerms: publicTerms,
-        commissionSummary: describeCommissionTerms(publicTerms, (minor) => formatMinorCurrency(minor, publicCurrency)),
+        commissionSummary: describeCommissionTerms(publicTerms, (minor) => formatLocalizedMoney(minor, publicCurrency, termsLocale), termsLocale),
         buyerDiscountLabel: guard?.buyer_discount_label ?? null,
         customSignupFields: guard?.custom_signup_fields_json ? JSON.parse(guard.custom_signup_fields_json) : [],
         defaultLocale: normalizeLocale(guard?.default_locale),
@@ -9348,7 +9355,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       if (storedKey && bindings.ASSETS_R2) await bindings.ASSETS_R2.delete(storedKey).catch(() => {});
       throw err;
     }
-    await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "creative.uploaded", "creative", id, {
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "creative.uploaded", "creative", id, {
       r2Key: storedKey,
       bytes: bytes.byteLength,
     });
@@ -9545,7 +9552,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         now,
       )
       .run();
-    await service.writeAuditLog(db, ctx.orgId, "merchant_user", "console", "campaign.created", "campaign", id, body);
+    await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "campaign.created", "campaign", id, body);
     return c.json({ data: await db.prepare("SELECT * FROM creator_campaigns WHERE id = ?").bind(id).first() }, 201);
   });
 
@@ -13075,11 +13082,14 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const envMode = claims.envMode ?? (aff.env_mode === "test" ? "test" : "live");
     const bal = await service.getLedgerDO(claims.orgId, prog.id, envMode).getAffiliateBalance(aff.id, prog.currency);
     const origin = new URL(c.req.url).origin;
+    const shortUrl = `${origin}/r/${link?.short_slug ?? aff.referral_handle}`;
     return c.json({
       program: { id: prog.id, name: prog.name, currency: prog.currency },
       advocate: { id: aff.id, displayName: aff.display_name, referralHandle: aff.referral_handle },
-      referralUrl: `${prog.primary_landing_url}${prog.primary_landing_url.includes("?") ? "&" : "?"}via=${aff.referral_handle}`,
-      shortUrl: `${origin}/r/${link?.short_slug ?? aff.referral_handle}`,
+      referralUrl:
+        partnerShareUrl({ landingUrl: prog.primary_landing_url, handle: aff.referral_handle, shortUrl: link ? shortUrl : null }) ??
+        prog.primary_landing_url,
+      shortUrl,
       couponCode: cpn?.code ?? null,
       discountLabel: cpn?.buyer_discount_label ?? null,
       stats: {

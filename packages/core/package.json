@@ -16,6 +16,10 @@
       "types": "./src/i18n.ts",
       "import": "./src/i18n.ts"
     },
+    "./store-links": {
+      "types": "./src/store-links.ts",
+      "import": "./src/store-links.ts"
+    },
     "./docs": {
       "types": "./src/docs-catalog.ts",
       "import": "./src/docs-catalog.ts"

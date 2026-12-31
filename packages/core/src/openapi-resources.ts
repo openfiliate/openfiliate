@@ -65,6 +65,7 @@ export const OPENAPI_RESOURCE_SCHEMAS: Record<string, Schema> = {
       has_payout_details: bool("The partner saved where to be paid (details themselves are never returned)."),
       has_2fa: bool("The partner turned on two-factor sign-in."),
       activity: str("How far the partner got: `none` (nobody has opened their link yet), `clicks` (visits but no sale) or `sales`. In list and single-partner reads.", { enum: ["none", "clicks", "sales"] }),
+      default_link_slug: nullable(str("Slug of the short link this partner shares by default (null without one). It can differ from the handle when that slug was taken. In list and single-partner reads.")),
       pending_minor: minor("Balance still in its hold window (list responses)"),
       payable_minor: minor("Balance ready to pay (list responses)"),
       locked_minor: minor("Balance in a payout that is running (list responses)"),

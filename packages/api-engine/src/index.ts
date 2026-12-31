@@ -15,7 +15,7 @@ export {
   type PlatformImportDeps,
 } from "./platform-import.js";
 export { PLATFORM_IMPORT_CONNECTORS, PLATFORM_IMPORT_SOURCES, type PlatformImportSource } from "./platform-import-sources.js";
-export { insertDefaultReferralLink, isShortSlugUnavailable, pickAvailableShortSlug } from "./short-slugs.js";
+export { insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug, pickAvailableShortSlug } from "./short-slugs.js";
 export {
   programRefFromInput,
   resolvePortalProgramRef,

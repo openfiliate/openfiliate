@@ -1142,8 +1142,7 @@ async function finalizeStep(deps: PlatformImportDeps, st: RunState, cursor: stri
         });
         return null;
       }
-      const landing = st.program.primary_landing_url;
-      const referralUrl = `${landing}${landing.includes("?") ? "&" : "?"}via=${a.referral_handle}`;
+      const referralUrl = await deps.service.partnerReferralUrl(db, st.job.org_id, st.program, a, portalUrl);
       const mail = renderPartnerApprovedEmail(
         {
           brandName: st.program.name,

@@ -1,6 +1,17 @@
 import type { Hono } from "hono";
-import { extractReadableText, parseLandingPage, sanitizeLandingPage, type ProgramLandingPage } from "@openfiliate/core";
+import {
+  commissionTermsOf,
+  describeCommissionTerms,
+  extractReadableText,
+  formatLocalizedMoney,
+  parseLandingPage,
+  resolveRequestLocale,
+  sanitizeLandingPage,
+  toCommissionRule,
+  type ProgramLandingPage,
+} from "@openfiliate/core";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
+import { publicDefaultRule } from "./public-terms.js";
 import { isSafeOutboundWebhookUrl } from "./service.js";
 
 /**
@@ -19,9 +30,9 @@ export function registerLandingPageRoutes(
     const { ctx, db, service, bindings } = await initRequest(req);
     if (ctx.restrictedProgramId && ctx.restrictedProgramId !== programId) return null;
     const prog = await db
-      .prepare("SELECT id, name, primary_landing_url FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, name, primary_landing_url, currency FROM programs WHERE id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
-      .first<{ id: string; name: string; primary_landing_url: string | null }>();
+      .first<{ id: string; name: string; primary_landing_url: string | null; currency: string | null }>();
     if (!prog) return null;
     await db.prepare("INSERT OR IGNORE INTO program_guardrails (program_id, org_id, updated_at) VALUES (?, ?, ?)").bind(programId, ctx.orgId, Date.now()).run().catch(() => {});
     return { ctx, db, service, bindings, prog };
@@ -31,8 +42,19 @@ export function registerLandingPageRoutes(
   app.get("/v1/programs/:id/landing-page", async (c) => {
     const r = await load(c.req.raw, c.req.param("id"));
     if (!r) return c.json(notFound, 404);
-    const g = await r.db.prepare("SELECT landing_page_json FROM program_guardrails WHERE program_id = ?").bind(r.prog.id).first<{ landing_page_json: string | null }>();
-    return c.json({ data: parseLandingPage(g?.landing_page_json), aiAvailable: r.service.aiScreeningAvailable() });
+    const [g, rule] = await Promise.all([
+      r.db.prepare("SELECT landing_page_json FROM program_guardrails WHERE program_id = ?").bind(r.prog.id).first<{ landing_page_json: string | null }>(),
+      publicDefaultRule(r.db, r.prog.id),
+    ]);
+    const currency = r.prog.currency || "USD";
+    const { locale } = resolveRequestLocale(c.req.raw);
+    return c.json({
+      data: parseLandingPage(g?.landing_page_json),
+      aiAvailable: r.service.aiScreeningAvailable(),
+      // The reward the page shows under the brand's own texts, so the two can be compared while writing.
+      commissionSummary: describeCommissionTerms(rule ? commissionTermsOf(toCommissionRule(rule)) : null, (minor) => formatLocalizedMoney(minor, currency, locale), locale),
+      currency,
+    });
   });
 
   app.put("/v1/programs/:id/landing-page", async (c) => {

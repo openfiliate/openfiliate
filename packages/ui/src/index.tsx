@@ -248,3 +248,5 @@ export { CustomersPanel, CustomerJourneyView, ConversionPathsReport, formatJourn
 export { BarList, ColumnChart, SegmentedBar, Legend, ChartStyles, formatRate, wilsonInterval, SMALL_SAMPLE, ROLE_COLORS, CHART_SERIES, type ChartRow } from "./components/Charts.js";
 export { FunnelReport, TrackingHealthCard, HistoryLimitNotice, dimensionLabel } from "./components/AnalyticsPanels.js";
 export { ClickRetentionCard } from "./components/CustomerJourney.js";
+// Partner links to app stores: same rules as the server.
+export { appStoreOf, defaultLinkMode, partnerShareUrl, withLinkLabels } from "@openfiliate/core/store-links";

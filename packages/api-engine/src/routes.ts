@@ -51,6 +51,7 @@ import {
   deriveGoogleObfuscatedAccountId,
   encryptField,
   extractIpSubnet,
+  formatLocalizedMoney,
   formatMinorCurrency,
   generateBrandThemeTokens,
   getAgentSkillByName,
@@ -117,6 +118,10 @@ import {
   extractUtmTags,
   nullIfMissingSchema,
   apiErrorHint,
+  defaultLinkMode,
+  partnerShareUrl,
+  readJsonBodyAsObject,
+  parseJsonBodyAsObject,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -128,6 +133,7 @@ import {
   type CommissionRuleRow,
   type CouponRow,
   type ProgramRow,
+  SHARE_SLUG_SQL,
 } from "@openfiliate/db";
 import { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
 import { findRecentDuplicateClick } from "./click-dedupe.js";
@@ -227,7 +233,7 @@ import {
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
-import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug } from "./short-slugs.js";
 import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
 
 export interface GatewayDomainRouteContext {
@@ -949,6 +955,11 @@ export async function runIdempotentWorkflowStart(
 
 export function createOpenFiliateApp(options: CreateEngineOptions) {
   const app = new Hono();
+
+  app.use("*", (c, next) => {
+    readJsonBodyAsObject(c.req);
+    return next();
+  });
 
   // Registers this deployment's data-encryption keys (DATA_ENCRYPTION_KEY) for its signing secret.
   app.use("*", async (c, next) => {
@@ -4293,8 +4304,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         })
         .catch(() => {});
     }
-    const referralUrl = `${program.primary_landing_url}${program.primary_landing_url.includes("?") ? "&" : "?"}via=${aff.referral_handle}`;
     const shortUrl = `${origin}/r/${shortLink?.short_slug ?? aff.referral_handle}`;
+    const referralUrl =
+      partnerShareUrl({ landingUrl: program.primary_landing_url, handle: aff.referral_handle, shortUrl: shortLink ? shortUrl : null }) ??
+      program.primary_landing_url;
     const branding = JSON.parse(program.branding_json || "{}") as { primaryColor?: string };
     // Only what the program actually offers: no default rule advertises no reward, no buyer discount none.
     const commissionLabel: string | null = !defRule
@@ -4410,6 +4423,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(b.locked_minor,0) as locked_minor,
                 COALESCE(b.lifetime_paid_minor,0) as lifetime_paid_minor,
                 (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at,
+                ${SHARE_SLUG_SQL} as default_link_slug,
                 ${PARTNER_ACTIVITY_SQL}
          FROM affiliates a
          LEFT JOIN affiliate_balances_projection b
@@ -4452,6 +4466,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
                 COALESCE(b.locked_minor,0) as locked_minor,
                 COALESCE(b.lifetime_paid_minor,0) as lifetime_paid_minor,
                 (SELECT MAX(pca.accepted_at) FROM partner_contract_acceptances pca WHERE pca.affiliate_id = a.id) as terms_accepted_at,
+                ${SHARE_SLUG_SQL} as default_link_slug,
                 ${PARTNER_ACTIVITY_SQL}
          FROM affiliates a
          LEFT JOIN affiliate_balances_projection b
@@ -5830,7 +5845,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
           body.affiliateId,
           resolvedLinkSlug,
           cleanDestUrl,
-          body.linkMode ?? "direct",
+          body.linkMode ?? defaultLinkMode(cleanDestUrl),
           body.defaultSub1 ?? null,
           Date.now(),
         )
@@ -8370,7 +8385,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
 
     let json: Record<string, unknown>;
     try {
-      json = JSON.parse(rawBody) as Record<string, unknown>;
+      json = parseJsonBodyAsObject(rawBody);
     } catch {
       return c.json({ error: { code: "invalid_json", message: "Webhook payload must be valid JSON" } }, 400);
     }
@@ -10917,7 +10932,9 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         .all()
     ).results;
 
-    const primaryUrl = `${program?.primary_landing_url ?? ""}?via=${aff.referral_handle}`;
+    const primaryUrl = program?.primary_landing_url
+      ? await service.partnerReferralUrl(db, aff.org_id, program, aff, await service.partnerPortalUrl(aff.org_id, program, { fallbackOrigin: new URL(c.req.url).origin }))
+      : "";
     const primaryCode = coupons.find((x) => x.status === "active")?.code ?? "";
     const creatives = rawCreatives
       .filter((a) => {
@@ -11147,13 +11164,10 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
       .bind(aff.id, aff.id, aff.id)
       .first<{ conversions: number; commissions: number; payouts: number }>()
       .catch(() => null);
-    const defaultLinkRow = await db
-      .prepare("SELECT short_slug FROM referral_links WHERE affiliate_id = ? AND LOWER(short_slug) = LOWER(?) LIMIT 1")
-      .bind(aff.id, aff.referral_handle)
-      .first<{ short_slug: string }>()
-      .catch(() => null);
+    const defaultShortLinkSlug = await partnerDefaultSlug(db, aff.org_id, aff.id);
     const commissionTerms = selectedRule ? commissionTermsOf(selectedRule) : null;
-    const commissionSummary = describeCommissionTerms(commissionTerms, (minor) => formatMinorCurrency(minor, portalCurrency));
+    const termsLocale = resolveRequestLocale(c.req.raw, portalGuard?.default_locale).locale;
+    const commissionSummary = describeCommissionTerms(commissionTerms, (minor) => formatLocalizedMoney(minor, portalCurrency, termsLocale), termsLocale);
     const effectiveMinPayoutMinor = portalPayoutSettings.minPayoutMinor;
     const payoutFrequency = portalPayoutSettings.scheduleFrequency;
     const nowMe = Date.now();
@@ -11231,7 +11245,7 @@ ${safeCode ? `<div class="code" id="code" data-code="${safeCode}">${safeCode}</d
         // The partner left the program themselves (they may still set up payouts and withdraw).
         leftProgram: aff.status === "paused" && isPartnerWhoLeftProgram(aff as { left_program_at?: number | null }),
         // Slug of the partner's default short link when it exists (null otherwise).
-        defaultShortLinkSlug: defaultLinkRow?.short_slug ?? null,
+        defaultShortLinkSlug,
         clicksTotal: clicksRow?.total_clicks ?? 0,
         payoutMethodType: effectivePayoutMethod,
         payout_method_type: effectivePayoutMethod,

@@ -94,6 +94,7 @@ import {
   clearStoredAuthState,
   scrubSensitiveUrlParams,
 } from "../lib/auth-client";
+import { appStoreOf, defaultLinkMode, withLinkLabels } from "@openfiliate/ui";
 import { applyBootTheme, formatMoney, getBootConfig } from "../lib/boot";
 import { extractLocaleFromPath, getActiveLocale, useI18n, type CustomI18nOverrides } from "../lib/i18n";
 
@@ -565,6 +566,8 @@ function BrandStripeLinkCard({
   );
 }
 
+const ssoExchanges = new Map<string, Promise<{ token?: string }>>();
+
 export function PortalPage({
   defaultAuthView = "login",
   initialTab = "home",
@@ -605,7 +608,6 @@ export function PortalPage({
   const [inviteToken, setInviteToken] = useState<string>(() => readInitialUrlParam("invite", routeSearch.invite));
   const [ssoToken, setSsoToken] = useState<string>(() => readInitialUrlParam("sso", routeSearch.sso));
   const [resetToken, setResetToken] = useState<string>(() => readInitialUrlParam("reset", routeSearch.reset));
-  const exchangedSsoRef = useRef<string | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     if (routeSearch.invite && routeSearch.invite !== inviteToken) setInviteToken(routeSearch.invite);
@@ -695,15 +697,15 @@ export function PortalPage({
   // Single-use `POST /portal/api/sso/exchange` with token strictly in JSON body (`FE-01`, `IAM-03`)
   useEffect(() => {
     if (!ssoToken || typeof window === "undefined") return;
-    if (exchangedSsoRef.current === ssoToken) return;
-    exchangedSsoRef.current = ssoToken;
     scrubSensitiveUrlParams(["sso"]);
 
     let cancelled = false;
     const sso = ssoToken;
     const existingSession = localStorage.getItem("of_portal_token") ?? "";
-    void confirmSsoAccountSwitch(existingSession, sso)
-      .then((ok) =>
+    // The token works once: a second mount (React StrictMode, hot reload) shares the first one's exchange.
+    const exchange =
+      ssoExchanges.get(sso) ??
+      confirmSsoAccountSwitch(existingSession, sso).then((ok) =>
         ok
           ? rawApiFetch<{ token?: string }>(
               "/portal/api/sso/exchange",
@@ -711,7 +713,9 @@ export function PortalPage({
               { orgId: boot.orgId || "", envMode: "live", bearerToken: "" },
             )
           : ({} as { token?: string }),
-      )
+      );
+    ssoExchanges.set(sso, exchange);
+    void exchange
       .then((ex) => {
         if (cancelled) return;
         if (ex?.token) {
@@ -842,7 +846,8 @@ export function PortalPage({
   const [sub2, setSub2] = useState("");
   const [utmCampaign, setUtmCampaign] = useState("");
   const [newSlug, setNewSlug] = useState("");
-  const [newLinkMode, setNewLinkMode] = useState<"direct" | "web_to_app_bridge" | "safelink">("direct");
+  // Null until the partner picks one: the default depends on where the link leads.
+  const [chosenLinkMode, setNewLinkMode] = useState<"direct" | "web_to_app_bridge" | "safelink" | null>(null);
   const [newCode, setNewCode] = useState("");
   const [dealEmail, setDealEmail] = useState("");
   const [dealCompany, setDealCompany] = useState("");
@@ -925,7 +930,7 @@ export function PortalPage({
   }
 
   function linkModeLabel(mode: string | null | undefined): string {
-    if (mode === "web_to_app_bridge") return t("portal.linkModeApp", undefined, "Opens the app if installed");
+    if (mode === "web_to_app_bridge") return t("portal.linkModeApp", undefined, "App page with your code");
     if (mode === "safelink") return t("portal.linkModeSafelink", undefined, "One-time discount code");
     return t("portal.linkModeDirect", undefined, "Standard link");
   }
@@ -1998,7 +2003,7 @@ export function PortalPage({
     utmCampaign,
     t,
   });
-  const builtDeepLink = hasLandingPage ? deepLinkValidation.url : "";
+  const newLinkMode = chosenLinkMode ?? defaultLinkMode(deepLinkValidation.url);
 
   const shortOrigin = boot.shortLinkOrigin || (typeof window !== "undefined" ? window.location.origin : "");
   const cleanShortPaths = Boolean((boot as { shortLinkCleanPaths?: boolean }).shortLinkCleanPaths);
@@ -2012,6 +2017,13 @@ export function PortalPage({
   const minPayoutMinor = me?.program.minPayoutMinor ?? 0;
   // The default short link only exists if the server created it; otherwise share the full link.
   const defaultShortSlug = (me?.affiliate as { defaultShortLinkSlug?: string | null } | undefined)?.defaultShortLinkSlug ?? null;
+  // App stores ignore `via`: there the short link is the one that counts (labels go on it instead).
+  const isStoreLink = Boolean(appStoreOf(deepLinkValidation.url) && defaultShortSlug && !deepUrl.trim());
+  const builtDeepLink = !hasLandingPage
+    ? ""
+    : isStoreLink
+      ? withLinkLabels(formatShortUrl(defaultShortSlug!), { sub1, sub2, utmCampaign })
+      : deepLinkValidation.url;
   const primaryShortUrl = me ? (defaultShortSlug ? formatShortUrl(defaultShortSlug) : builtDeepLink) : "";
 
   const hasPayoutDetails = Boolean(me?.affiliate.has_payout_details || me?.affiliate.hasPayoutDetails);
@@ -2959,7 +2971,7 @@ export function PortalPage({
                     </span>
                   )}
                 </div>
-                <div className="of-grid-3" style={{ gap: 8 }}>
+                <div className="of-grid-3" style={{ gap: 8, alignItems: "end" }}>
                   <div className="of-field">
                     <label className="of-label" htmlFor="portal-sub1">
                       {t("portal.trackingLabel1", undefined, "Tracking label (optional)")}
@@ -3126,7 +3138,7 @@ export function PortalPage({
                     onChange={(e) => setNewSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
                   />
                 </div>
-                <div className="of-field" style={{ flex: "1 1 160px" }}>
+                <div className="of-field" style={{ flex: "1 1 220px" }}>
                   <label className="of-label" htmlFor="portal-new-link-mode">
                     {t("portal.shortLinkTypeLabel", undefined, "Link type")}
                   </label>
@@ -3159,7 +3171,7 @@ export function PortalPage({
                           headers: { Authorization: `Bearer ${portalToken}` },
                           body: JSON.stringify({
                             shortSlug: newSlug,
-                            destinationUrl: builtDeepLink,
+                            destinationUrl: deepLinkValidation.url,
                             defaultSub1: sub1,
                             linkMode: newLinkMode,
                           }),
@@ -3179,7 +3191,7 @@ export function PortalPage({
               {newLinkMode !== "direct" && (
                 <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
                   {newLinkMode === "web_to_app_bridge"
-                    ? t("portal.linkModeAppHelp", undefined, "Opens the brand's app when it's installed, otherwise the website.")
+                    ? t("portal.linkModeAppHelp", undefined, "Shows a page with your promo code to copy, then opens the app store.")
                     : t("portal.linkModeSafelinkHelp", undefined, "Each visitor gets a unique one-time discount code, so your code can't be copied to coupon sites.")}
                 </p>
               )}

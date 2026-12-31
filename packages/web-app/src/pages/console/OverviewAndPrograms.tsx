@@ -2507,7 +2507,7 @@ export function ProgramsTab({
                 <dd>
                   <code
                     className="of-mono"
-                    style={{ fontSize: 11.5, userSelect: "all" }}
+                    style={{ fontSize: 11.5, userSelect: "all", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                     title={t("programsPage.programIdHint", undefined, "Stable ID for links, the API and AI agents. It never changes, even if you rename the program.")}
                     data-testid="program-id"
                   >

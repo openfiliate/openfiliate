@@ -17,7 +17,9 @@ import {
   type TenantContext,
   isNonOrganisationEmailDomain,
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
+  defaultLinkMode,
 } from "@openfiliate/core";
+import { isShortSlugUnavailable } from "./short-slugs.js";
 import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
 import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 import type { OpenFiliateService } from "./service.js";
@@ -3006,10 +3008,13 @@ export async function handleMcpRequest(
           throw new Error("shortSlug must be 2–64 characters using only a-z, 0-9, '-' or '_'. Nothing was changed.");
         }
         const slug = rawSlug;
+        if (await isShortSlugUnavailable(db, ctx.orgId, slug)) {
+          throw new Error(`Short link /${slug} is already in use. Pick another shortSlug. Nothing was changed.`);
+        }
         if (args.linkMode !== undefined && !["direct", "safelink", "web_to_app_bridge"].includes(String(args.linkMode))) {
           throw new Error("linkMode must be one of: direct, safelink, web_to_app_bridge. Nothing was changed.");
         }
-        const mode = typeof args.linkMode === "string" ? args.linkMode : "direct";
+        const mode = typeof args.linkMode === "string" ? args.linkMode : defaultLinkMode(destUrl.toString());
         const linkId = createId("lnk", Date.now());
         await db
           .prepare(
