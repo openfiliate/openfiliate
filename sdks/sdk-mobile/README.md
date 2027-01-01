@@ -17,7 +17,7 @@ import { OpenFiliateMobile } from "@openfiliate/sdk-mobile";
 
 const of = new OpenFiliateMobile({ publishableKey: "of_pk_live_..." });
 
-const res = await of.redeemCoupon({ code: "MAYA20", appUserId, platform: "ios" });
+const res = await of.redeemCoupon({ code: "MAYA20", appUserId });
 if (!res.valid) throw new Error(res.reason ?? "Invalid code");
 if (res.rewardPayload?.subscriberAttributes) {
   await Purchases.setAttributes(res.rewardPayload.subscriberAttributes); // RevenueCat

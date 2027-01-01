@@ -40,7 +40,7 @@ event = verify_and_parse_webhook(
 )
 ```
 
-## Errors, refunds and transport (1.1.1)
+## Errors, refunds and transport (1.1.2)
 
 - Failed calls raise `OpenFiliateApiError` with `status`, `code`, `api_message`, `request_id` and `doc_url` (message text unchanged).
 - `client.conversions.refund(...)` requires `reason` (3-500 characters) and raises `ValueError` before sending a request without one. Pass `external_refund_id=` (your provider's refund id) so a retried partial refund is applied once.

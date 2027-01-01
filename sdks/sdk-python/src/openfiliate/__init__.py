@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import re
 import time
@@ -273,20 +274,28 @@ class _CouponsResource:
         program_id: str,
         affiliate_id: str,
         code: str,
-        buyer_discount_label: str = "20% OFF",
+        buyer_discount_label: Optional[str] = None,
         max_redemptions: Optional[int] = None,
         mobile_offering_key: Optional[str] = None,
+        apple_offer_identifier: Optional[str] = None,
+        google_play_offer_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Without ``buyer_discount_label`` customers see the program's own discount text."""
         payload: Dict[str, Any] = {
             "programId": program_id,
             "affiliateId": affiliate_id,
             "code": normalize_coupon_code(code),
-            "buyerDiscountLabel": buyer_discount_label,
         }
+        if buyer_discount_label:
+            payload["buyerDiscountLabel"] = buyer_discount_label
         if max_redemptions is not None:
             payload["maxRedemptions"] = int(max_redemptions)
         if mobile_offering_key:
             payload["mobileOfferingKey"] = mobile_offering_key
+        if apple_offer_identifier:
+            payload["appleOfferIdentifier"] = apple_offer_identifier
+        if google_play_offer_id:
+            payload["googlePlayOfferId"] = google_play_offer_id
         return self._c._request("POST", "/v1/coupons", payload)
 
     def validate(self, code: str, *, program_id: Optional[str] = None) -> Dict[str, Any]:
@@ -362,7 +371,7 @@ class OpenFiliateClient:
         headers = {
             "Authorization": f"Bearer {self._secret_key}",
             "Content-Type": "application/json",
-            "User-Agent": "openfiliate-python/1.1.1",
+            "User-Agent": "openfiliate-python/1.1.2",
         }
         if idempotency_key:
             if "\r" in idempotency_key or "\n" in idempotency_key:
@@ -378,13 +387,16 @@ class OpenFiliateClient:
                     raw = resp.read().decode("utf-8")
                     return json.loads(raw) if raw else {}
             except urllib.error.HTTPError as exc:
-                err_body = exc.read().decode("utf-8", errors="replace")
+                try:
+                    err_body = exc.read().decode("utf-8", errors="replace")
+                except (OSError, http.client.HTTPException):
+                    err_body = ""  # The connection dropped while the error was being read: its status still counts.
                 if exc.code >= 500 and attempt < self._max_retries and (method == "GET" or idempotency_key):
                     attempt += 1
                     time.sleep(0.15 * (2 ** (attempt - 1)))
                     continue
                 raise OpenFiliateApiError(exc.code, method, path, err_body, exc.headers.get("X-Request-Id") if exc.headers else None) from exc
-            except urllib.error.URLError as exc:
+            except (OSError, http.client.HTTPException) as exc:
                 if attempt < self._max_retries and (method == "GET" or idempotency_key):
                     attempt += 1
                     time.sleep(0.15 * (2 ** (attempt - 1)))

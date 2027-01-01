@@ -87,6 +87,7 @@ class _RedirectHandler(BaseHTTPRequestHandler):
     hits = 0
 
     def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
         _RedirectHandler.hits += 1
         self.send_response(307)
         self.send_header("Location", "http://127.0.0.1:1/steal")
@@ -96,8 +97,23 @@ class _RedirectHandler(BaseHTTPRequestHandler):
         return
 
 
+class _DroppedErrorHandler(BaseHTTPRequestHandler):
+    """Sends an error's status, then closes before the promised body is complete."""
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.send_response(409)
+        self.send_header("Content-Length", "500")
+        self.end_headers()
+        self.wfile.write(b"{")
+
+    def log_message(self, fmt, *args):
+        return
+
+
 class _ErrorHandler(BaseHTTPRequestHandler):
     def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
         body = json.dumps(
             {"error": {"code": "validation_failed", "message": "Bad input", "request_id": "req_abc", "doc_url": "https://docs/x"}}
         ).encode("utf-8")
@@ -148,6 +164,16 @@ class OpenFiliateSecurityTests(unittest.TestCase):
             self.assertEqual(err.request_id, "req_abc")
             self.assertEqual(err.doc_url, "https://docs/x")
             self.assertTrue(str(err).startswith("OpenFiliate API POST /v1/customers failed (400): "))
+        finally:
+            server.server_close()
+
+    def test_error_status_survives_a_dropped_connection(self):
+        server = _serve_once(_DroppedErrorHandler)
+        try:
+            client = OpenFiliateClient("of_sk_test_py", base_url=f"http://127.0.0.1:{server.server_address[1]}")
+            with self.assertRaises(OpenFiliateApiError) as ctx:
+                client.customers.upsert(program_id="prg_1", external_id="cus_1")
+            self.assertEqual(ctx.exception.status, 409)
         finally:
             server.server_close()
 

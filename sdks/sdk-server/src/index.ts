@@ -579,8 +579,15 @@ export class OpenFiliateServer {
       buyerDiscountLabel?: string;
       commissionOverrideBps?: number;
       maxRedemptions?: number;
+      newCustomersOnly?: boolean;
+      /** Milliseconds since the epoch. */
+      expiresAt?: number;
+      /** In-app offer for this code when it differs from the program's: RevenueCat offering or Adapty placement. */
       mobileOfferingKey?: string;
+      /** App Store offer: its reference name in App Store Connect. */
       appleOfferIdentifier?: string;
+      /** Google Play offer: the offer ID in the Play Console. */
+      googlePlayOfferId?: string;
       stripePromotionCodeId?: string;
     }) => this.request<Record<string, unknown>>("POST", "/v1/coupons", input),
     validate: (input: { programId?: string; code: string }) =>
@@ -589,7 +596,13 @@ export class OpenFiliateServer {
         code?: string;
         discountLabel?: string | null;
         reason?: string;
-        rewardPayload?: { stripePromotionCodeId?: string | null };
+        rewardPayload?: {
+          stripePromotionCodeId?: string | null;
+          mobileOfferingKey?: string | null;
+          appleOfferIdentifier?: string | null;
+          googlePlayOfferId?: string | null;
+          subscriberAttributes?: Record<string, string>;
+        };
       }>("POST", "/v1/sdk/coupons/validate", input),
     rotate: (couponId: string, input: { replacementCode: string; reason?: string }) =>
       this.request<Record<string, unknown>>("POST", `/v1/coupons/${encodeURIComponent(couponId)}/rotate`, input),

@@ -1,6 +1,6 @@
 {
   "name": "@openfiliate/sdk-mobile",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "React Native and Expo SDK for OpenFiliate: redeem partner promo codes and link in-app purchases to partners.",
   "type": "module",
   "license": "MIT",

@@ -16,7 +16,7 @@ flutter pub add openfiliate_flutter
 import 'package:openfiliate_flutter/openfiliate_flutter.dart';
 
 final of = OpenFiliateFlutter(publishableKey: 'of_pk_live_...');
-final res = await of.redeemCode(code: 'MAYA20', appUserId: currentUserId, platform: 'ios');
+final res = await of.redeemCode(code: 'MAYA20', appUserId: currentUserId);
 if (res.valid) {
   // Unlock the partner's offer, then buy through StoreKit, Play Billing or RevenueCat.
 }

@@ -104,7 +104,7 @@ export const RESOURCES = {
     get: { path: (id) => `/v1/coupons/${enc(id)}` },
     create: {
       path: "/v1/coupons",
-      fields: { partner: "affiliateId", code: "code", label: "buyerDiscountLabel" },
+      fields: { partner: "affiliateId", code: "code", label: "buyerDiscountLabel", offering: "mobileOfferingKey", "apple-offer": "appleOfferIdentifier", "google-offer": "googlePlayOfferId" },
       intFields: { "max-redemptions": "maxRedemptions", "commission-bps": "commissionOverrideBps" },
       boolFields: { "new-customers-only": "newCustomersOnly" },
       required: ["programId", "affiliateId", "code"],

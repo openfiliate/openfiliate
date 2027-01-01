@@ -1,6 +1,6 @@
 {
   "name": "@openfiliate/sdk-web",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Browser SDK for OpenFiliate: record partner clicks and promo codes in React, Next.js, Vue and other single-page apps.",
   "type": "module",
   "license": "MIT",

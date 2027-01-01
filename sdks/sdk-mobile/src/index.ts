@@ -114,7 +114,8 @@ export class OpenFiliateMobile {
     code: string;
     customerExternalId?: string;
     appUserId?: string;
-    platform: "ios" | "android";
+    /** `Platform.OS`. Left out, OpenFiliate reads it from the request. */
+    platform?: "ios" | "android";
     appBundleId?: string;
     metadata?: Record<string, unknown>;
     /** HMAC-SHA256 of the customer id with the program's identify secret, computed on your server (required when the program turns on signed identify). */
@@ -144,7 +145,7 @@ export class OpenFiliateMobile {
       body: JSON.stringify({
         code: input.code,
         customerExternalId,
-        platform: input.platform,
+        ...(input.platform ? { platform: input.platform } : {}),
         appBundleId: input.appBundleId,
         metadata: input.metadata,
         ...(input.identitySignature ? { identitySignature: input.identitySignature } : {}),
@@ -160,7 +161,8 @@ export class OpenFiliateMobile {
     code: string;
     customerExternalId?: string;
     appUserId?: string;
-    platform: "ios" | "android";
+    /** `Platform.OS`. Left out, OpenFiliate reads it from the request. */
+    platform?: "ios" | "android";
     appBundleId?: string;
     metadata?: Record<string, unknown>;
     /** HMAC-SHA256 of the customer id with the program's identify secret, computed on your server (required when the program turns on signed identify). */
@@ -179,10 +181,7 @@ export class OpenFiliateMobile {
     /** HMAC-SHA256 of the customer id with the program's identify secret, computed on your server (required when the program turns on signed identify). */
     identitySignature?: string;
   }): Promise<MobileCouponRedemptionResult> {
-    return this.redeemCoupon({
-      ...input,
-      platform: input.platform ?? "ios",
-    });
+    return this.redeemCoupon(input);
   }
 
   static async redeemCode(input: {

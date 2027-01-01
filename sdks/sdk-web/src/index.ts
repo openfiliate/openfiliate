@@ -26,6 +26,8 @@ export interface CouponValidationResponse {
   rewardPayload?: {
     stripePromotionCodeId?: string | null;
     mobileOfferingKey?: string | null;
+    appleOfferIdentifier?: string | null;
+    googlePlayOfferId?: string | null;
     subscriberAttributes?: Record<string, string>;
   };
 }

@@ -3,6 +3,7 @@ library openfiliate_flutter;
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'src/platform_web.dart' if (dart.library.io) 'src/platform_io.dart';
 
 class OpenFiliateRewardPayload {
   final String? mobileOfferingKey;
@@ -184,7 +185,8 @@ class OpenFiliateFlutter {
   Future<OpenFiliateRedeemResult> redeemCode({
     required String code,
     required String appUserId,
-    String platform = 'ios',
+    /// `ios` or `android`; read from the device when left out.
+    String? platform,
     String? identitySignature,
   }) async {
     final uri = Uri.parse('$_baseEndpoint/v1/sdk/coupons/redeem');
@@ -196,7 +198,7 @@ class OpenFiliateFlutter {
             'code': code.trim().toUpperCase(),
             'customerExternalId': appUserId,
             'appUserId': appUserId,
-            'platform': platform,
+            'platform': platform ?? currentPlatform(),
             if (identitySignature != null && identitySignature.isNotEmpty) 'identitySignature': identitySignature,
           }),
         )
@@ -208,7 +210,8 @@ class OpenFiliateFlutter {
   Future<OpenFiliateRedeemResult> redeemCoupon({
     required String code,
     required String appUserId,
-    String platform = 'ios',
+    /// `ios` or `android`; read from the device when left out.
+    String? platform,
     String? identitySignature,
   }) {
     return redeemCode(code: code, appUserId: appUserId, platform: platform, identitySignature: identitySignature);
