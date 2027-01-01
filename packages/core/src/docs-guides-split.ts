@@ -1200,7 +1200,7 @@ export const SDK_GUIDES = ([
         "heading": "Set up",
         "paragraphs": [
           "Most sites only need the `of.js` script tag. Use this package when you want typed calls in a single-page app.",
-          "This package doesn't ask EU and UK visitors by itself. If you have visitors there, set `consentMode=\"opt-in\"` and call `setConsent(true)` when they accept."
+          "For programs that ask EU and UK visitors first, nothing is stored for those visitors until you call `setConsent(true)` when they accept. Set `consentMode=\"opt-in\"` to wait for every visitor."
         ],
         "codeTabs": [
           {
@@ -1225,7 +1225,7 @@ export const SDK_GUIDES = ([
           "`getClickId()` / `getCoupon()`: the partner click and promo code for this visitor, to pass into checkout.",
           "`validateCoupon(code)` / `applyCoupon(code)`: check a code typed by the buyer and remember it.",
           "`identifyCustomer({ externalId, email })`: link the signed-up user to the partner before they pay.",
-          "`setConsent(true)` / `setConsent(false)`: with `consentMode: \"opt-in\"`, nothing is stored until you call `setConsent(true)`.",
+          "`setConsent(true)` / `setConsent(false)`: the visitor's answer. Nothing is stored before `setConsent(true)` with `consentMode: \"opt-in\"`, or for EU and UK visitors when the program asks them first; `setConsent(false)` removes what was stored.",
           "`decorateOutboundUrl(url)`: returns the checkout URL with the referral added (it knows Stripe, Lemon Squeezy, Polar and Shopify). It doesn't change the links on your page; the `of.js` script does that."
         ]
       }

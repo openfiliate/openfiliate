@@ -19,6 +19,7 @@ import {
   SIGNUP_GUIDES,
 } from "./docs-guides-split.js";
 import { PARTNER_GUIDES } from "./docs-guides-partners.js";
+import { BRANDS_GUIDE } from "./docs-guides-brands.js";
 import { PAYOUTS_GUIDE, TEST_MODE_GUIDE } from "./docs-guides-operations.js";
 import { DEVELOPER_QUICKSTART_GUIDE } from "./docs-guides-developers.js";
 import { RECIPES_GUIDE } from "./docs-guides-recipes.js";
@@ -220,7 +221,7 @@ export const DOC_GUIDES_CATALOG: ReadonlyArray<DocGuideEntry> = [
         table: {
           headers: ["Template (`templateId`)", "What it sets"],
           rows: [
-            ["SaaS: 20% recurring for 12 months (`saas_recurring`)", "20% of each payment for 12 payments, 60-day click window, 30-day refund wait, monthly payouts"],
+            ["SaaS: 20% recurring for 12 months (`saas_recurring`)", "20% of each payment for 12 months from the first one, 60-day click window, 30-day refund wait, monthly payouts"],
             ["SaaS: 30% of the first payment (`saas_one_time`)", "30% of the first payment, 60-day click window, 30-day refund wait, monthly payouts"],
             ["E-commerce: 10% of the first order (`ecommerce_per_order`)", "10% of each new customer's first order before tax, 30-day click window, a promo code for every partner, 10% off for referred customers"],
             ["Creators & influencers: code first (`creator_coupon`)", "15% of each new customer's first order, codes win over links, 15% off for followers, applications reviewed"],
@@ -507,6 +508,7 @@ export async function POST(request: Request) {
   },
   DEVELOPER_QUICKSTART_GUIDE,
   TEST_MODE_GUIDE,
+  BRANDS_GUIDE,
   {
     id: "architecture",
     aliases: ["concepts", "priority-matrix", "attribution-model"],
@@ -566,7 +568,7 @@ export async function POST(request: Request) {
         heading: "First/Last Touch, Recurring Caps & Churn Reset",
         paragraphs: [
           "Within link clicks, choose `last_touch` (most recent valid click inside `cookieWindowDays`) or `first_touch` (locks original referrer until window expiry).",
-          "For subscription programs, set `recurrenceMode` to `one_time` (first invoice only), `recurring_capped` (for example the first 12 payments, counting the first one; set with `maxRecurringPayments`), or `recurring_lifetime` (for as long as the subscription stays active). Optional `allowReattributionAfterChurnDays` (e.g. 180 days after cancellation) allows a genuinely churned buyer who returns months later via a new creator to be freshly re-attributed. The default cookie window (`cookieWindowDays`) is 30 days.",
+          "For subscription programs, set `recurrenceMode` to `one_time` (first invoice only), `recurring_capped` (for a number of days from the first payment, `maxRecurringDays`, or a number of payments counting the first one, `maxRecurringPayments`), or `recurring_lifetime` (for as long as the subscription stays active). Optional `allowReattributionAfterChurnDays` (e.g. 180 days after cancellation) allows a genuinely churned buyer who returns months later via a new creator to be freshly re-attributed. The default cookie window (`cookieWindowDays`) is 30 days.",
           "One-time purchases (credit packs, add-ons, top-ups, lifetime deals; `eventKind: \"one_time\"`) follow the program's `oneTimePurchasePolicy`: `as_payment` (default) treats them like any other payment within the rule's duration, `first_purchase_only` pays only when it is the customer's first purchase, and `exclude` never pays them. `firstPurchaseWindowDays` (for example 90) requires a referred customer's first payment within that many days of being linked to the partner; leave it empty for no limit. Set both under **Programs** → program settings → **Rules**, or with `PATCH /v1/programs/{id}`.",
         ],
       },
@@ -640,7 +642,7 @@ export const onSignUp = (userId: string, email: string) =>
         id: "cpl-leads-and-geo-rules",
         heading: "CPL Lead Bounties & Geo-Targeted Commission Rules",
         paragraphs: [
-          "For B2B demo funnels, free-trial signups, or newsletter referrals, configure a rule with `eventKind: \"lead\"` and a flat bounty (e.g. `$5.00` per verified signup). You can also restrict specific commission tiers by ISO-3166 country codes (`countryCodes: [\"US\", \"CA\", \"GB\", \"DE\"]`) so high-LTV regions earn premium payouts while lower-ARPU regions earn localized rates.",
+          "For B2B demo funnels, free-trial signups, or newsletter referrals, configure a rule with `eventKind: \"lead\"` and a flat bounty (e.g. `$5.00` per verified signup). You can also restrict specific commission tiers by ISO-3166 country codes (`countryCodes: [\"US\", \"CA\", \"GB\", \"DE\"]`) so high-LTV regions earn premium payouts while lower-ARPU regions earn localized rates. The country is the sale's `countryCode`, else the one of the click it is credited to. A server that calls the API with a secret key is never taken for the buyer: without either, the sale has no country and rules for countries don't apply.",
           "Pay the bounty only for qualified leads (after a trial, a demo or an approval): link the customer to the partner at sign-up with `POST /v1/leads` (`{ programId, externalId, email, clickId }`), which records the referral but pays nothing. When the lead qualifies, send `POST /v1/conversions` with `eventKind: \"lead\"`, `amountMinor: 0`, the same `customerExternalId` and an `externalOrderId` of your choice (for example `lead_<customer id>`): the lead bounty is paid then, at most once per customer, and later payments from that customer earn the normal commission for the same partner. On a hybrid rule (flat + percentage) the flat amount is the bounty, so it is not paid a second time on the first payment.",
         ],
       },
@@ -670,7 +672,7 @@ const identitySignature = crypto.createHmac("sha256", process.env.OPENFILIATE_ID
         heading: "Script attributes, consent and Content Security Policy",
         paragraphs: [
           "Every option is a `data-*` attribute on the script tag; only `data-key` is required.",
-          "Consent: with `data-consent=\"opt-in\"` the click id and promo code stay in memory (checkout links are still filled in) until you call `of(\"consent\", \"granted\")`. `data-consent=\"gcm\"` waits for Google Consent Mode (`ad_storage`, or `analytics_storage` when `ad_storage` is not set, granted in the `dataLayer`) and `data-consent=\"tcf\"` waits for TCF purpose 1 from your consent banner (`__tcfapi`). `of(\"consent\", \"denied\")` deletes the stored click ids, promo code and cookies. With `data-gpc=\"respect\"`, a browser Global Privacy Control signal also holds storage until consent. The Shopify app's theme embed uses `data-consent=\"opt-in\"` and grants consent when Shopify's Customer Privacy API says the shopper allowed marketing.",
+          "Consent: with `data-consent=\"opt-in\"` the click id and promo code stay in memory (checkout links are still filled in) until you call `of(\"consent\", \"granted\")`. `data-consent=\"gcm\"` waits for Google Consent Mode (`ad_storage`, or `analytics_storage` when `ad_storage` is not set, granted in the `dataLayer`) and `data-consent=\"tcf\"` waits for TCF purpose 1 from your consent banner (`__tcfapi`). Consent Mode defaults for single regions are not told apart: if one region is denied by default, the script waits for everyone until your banner sends an `update`. `of(\"consent\", \"denied\")` deletes the stored click ids, promo code and cookies. With `data-gpc=\"respect\"`, a browser Global Privacy Control signal also holds storage until consent. The Shopify app's theme embed uses `data-consent=\"opt-in\"` and grants consent when Shopify's Customer Privacy API says the shopper allowed marketing.",
           "Short links (`/r/…`) add the click id (`of_cid`) and the program's cookie window in days (`of_w`, kept between 1 and 365) to the landing page URL. The script always stores the latest click and also keeps the first click in the `_of_fclk` cookie (never replaced while it is valid); both are sent with `of(\"identify\")` and `of(\"conversion\")`, and the server credits the one your program's attribution model picks. Checkout links that carry a single id use the latest click unless you set `data-attribution=\"first-touch\"` on the tag.",
           "Recorded landing URLs never include the `#fragment` or sensitive parameters (`code`, `state`, `token`, `access_token`, `id_token`, `email`, `e`, `password`, `pw`, `auth`, `key`, `secret`, `sig`, `signature`, `session`, `sid`, `sso`, `reset`, `invite`), and the server keeps at most 2 KB of each landing URL and of `sub1`–`sub5`.",
           "Events: `openfiliate:attributed` (`detail: { clickId, couponCode }`) fires on `window` when a partner click is stored, and `openfiliate:coupon` when a promo code is applied.",
@@ -1434,7 +1436,7 @@ session = Stripe::Checkout::Session.create(
         id: "custom-domain-roles",
         heading: "Three Dedicated Custom Domain Roles & DNS Setup",
         paragraphs: [
-          "Each domain needs two DNS records: a CNAME, and a TXT record that proves you own it. Copy both from the console. The certificate is issued after both records are visible. Custom domains need a paid plan (3 on Growth, unlimited on Scale and Enterprise). Self-hosted: add the domain to your Worker in the Cloudflare dashboard instead.",
+          "Each domain needs two DNS records: a CNAME to `cname.openfiliate.com`, and a TXT record that proves you own it. Add the domain under **Settings** → **Domains & email** and copy both from there: the TXT name is `_cf-custom-hostname.` followed by your domain, and its value is different for every domain. The domain goes live by itself once both records are visible and its certificate is issued; OpenFiliate looks again every hour, and **Check DNS** looks right away. Custom domains need a paid plan (3 on Growth, unlimited on Scale and Enterprise). Self-hosted: add the domain to your Worker in the Cloudflare dashboard instead.",
           "Partners who work with several brands: each brand's portal (on its own domain or `partners.openfiliate.com/<workspace>`) shows only that brand's links, codes, earnings and payouts, and each brand approves its own applicants. On OpenFiliate Cloud, creators can apply with one **Creator Passport** instead of a new password per brand: the join page links to it (except on white-label portals), and their profile, tax form and payout details carry over once the brand approves them. B2B programs can accept work emails only (Program → Applications); partners you invite are not affected.",
         ],
         codeTabs: [
@@ -1444,15 +1446,15 @@ session = Stripe::Checkout::Session.create(
             filename: "zonefile.txt",
             code: `; 1. White-Label Partner Portal (serves /portal, /join, and Localized /{locale}/join)
 partners.yourbrand.com.                 300 IN CNAME cname.openfiliate.com.
-_openfiliate-verify.partners.yourbrand.com. 300 IN TXT   "of-verify-..."
+_cf-custom-hostname.partners.yourbrand.com. 300 IN TXT   "<value shown in the console>"
 
 ; 2. Branded Short-Link Domain (go.yourbrand.com/maya -> 302 with SubID & QR support)
 go.yourbrand.com.                       300 IN CNAME cname.openfiliate.com.
-_openfiliate-verify.go.yourbrand.com.   300 IN TXT   "of-verify-..."
+_cf-custom-hostname.go.yourbrand.com.   300 IN TXT   "<value shown in the console>"
 
 ; 3. First-Party Edge Tracking CNAME (serves https://t.yourbrand.com/of.js & /v1/sdk/*)
 t.yourbrand.com.                        300 IN CNAME cname.openfiliate.com.
-_openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
+_cf-custom-hostname.t.yourbrand.com.    300 IN TXT   "<value shown in the console>"`,
           },
         ],
       },

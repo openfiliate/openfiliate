@@ -1,0 +1,86 @@
+/**
+ * Running several websites, apps or brands from one workspace. Plan limits quoted here come from `PLAN_ENTITLEMENTS`
+ * in the Cloud repository; console labels are the English strings of the Cloud console.
+ */
+import type { DocGuideEntry } from "./docs-catalog.js";
+
+export const BRANDS_GUIDE: DocGuideEntry = {
+  id: "multiple-brands",
+  aliases: ["brands", "several-brands", "multi-brand", "multiple-programs", "workspaces"],
+  category: "getting-started",
+  categoryLabel: "Getting Started",
+  title: "Several Websites, Apps or Brands",
+  shortTitle: "Several brands",
+  summary:
+    "Run a partner program for each website, app or brand from one workspace: what each one keeps separate, what they share, and how every sale reaches the right one.",
+  readingMinutes: 5,
+  surfaces: ["cloud"],
+  sections: [
+    {
+      id: "program-or-workspace",
+      heading: "Add a program or a workspace?",
+      paragraphs: [
+        "Add a **program** for each website, app or brand of your company. Programs share one team, one plan and one bill, and you switch between them at the top of the sidebar. Add a **workspace** only for a separate company with its own team and bill. One sign-in can belong to several workspaces.",
+        "Free includes 1 program and Growth 3; Scale and Enterprise have no limit. Archived programs don't count.",
+      ],
+    },
+    {
+      id: "separate-and-shared",
+      heading: "What is separate and what is shared",
+      paragraphs: [
+        "Partners see only the program they joined: its name, logo and support email, never your workspace or your other brands.",
+      ],
+      table: {
+        headers: ["Belongs to", "What"],
+        rows: [
+          ["**One program**", "Partners, links, promo codes, commission rules, currency, publishable key, recruiting page, logo, support email, payout account, payout schedule and balances."],
+          ["**One program or all of them**", "Custom domains, the sending domain for partner emails, secret keys, webhooks, and team apps such as Slack."],
+          ["**The workspace**", "Team, plan and bill. Tax too: your company is the payer, so what a partner earns in all your programs counts toward one yearly total."],
+        ],
+      },
+      bullets: [
+        "A partner of two of your programs has an account in each, with its own password, balance and email settings.",
+        "A promo code can exist in only one of your programs, because a checkout can't tell two identical codes apart.",
+      ],
+    },
+    {
+      id: "add-a-program",
+      heading: "Add another website",
+      paragraphs: ["Everything you set up now is for the program chosen at the top of the sidebar."],
+      steps: [
+        "Open the list at the top of the sidebar and choose **Add a program for another website or app**. Under **Paying partners**, **Same as** another program copies its payout account, schedule and tax form rule.",
+        "Install the tracking code on the new website with the new program's own publishable key (see [Start here](guide:quickstart)). With another program's key, that program's partners would be credited. **Reports** warns you when clicks land on another program's website.",
+        "**Integrations**: connect the website's store. A Shopify, WooCommerce, Webflow or Framer site belongs to one program.",
+        "**Brand**: add the logo and the support email partners see.",
+        "**Settings** → **Domains & email**: choose which program uses a [custom domain](guide:domains) or a sending domain. Programs without their own use the one shared by all programs, or OpenFiliate's address.",
+      ],
+    },
+    {
+      id: "shared-stripe-account",
+      heading: "One Stripe account for several brands",
+      paragraphs: [
+        "Several programs can use the same [Stripe](guide:billing) account. Each payment goes to the program of the click it came from, else of its promo code, else of the customer. Refunds follow the sale they belong to.",
+      ],
+    },
+    {
+      id: "name-the-program",
+      heading: "Name the program in the API, CLI and chat",
+      paragraphs: [
+        "With one program you never have to name it. With several, a request that changes something and doesn't say which program it is for is refused with `program_required`, so nothing lands in the wrong brand.",
+      ],
+      bullets: [
+        "**API**: send `programId`. `GET /v1/programs` lists your programs. A secret key limited to one program needs no `programId`.",
+        "**CLI**: add `--program prg_…`. In a project, `OPENFILIATE_PROGRAM_ID` in its env file says which program it belongs to.",
+        "**AI assistants**: say which brand you mean. The assistant asks when it isn't clear.",
+        "**Slack**: add `program:` and the program's short name to a command. Without it, OpenFiliate answers with the list. **Discord**: connect each server from the program it belongs to.",
+      ],
+    },
+    {
+      id: "compare-programs",
+      heading: "Compare your programs",
+      paragraphs: [
+        "**Compare all programs** in the same list shows partners, clicks, sales, commissions and open to-dos of every program for the last 30 days. `GET /v1/analytics/programs` returns the same figures for any period. Amounts in different currencies are never added together.",
+      ],
+    },
+  ],
+};
