@@ -1,5 +1,5 @@
 import { hmacSha256Hex, majorToMinorUnits, normalizeCouponCode, timingSafeEqualString } from "@openfiliate/core";
-import { usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
+import { openfiliateClickId, openfiliateId, otherCustomerIds, usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
 
 /**
  * Verifies Adapty S2S Webhook Authorization (`Authorization: Bearer <secret>` or `<secret>` or HMAC `X-Adapty-Signature`).
@@ -28,7 +28,7 @@ export async function verifyAdaptyWebhookAuth(
 /**
  * Parses Adapty Server-to-Server (S2S) Subscription & In-App Purchase Webhooks:
  * - Isolates `environment === "Sandbox"` into `envMode = "test"`
- * - Reads `profile_attributes.openfiliate_code` / `$openfiliate_code` / `affiliate_code` / `promotional_offer_id`
+ * - Reads `profile_attributes.openfiliate_code` / `$openfiliate_code` / `affiliate_code`, and `promotional_offer_id` as the store's offer
  * - Computes exact App Store / Google Play fee from `price_usd` vs `proceeds_usd` (or `price_local` vs `proceeds_local`)
  * - Tracks `trial_started`, `subscription_initial_purchase`, `subscription_renewed`, `non_subscription_purchase`, and `subscription_refunded`!
  */
@@ -72,6 +72,8 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
   const customerUserId = String(
     payload.customer_user_id ?? props.customer_user_id ?? payload.profile_id ?? props.profile_id ?? "",
   );
+  // Adapty sends its own profile id with every event: a code typed before the user signed in is filed under it.
+  const knownCustomerIds = otherCustomerIds(customerUserId, [payload.profile_id, props.profile_id]);
   // Adapty S2S webhooks carry custom attributes (set via `Adapty.updateProfile({ codableCustomAttributes })`)
   // in top-level `user_attributes`; older/custom integrations used `profile_attributes`.
   const profileAttrs: Record<string, unknown> = {
@@ -88,19 +90,23 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
     return null;
   };
 
-  const rawCode =
-    pickAttr(["openfiliate_code", "$openfiliate_code", "of_coupon_code", "of_code", "promo_code", "affiliate_code"]) ??
-    (typeof props.promotional_offer_id === "string" ? props.promotional_offer_id : null);
+  const rawCode = pickAttr(["openfiliate_code", "$openfiliate_code", "of_coupon_code", "of_code", "promo_code", "affiliate_code"]);
   const couponCode = rawCode ? normalizeCouponCode(rawCode) : null;
-  const rawClickId = pickAttr([
-    "openfiliate_click_id",
-    "openfiliate_cid",
-    "$openfiliate_click_id",
-    "of_cid",
-    "of_click_id",
-    "_of_clk",
+  const storeOfferCode = typeof props.promotional_offer_id === "string" && props.promotional_offer_id.trim() ? props.promotional_offer_id.trim() : null;
+  const clickId = openfiliateClickId([
+    pickAttr(["openfiliate_click_id", "$openfiliate_click_id", "of_cid", "of_click_id", "_of_clk"]),
+    pickAttr(["openfiliate_cid"]),
   ]);
-  const clickId = rawClickId?.startsWith("of_clk_") ? rawClickId.slice(3) : rawClickId;
+  const evidence = {
+    ...(knownCustomerIds.length > 0 ? { knownCustomerIds, anonymousCustomerIds: knownCustomerIds } : {}),
+    openfiliateCustomerId: openfiliateId("cus", pickAttr(["openfiliate_cid"])),
+    openfiliateProgramId: openfiliateId("prg", pickAttr(["openfiliate_pid"])),
+  };
+  const storeOffer = {
+    storeOfferCode,
+    appleOfferIdentifier: channel === "ios" ? storeOfferCode : null,
+    googlePlayOfferId: channel === "android" ? storeOfferCode : null,
+  };
   const referralHandle = pickAttr([
     "openfiliate_partner_id",
     "openfiliate_handle",
@@ -205,7 +211,8 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       clickId,
       couponCode,
       referralHandle,
-      appleOfferIdentifier: typeof props.promotional_offer_id === "string" ? props.promotional_offer_id : null,
+      ...storeOffer,
+      ...evidence,
       skuCode,
       ...(isPaidEvent && priceUnknown ? { isSessionBindOnly: true, amountUnknown: true } : {}),
       timestampMs,
@@ -232,7 +239,8 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       clickId,
       couponCode,
       referralHandle,
-      appleOfferIdentifier: typeof props.promotional_offer_id === "string" ? props.promotional_offer_id : null,
+      ...storeOffer,
+      ...evidence,
       skuCode,
       currency,
       ...usdRateFromPrices(currency, priceMajor, props.price_usd),
@@ -287,6 +295,7 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId: customerUserId || null,
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       buyerEmail,
+      ...evidence,
       timestampMs,
     };
   }
@@ -306,6 +315,7 @@ export function parseAdaptyWebhook(payload: Record<string, unknown>): Normalized
       customerExternalId: customerUserId || null,
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       buyerEmail,
+      ...evidence,
       isAutoRenewDisabledOnly: !eventType.endsWith("_expired"),
       timestampMs,
     };

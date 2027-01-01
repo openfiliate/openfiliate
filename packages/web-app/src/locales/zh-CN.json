@@ -607,8 +607,6 @@
     "programsListEmpty": "还没有计划。在左侧创建一个，即可开始添加合作伙伴、链接和优惠码。",
     "programCardSummary": "佣金基数：{{basis}} • 等待 {{hold}} 天后支付 • 最低付款金额 {{min}}",
     "programSettingsTitle": "{{name}} 的设置",
-    "iosUrlLabel": "iOS App Store 链接（可选）",
-    "androidUrlLabel": "Google Play 链接（可选）",
     "cookieDaysLabel": "点击归因给合作伙伴的有效天数",
     "holdDaysLabel": "佣金可支付前的等待天数（退款期）",
     "minPayoutLabel": "最低付款金额（{{currency}}）",
@@ -1877,7 +1875,10 @@
     "signupQuestionReach": "你每月大约能触达多少人？",
     "signupQuestionPlan": "你打算如何推广我们？",
     "taxW9OnlyUs": "W-9 表仅适用于美国合作伙伴。请选择其他表格或更改你的国家/地区。",
-    "taxUsNeedsW9": "美国合作伙伴必须使用 W-9 表。"
+    "taxUsNeedsW9": "美国合作伙伴必须使用 W-9 表。",
+    "copyVanityLink": "复制短链接",
+    "copyVanityLinkAria": "复制优惠码 {{code}} 的短链接",
+    "vanityLinkCopied": "短链接已复制。"
   },
   "docs": {
     "title": "集成开发指南",
@@ -2212,7 +2213,7 @@
     "codeRulesHint": "3–24 个字母、数字、- 或 _。",
     "discountLabel": "客户看到的折扣",
     "discountPlaceholder": "例如：优惠 20%",
-    "discountHint": "仅为展示文字。实际折扣请在你的结账系统中设置。",
+    "discountHint": "仅为展示文字。实际折扣请在你的结账系统或应用中设置。",
     "codeAlreadyHas": "@{{handle}} 已有 {{codes}}。大多数创作者只需要一个优惠码。",
     "newCustomersOnly": "仅限新客户",
     "maxUsesLabel": "使用次数上限",
@@ -2220,8 +2221,6 @@
     "expiresLabel": "到期日期",
     "stripeIdLabel": "已有的 Stripe 促销码 ID",
     "stripeIdHint": "仅当该优惠码已存在于 Stripe 时填写。否则在连接 Stripe 后我们会为你自动创建。",
-    "appOfferLabel": "应用内优惠标识",
-    "appOfferHint": "仅适用于移动应用：此优惠码在你的应用中解锁的优惠。",
     "createCodeNamed": "创建 {{code}}",
     "createCode": "创建优惠码",
     "codeNoActivePartners": "请先批准合作伙伴，再为其创建优惠码。",
@@ -3273,7 +3272,12 @@
     "noProblems": "所有销售都已记录。",
     "emptyLive": "还没有正式事件。测试购买会显示在测试模式中。",
     "filter": "筛选事件",
-    "showAll": "全部"
+    "showAll": "全部",
+    "rStoreOffer": "买家使用了多个合作伙伴共用的商店优惠，并且没有在应用里输入合作伙伴的优惠码。",
+    "rBuyerLive": "这是测试购买，但买家是在正式模式下输入的优惠码。请在测试版本中使用测试密钥。",
+    "rBuyerTest": "这是真实购买，但买家是在测试模式下输入的优惠码。已发布的应用需要使用正式密钥。",
+    "rCodeLive": "这是测试购买，但该优惠码只存在于正式模式。请在测试模式下创建后再试。",
+    "rCodeTest": "这是真实购买，但该优惠码只存在于测试模式。请在正式模式下创建。"
   },
   "navDesc": {
     "home": "完成设置，查看需要处理的事项和计划的运行情况。",
@@ -4008,5 +4012,21 @@
     "approve": "批准",
     "approveSelected": "批准所选",
     "locked": "付款中"
+  },
+  "mobileApp": {
+    "title": "移动应用",
+    "intro": "适用于在 App Store 或 Google Play 销售的应用。客户在你的应用里输入合作伙伴的优惠码，之后在应用内的购买就会计入该合作伙伴。",
+    "iosLink": "App Store 链接",
+    "androidLink": "Google Play 链接",
+    "linksHint": "用于打开商店之前向访客展示合作伙伴优惠码的页面。",
+    "offerTitle": "使用合作伙伴优惠码的客户可享的折扣",
+    "offerHint": "所有合作伙伴共用一个优惠即可：由优惠码决定计入谁。只填写你的应用用到的项目，其余留空。没有设置优惠时，优惠码仍然有效，只是没有折扣。",
+    "offering": "RevenueCat 或 Adapty 的 offering",
+    "offeringHint": "你的应用应展示的 offering 或 placement。",
+    "appleOffer": "App Store 优惠",
+    "appleOfferHint": "该优惠在 App Store Connect 中的参考名称。",
+    "googleOffer": "Google Play 优惠",
+    "googleOfferHint": "该优惠在 Play 管理中心中的 ID。",
+    "codeOfferHint": "仅当这位合作伙伴的客户在应用内享受不同折扣时填写。留空的项目使用计划的优惠。"
   }
 }

@@ -571,7 +571,9 @@ describe("r36: RevenueCat parser attribution", () => {
       }),
       "payment_succeeded",
     );
-    expect(offer.couponCode).toBe("MAYA_OFFER");
+    // What was redeemed in the store: tried as a partner's code, never taken for one the app passed on.
+    expect(offer.couponCode).toBeNull();
+    expect(offer.storeOfferCode).toBe("MAYA_OFFER");
     expect(offer.appleOfferIdentifier).toBe("MAYA_OFFER");
     expect(offer.clickId).toBe(CLK);
     expect(offer.referralHandle).toBe("maya");
@@ -711,7 +713,7 @@ describe("r36: Google Play RTDN", () => {
       }),
       "payment_succeeded",
     );
-    expect(ev.couponCode).toBe("MAYA20");
+    expect(ev.storeOfferCode).toBe("maya20");
     expect(ev.googlePlayOfferId).toBe("maya20");
     expect(ev.clickId).toBe(CLK);
     expect(ev.googleObfuscatedAccountId).toBe("acct_hash_42");

@@ -3176,6 +3176,21 @@ export function PortalPage({
                           {t("portal.copyAutoApplyLink", undefined, "Copy link that applies this code")}
                         </button>
                       )}
+                      {c.status === "active" && (
+                        <button
+                          type="button"
+                          className="of-btn of-btn-sm"
+                          style={{ padding: "2px 8px", fontSize: 11.5 }}
+                          aria-label={t("portal.copyVanityLinkAria", { code: c.code }, "Copy the short link for code {{code}}")}
+                          onClick={() => {
+                            // Opens the brand's site with the code applied, or shows the code before the app store opens.
+                            const vanity = `${shortOrigin.replace(/\/$/, "")}/c/${encodeURIComponent(me.program.id)}/${encodeURIComponent(c.code)}`;
+                            void copyWithFeedback(vanity, t("portal.vanityLinkCopied", undefined, "Short link copied."));
+                          }}
+                        >
+                          <Copy size={11} aria-hidden="true" /> {t("portal.copyVanityLink", undefined, "Copy short link")}
+                        </button>
+                      )}
                     </div>
                   );
                 })}

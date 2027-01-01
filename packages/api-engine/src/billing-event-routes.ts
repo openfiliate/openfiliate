@@ -18,6 +18,12 @@ import type { OpenFiliateService } from "./service.js";
  */
 export const BILLING_EVENT_RETENTION_MS = 30 * 86_400_000;
 
+/**
+ * An app sale that named no partner is kept this long in case the code follows: the store reports a purchase
+ * within seconds, while the app may send the code late (offline, a slow start, or typed right after paying).
+ */
+export const WAITING_SALE_MS = 3_600_000;
+
 export type BillingEventOutcome = "credited" | "not_credited" | "refused" | "applied" | "no_match" | "duplicate" | "error";
 
 type Connector = { id: string; org_id: string; program_id: string };
@@ -30,12 +36,23 @@ const hasReferral = (e: Record<string, unknown>) =>
       e.referralHandle ||
       e.appleOfferIdentifier ||
       e.googlePlayOfferId ||
+      e.storeOfferCode ||
       e.stripePromotionCodeId ||
       (Array.isArray(e.candidateCouponCodes) && e.candidateCouponCodes.length > 0),
   );
 
 /** The store left out the amount, so only a person can enter the sale or refund. */
 const amountUnknown = (e: NormalizedBillingEvent) => (e as { amountUnknown?: boolean }).amountUnknown === true;
+
+/** The buyer to wait for when a first app purchase or trial had nobody to credit. */
+function waitingCustomerOf(event: NormalizedBillingEvent, result: IngestResult | null, now: number): string | null {
+  if (event.kind !== "payment_succeeded" && event.kind !== "trial_started") return null;
+  if (event.channel !== "ios" && event.channel !== "android") return null;
+  if (result?.attributed || result?.duplicate || result?.reason !== "no_valid_attribution_touchpoint" || amountUnknown(event)) return null;
+  // A renewal says the person was a customer before the code.
+  if (event.kind === "payment_succeeded" && event.eventKind !== "initial" && event.eventKind !== "one_time") return null;
+  return event.timestampMs >= now - WAITING_SALE_MS ? event.customerExternalId : null;
+}
 
 /** Reasons that come from the workspace or program being switched off rather than from the sale. */
 const isRefusal = (reason: string | undefined) => Boolean(reason && (/^org_billing_/.test(reason) || reason === "quota_blocked" || reason === "program_inactive"));
@@ -77,16 +94,18 @@ export async function recordBillingEvent(
   const e = event as unknown as { envMode?: string; externalEventId?: string; externalOrderId?: string };
   const now = Date.now();
   const { outcome, keepEvent } = billingEventOutcome(event, result);
+  const waitingCustomer = keepEvent ? null : waitingCustomerOf(event, result, now);
   const reason = result ? billingEventReason(event, result) : error instanceof Error ? error.message : error ? String(error) : null;
   await db
     .prepare(
-      `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, attempts, received_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      `INSERT INTO billing_events (id, org_id, program_id, connector_id, env_mode, provider, kind, external_event_id, external_order_id, outcome, reason, event_json, waiting_customer_id, attempts, received_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
        ON CONFLICT (connector_id, env_mode, kind, external_event_id) DO UPDATE SET
          attempts = attempts + 1,
          updated_at = excluded.updated_at,
          reason = CASE WHEN excluded.outcome = 'duplicate' THEN reason ELSE excluded.reason END,
          event_json = CASE WHEN excluded.outcome = 'duplicate' THEN event_json ELSE excluded.event_json END,
+         waiting_customer_id = CASE WHEN excluded.outcome = 'duplicate' THEN waiting_customer_id ELSE excluded.waiting_customer_id END,
          outcome = CASE WHEN excluded.outcome = 'duplicate' THEN outcome ELSE excluded.outcome END`,
     )
     .bind(
@@ -101,7 +120,8 @@ export async function recordBillingEvent(
       e.externalOrderId ?? null,
       outcome,
       reason ? String(reason).slice(0, 300) : null,
-      keepEvent ? JSON.stringify(event) : null,
+      keepEvent || waitingCustomer ? JSON.stringify(event) : null,
+      waitingCustomer,
       now,
       now,
     )
@@ -113,7 +133,7 @@ export async function recordBillingEvent(
     // Stores send several events for one order: the ones still waiting for this sale have nothing left to do.
     await db
       .prepare(
-        `UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL
+        `UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL, waiting_customer_id = NULL
          WHERE +org_id = ? AND +program_id = ? AND +env_mode = ? AND kind = ? AND external_order_id = ? AND event_json IS NOT NULL`,
       )
       .bind(connector.org_id, connector.program_id, e.envMode === "test" ? "test" : "live", event.kind, e.externalOrderId)
@@ -134,6 +154,7 @@ type Row = {
   outcome: BillingEventOutcome;
   reason: string | null;
   event_json: string | null;
+  waiting_customer_id: string | null;
   attempts: number;
   received_at: number;
   updated_at: number;
@@ -155,9 +176,31 @@ async function replayRow(db: D1Database, service: OpenFiliateService, ctx: Tenan
   const { outcome } = billingEventOutcome(event, result);
   if (outcome === "duplicate") {
     // The sale was recorded some other way (the provider's retry, or by hand): nothing left to replay.
-    await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
+    await db.prepare("UPDATE billing_events SET outcome = 'duplicate', reason = NULL, event_json = NULL, waiting_customer_id = NULL WHERE id = ? AND org_id = ?").bind(row.id, ctx.orgId).run();
   }
   return { outcome, reason: billingEventReason(event, result) };
+}
+
+/**
+ * Credits app purchases that came in shortly before their buyer's code (see {@link WAITING_SALE_MS}). The code is
+ * redeemed either way, so a failure is only logged.
+ */
+export async function creditWaitingSales(db: D1Database, service: OpenFiliateService, ctx: TenantContext, customerIds: readonly string[]): Promise<void> {
+  try {
+    const rows = (
+      await db
+        .prepare(
+          `SELECT * FROM billing_events
+           WHERE org_id = ? AND env_mode = ? AND waiting_customer_id IN (SELECT value FROM json_each(?)) AND waiting_customer_id IS NOT NULL AND received_at >= ?
+           ORDER BY received_at LIMIT 5`,
+        )
+        .bind(ctx.orgId, ctx.envMode, JSON.stringify(customerIds), Date.now() - WAITING_SALE_MS)
+        .all<Row>()
+    ).results;
+    for (const row of rows) if (row.event_json) await replayRow(db, service, ctx, row);
+  } catch (err) {
+    console.error(JSON.stringify({ event: "waiting_sale_failed", error: err instanceof Error ? err.message : String(err) }));
+  }
 }
 
 export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
@@ -198,7 +241,8 @@ export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRout
         attempts: r.attempts,
         receivedAt: r.received_at,
         updatedAt: r.updated_at,
-        canReplay: Boolean(r.event_json),
+        // A sale that only waits for a late code has nothing to replay for.
+        canReplay: Boolean(r.event_json) && !r.waiting_customer_id,
       })),
     });
   });
@@ -211,7 +255,7 @@ export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRout
       .bind(c.req.param("id"), ctx.orgId, ctx.envMode, restricted, restricted)
       .first<Row>();
     if (!row) return c.json({ error: { code: "not_found", message: "Event not found" } }, 404);
-    if (!row.event_json) {
+    if (!row.event_json || row.waiting_customer_id) {
       return c.json({ error: { code: "not_replayable", message: "This event was already handled, or there is nothing to credit it to" } }, 409);
     }
     return c.json({ data: await replayRow(db, service, ctx, row) });
@@ -233,7 +277,7 @@ export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRout
       await db
         .prepare(
           `SELECT * FROM billing_events
-           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND event_json IS NOT NULL
+           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND event_json IS NOT NULL AND waiting_customer_id IS NULL
              AND (received_at > ? OR (received_at = ? AND id > ?))
            ORDER BY received_at, id LIMIT ?`,
         )

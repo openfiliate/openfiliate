@@ -1,7 +1,6 @@
 import {
   getCurrencyMinorExponent,
   hmacSha256Hex,
-  normalizeCouponCode,
   sha256Hex,
   timingSafeEqualString,
 } from "@openfiliate/core";
@@ -590,9 +589,87 @@ async function getGooglePlayAccessToken(opts: {
   return tokJson.access_token;
 }
 
+/** Google's `Money`: whole units as a string, the rest in billionths. */
+type GoogleMoney = { currencyCode?: string; units?: string; nanos?: number };
+const moneyMicros = (m: GoogleMoney): number => Math.round(Number(m.units ?? 0) * 1_000_000 + Number(m.nanos ?? 0) / 1_000);
+
+/** What the lookup of a Google Play purchase tells {@link parseGooglePlayRtdnWebhook}. */
+export interface GooglePlayPurchaseDetails {
+  obfuscatedAccountId?: string;
+  obfuscatedExternalAccountId?: string;
+  obfuscatedExternalProfileId?: string;
+  orderId?: string;
+  productId?: string;
+  offerId?: string;
+  /** The custom promo code the buyer typed in Google Play. */
+  promotionCode?: string;
+  /** The purchase this one replaced (an upgrade, or subscribing again). */
+  linkedPurchaseToken?: string;
+  priceAmountMicros?: number;
+  taxAmountMicros?: number;
+  /** Google's share, when the order says what the developer gets. */
+  storeFeeMicros?: number;
+  /** Paid, but Google didn't say how much. */
+  amountUnknown?: boolean;
+  currency?: string;
+  priceCurrencyCode?: string;
+  storeFeeBps?: number;
+  isTest?: boolean;
+  isFreeTrial?: boolean;
+  purchaseType?: number;
+  testPurchase?: unknown;
+}
+
+/**
+ * What the buyer really paid (`orders.get`): the purchase itself only carries the list price, without
+ * discounts or tax, and one-time purchases carry none. Undefined when the service account may not read
+ * orders, so the purchase is still recorded from what is known.
+ */
+async function fetchGooglePlayOrderAmounts(opts: {
+  packageName: string;
+  orderId: string;
+  productId?: string;
+  accessToken: string;
+  doFetch: typeof fetch;
+  throwOnTransientError?: boolean;
+}): Promise<Pick<GooglePlayPurchaseDetails, "priceAmountMicros" | "taxAmountMicros" | "storeFeeMicros" | "priceCurrencyCode"> | undefined> {
+  const res = await opts.doFetch(
+    `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(opts.packageName)}/orders/${encodeURIComponent(opts.orderId)}`,
+    { redirect: "manual", headers: { Authorization: `Bearer ${opts.accessToken}` } },
+  );
+  if (!res.ok) {
+    if (opts.throwOnTransientError && (res.status >= 500 || res.status === 429)) throw new Error(`Google Play orders.get failed (HTTP ${res.status})`);
+    return undefined;
+  }
+  const order = (await res.json().catch(() => null)) as {
+    state?: string;
+    total?: GoogleMoney;
+    tax?: GoogleMoney;
+    developerRevenueInBuyerCurrency?: GoogleMoney;
+    lineItems?: Array<{ productId?: string; total?: GoogleMoney; tax?: GoogleMoney }>;
+  } | null;
+  const items = order?.lineItems ?? [];
+  // Several products in one order arrive as one notification each.
+  const own = items.length > 1 && opts.productId ? items.find((i) => i.productId === opts.productId) : undefined;
+  const total = own?.total ?? order?.total;
+  if (!total?.currencyCode) return undefined;
+  const priceAmountMicros = moneyMicros(total);
+  const tax = own ? own.tax : order?.tax;
+  const taxAmountMicros = tax ? moneyMicros(tax) : 0;
+  const revenue = !own && order?.state === "PROCESSED" ? order.developerRevenueInBuyerCurrency : undefined;
+  const storeFeeMicros = revenue && revenue.currencyCode === total.currencyCode ? priceAmountMicros - taxAmountMicros - moneyMicros(revenue) : -1;
+  return {
+    priceAmountMicros,
+    taxAmountMicros,
+    priceCurrencyCode: total.currencyCode,
+    ...(storeFeeMicros >= 0 ? { storeFeeMicros } : {}),
+  };
+}
+
 /**
  * Exchanges a Google Service Account JSON key for an OAuth2 token via Web Crypto RS256 and fetches
  * `purchases.subscriptionsv2.get` from Google Play Developer API so live RTDN notifications carry price, orderId & obfuscatedExternalAccountId.
+ * The amounts come from the order when it can be read.
  */
 export async function fetchGooglePlaySubscriptionV2(opts: {
   packageName: string;
@@ -601,7 +678,7 @@ export async function fetchGooglePlaySubscriptionV2(opts: {
   serviceAccountPrivateKeyPem: string;
   fetchImpl?: typeof fetch;
   throwOnTransientError?: boolean;
-}): Promise<Record<string, unknown> | undefined> {
+}): Promise<GooglePlayPurchaseDetails | undefined> {
   const doFetch = opts.fetchImpl ?? fetch;
   try {
     const accessToken = await getGooglePlayAccessToken(opts);
@@ -617,53 +694,56 @@ export async function fetchGooglePlaySubscriptionV2(opts: {
     }
     const subJson = (await subRes.json()) as {
       latestOrderId?: string;
+      linkedPurchaseToken?: string;
       testPurchase?: unknown;
       externalAccountIdentifiers?: {
         obfuscatedExternalAccountId?: string;
         obfuscatedExternalProfileId?: string;
       };
       lineItems?: Array<{
-        autoRenewingPlan?: { recurringPrice?: { currencyCode?: string; units?: string; nanos?: number } };
-        prepaidPlan?: { price?: { currencyCode?: string; units?: string; nanos?: number } };
-        offerDetails?: {
-          offerId?: string;
-          basePlanId?: string;
-          offerTags?: string[];
-          offerPhases?: Array<{
-            freeTrialOfferPhase?: Record<string, unknown>;
-            introductoryPriceOfferPhase?: { price?: { currencyCode?: string; units?: string; nanos?: number } };
-          }>;
-        };
+        productId?: string;
+        latestSuccessfulOrderId?: string;
+        autoRenewingPlan?: { recurringPrice?: GoogleMoney };
+        prepaidPlan?: { price?: GoogleMoney };
+        offerDetails?: { offerId?: string; basePlanId?: string; offerTags?: string[] };
+        /** One of these is set. */
+        offerPhase?: { freeTrial?: unknown; introductoryPrice?: unknown; basePrice?: unknown; prorationPeriod?: unknown };
+        signupPromotion?: { vanityCode?: { promotionCode?: string }; oneTimeCode?: unknown };
       }>;
     };
-    const firstItem = subJson.lineItems?.[0];
+    const items = subJson.lineItems ?? [];
+    const firstItem = items[0];
     const offerDetails = firstItem?.offerDetails;
-    const isInitialOrder = !subJson.latestOrderId || !subJson.latestOrderId.includes("..");
-    const hasFreeTrialPhase = Boolean(
-      offerDetails?.offerPhases?.[0]?.freeTrialOfferPhase ||
-        offerDetails?.offerTags?.some((t) => t.toLowerCase() === "free-trial" || t.toLowerCase() === "freetrial"),
-    );
-    const introPhasePrice = isInitialOrder ? offerDetails?.offerPhases?.[0]?.introductoryPriceOfferPhase?.price : undefined;
-    const recPrice =
-      introPhasePrice ?? firstItem?.autoRenewingPlan?.recurringPrice ?? firstItem?.prepaidPlan?.price;
-    const priceMicros =
-      isInitialOrder && hasFreeTrialPhase
-        ? 0
-        : recPrice
-          ? Math.round(Number(recPrice.units ?? 0) * 1_000_000 + Number(recPrice.nanos ?? 0) / 1_000)
-          : 0;
+    const orderId = subJson.latestOrderId ?? firstItem?.latestSuccessfulOrderId;
+    const isInitialOrder = !orderId || !orderId.includes("..");
+    const phase = firstItem?.offerPhase;
+    const isFreeTrial = phase
+      ? phase.freeTrial !== undefined
+      : isInitialOrder && Boolean(offerDetails?.offerTags?.some((t) => t.toLowerCase() === "free-trial" || t.toLowerCase() === "freetrial"));
+    const order = orderId
+      ? await fetchGooglePlayOrderAmounts({ packageName: opts.packageName, orderId, accessToken, doFetch, throwOnTransientError: opts.throwOnTransientError })
+      : undefined;
+    const listPrice = firstItem?.autoRenewingPlan?.recurringPrice ?? firstItem?.prepaidPlan?.price;
+    // Without the order, a discounted or partly charged period would be taken for a full one.
+    const amountUnknown = !order && !isFreeTrial && (phase?.introductoryPrice !== undefined || phase?.prorationPeriod !== undefined);
     const subProfileId = subJson.externalAccountIdentifiers?.obfuscatedExternalProfileId;
     return {
-      orderId: subJson.latestOrderId,
-      priceAmountMicros: priceMicros,
-      priceCurrencyCode: recPrice?.currencyCode ?? "USD",
+      orderId,
+      productId: firstItem?.productId,
+      ...(order ?? {
+        priceAmountMicros: isFreeTrial || !listPrice ? 0 : moneyMicros(listPrice),
+        priceCurrencyCode: listPrice?.currencyCode ?? "USD",
+      }),
+      ...(amountUnknown ? { amountUnknown: true } : {}),
       obfuscatedExternalAccountId:
         subJson.externalAccountIdentifiers?.obfuscatedExternalAccountId ??
         (isGooglePlayClickProfileId(subProfileId) ? undefined : subProfileId),
       obfuscatedExternalProfileId: subProfileId,
       offerId: offerDetails?.offerId,
+      promotionCode: items.map((i) => i.signupPromotion?.vanityCode?.promotionCode).find(Boolean),
+      linkedPurchaseToken: subJson.linkedPurchaseToken,
       purchaseType: subJson.testPurchase != null ? 0 : undefined,
-      isFreeTrial: isInitialOrder && hasFreeTrialPhase,
+      isFreeTrial,
     };
   } catch (err) {
     if (opts.throwOnTransientError) throw err;
@@ -682,7 +762,7 @@ export async function fetchGooglePlayProductPurchase(opts: {
   serviceAccountPrivateKeyPem: string;
   fetchImpl?: typeof fetch;
   throwOnTransientError?: boolean;
-}): Promise<Record<string, unknown> | undefined> {
+}): Promise<GooglePlayPurchaseDetails | undefined> {
   const doFetch = opts.fetchImpl ?? fetch;
   try {
     const accessToken = await getGooglePlayAccessToken(opts);
@@ -704,10 +784,20 @@ export async function fetchGooglePlayProductPurchase(opts: {
       priceAmountMicros?: string | number;
       priceCurrencyCode?: string;
     };
+    // 1 = bought with a one-time promo code, 2 = a reward: nothing was paid.
+    const isFree = prodJson.purchaseType === 1 || prodJson.purchaseType === 2;
+    const order =
+      prodJson.orderId && !isFree
+        ? await fetchGooglePlayOrderAmounts({ packageName: opts.packageName, orderId: prodJson.orderId, productId: opts.productId, accessToken, doFetch, throwOnTransientError: opts.throwOnTransientError })
+        : undefined;
     return {
       orderId: prodJson.orderId,
-      priceAmountMicros: prodJson.priceAmountMicros != null ? Number(prodJson.priceAmountMicros) : 0,
-      priceCurrencyCode: prodJson.priceCurrencyCode ?? "USD",
+      productId: opts.productId,
+      ...(order ?? {
+        priceAmountMicros: prodJson.priceAmountMicros != null ? Number(prodJson.priceAmountMicros) : 0,
+        priceCurrencyCode: prodJson.priceCurrencyCode ?? "USD",
+      }),
+      ...(!order && !isFree && prodJson.priceAmountMicros == null ? { amountUnknown: true } : {}),
       obfuscatedExternalAccountId:
         prodJson.obfuscatedExternalAccountId ??
         (isGooglePlayClickProfileId(prodJson.obfuscatedExternalProfileId) ? undefined : prodJson.obfuscatedExternalProfileId),
@@ -964,6 +1054,7 @@ export function parseAppleAppStoreV2Webhook(
         appleOriginalTransactionId: originalTxId,
         appleAppAccountToken: appAccountToken,
         appleOfferIdentifier: offerIdentifier,
+        storeOfferCode: offerType === 3 ? offerIdentifier : null,
         skuCode,
         timestampMs,
       };
@@ -990,6 +1081,7 @@ export function parseAppleAppStoreV2Webhook(
       appleOriginalTransactionId: originalTxId,
       appleAppAccountToken: appAccountToken,
       appleOfferIdentifier: offerIdentifier,
+      storeOfferCode: offerType === 3 ? offerIdentifier : null,
       skuCode,
       currency,
       grossAmountMinor: grossMinor,
@@ -1235,20 +1327,7 @@ function isGooglePlayClickProfileId(raw: unknown): raw is string {
  */
 export function parseGooglePlayRtdnWebhook(
   body: Record<string, unknown>,
-  enrichedPurchase?: {
-    obfuscatedAccountId?: string;
-    obfuscatedExternalAccountId?: string;
-    obfuscatedExternalProfileId?: string;
-    orderId?: string;
-    offerId?: string;
-    priceAmountMicros?: number;
-    currency?: string;
-    priceCurrencyCode?: string;
-    storeFeeBps?: number;
-    isTest?: boolean;
-    purchaseType?: number;
-    testPurchase?: unknown;
-  },
+  enrichedPurchase?: GooglePlayPurchaseDetails,
 ): NormalizedBillingEvent {
   const message = (body.message ?? body) as Record<string, unknown>;
   let rtdn: Record<string, unknown> = body;
@@ -1273,6 +1352,18 @@ export function parseGooglePlayRtdnWebhook(
   const resolvedCurrency = String(
     enrichedPurchase?.currency ?? enrichedPurchase?.priceCurrencyCode ?? "USD",
   ).toUpperCase();
+
+  const storeFeeOf = (grossMinor: number, taxMinor: number, factor: number): number =>
+    enrichedPurchase?.storeFeeMicros != null
+      ? Math.min(grossMinor - taxMinor, Math.round((enrichedPurchase.storeFeeMicros / 1_000_000) * factor))
+      : Math.round(((grossMinor - taxMinor) * (enrichedPurchase?.storeFeeBps ?? 1500)) / 10_000);
+  // The code the buyer typed in Google Play, else the offer's own id.
+  const gpOfferId = enrichedPurchase?.offerId?.trim() || null;
+  const storeOffer = { storeOfferCode: enrichedPurchase?.promotionCode?.trim() || gpOfferId, googlePlayOfferId: gpOfferId };
+  const ownToken = ((rtdn.subscriptionNotification ?? {}) as Record<string, unknown>).purchaseToken;
+  const evidence = enrichedPurchase?.linkedPurchaseToken
+    ? { knownCustomerIds: [enrichedPurchase.linkedPurchaseToken], anonymousCustomerIds: [enrichedPurchase.linkedPurchaseToken, ...(typeof ownToken === "string" ? [ownToken] : [])] }
+    : {};
 
   if (rtdn.testNotification != null) {
     return { kind: "noop", provider: "google_play", reason: "google_play_test_notification" };
@@ -1309,11 +1400,28 @@ export function parseGooglePlayRtdnWebhook(
     const otpGrossMinor = enrichedPurchase?.priceAmountMicros
       ? Math.round((enrichedPurchase.priceAmountMicros / 1_000_000) * otpFactor)
       : 0;
-    const otpFeeMinor = Math.round((otpGrossMinor * (enrichedPurchase?.storeFeeBps ?? 1500)) / 10_000);
+    const otpTaxMinor = Math.min(otpGrossMinor, Math.round(((enrichedPurchase?.taxAmountMicros ?? 0) / 1_000_000) * otpFactor));
     const otpOrderId = enrichedPurchase?.orderId ?? String(oneTimeNotif.purchaseToken ?? eventId);
     const otpCustomerId = resolvedAccountId ?? String(oneTimeNotif.purchaseToken ?? eventId);
     // 1 = ONE_TIME_PRODUCT_PURCHASED, 2 = ONE_TIME_PRODUCT_CANCELED
     if (otpType === 1 && !enrichedPurchase) return { kind: "noop", provider: "google_play", reason: "purchase_lookup_unavailable" };
+    const otpSku = typeof oneTimeNotif.sku === "string" ? oneTimeNotif.sku : (enrichedPurchase?.productId ?? null);
+    if (otpType === 1 && enrichedPurchase?.amountUnknown) {
+      return {
+        kind: "trial_started",
+        provider: "google_play",
+        envMode: envModeOtp,
+        externalEventId: eventId,
+        channel: "android",
+        customerExternalId: otpCustomerId,
+        googleObfuscatedAccountId: resolvedAccountId ?? null,
+        clickId: gpClickId,
+        skuCode: otpSku,
+        isSessionBindOnly: true,
+        amountUnknown: true,
+        timestampMs,
+      };
+    }
     if (otpType === 1 && otpGrossMinor > 0) {
       return {
         kind: "payment_succeeded",
@@ -1326,11 +1434,11 @@ export function parseGooglePlayRtdnWebhook(
         customerExternalId: otpCustomerId,
         googleObfuscatedAccountId: resolvedAccountId ?? null,
         clickId: gpClickId,
-        skuCode: typeof oneTimeNotif.sku === "string" ? oneTimeNotif.sku : null,
+        skuCode: otpSku,
         currency: otpCurrency,
         grossAmountMinor: otpGrossMinor,
-        taxAmountMinor: 0,
-        storeFeeAmountMinor: otpFeeMinor,
+        taxAmountMinor: otpTaxMinor,
+        storeFeeAmountMinor: storeFeeOf(otpGrossMinor, otpTaxMinor, otpFactor),
         timestampMs,
       };
     }
@@ -1363,7 +1471,9 @@ export function parseGooglePlayRtdnWebhook(
   const grossMinor = enrichedPurchase?.priceAmountMicros
     ? Math.round((enrichedPurchase.priceAmountMicros / 1_000_000) * gpFactor)
     : 0;
-  const storeFeeMinor = Math.round((grossMinor * (enrichedPurchase?.storeFeeBps ?? 1500)) / 10_000);
+  const taxMinor = Math.min(grossMinor, Math.round(((enrichedPurchase?.taxAmountMicros ?? 0) / 1_000_000) * gpFactor));
+  const storeFeeMinor = storeFeeOf(grossMinor, taxMinor, gpFactor);
+  const gpSku = typeof subNotif.subscriptionId === "string" ? subNotif.subscriptionId : (enrichedPurchase?.productId ?? null);
   const orderId = enrichedPurchase?.orderId ?? String(subNotif.purchaseToken ?? eventId);
   const customerExternalId = resolvedAccountId ?? String(subNotif.purchaseToken ?? eventId);
 
@@ -1371,11 +1481,8 @@ export function parseGooglePlayRtdnWebhook(
   if (notifType === 4 || notifType === 2 || notifType === 1 || notifType === 7) {
     // Google's message carries no price: without the lookup a paid purchase would look like a free trial.
     if (!enrichedPurchase) return { kind: "noop", provider: "google_play", reason: "purchase_lookup_unavailable" };
-    const gpOfferId = typeof enrichedPurchase?.offerId === "string" && enrichedPurchase.offerId.trim()
-      ? enrichedPurchase.offerId.trim()
-      : null;
-    const gpCouponCode = gpOfferId ? normalizeCouponCode(gpOfferId) : null;
-    if (grossMinor <= 0) {
+    const amountUnknown = enrichedPurchase.amountUnknown === true;
+    if (grossMinor <= 0 || amountUnknown) {
       return {
         kind: "trial_started",
         provider: "google_play",
@@ -1385,9 +1492,10 @@ export function parseGooglePlayRtdnWebhook(
         customerExternalId,
         googleObfuscatedAccountId: resolvedAccountId ?? null,
         clickId: gpClickId,
-        couponCode: gpCouponCode,
-        googlePlayOfferId: gpOfferId,
-        skuCode: typeof subNotif.subscriptionId === "string" ? subNotif.subscriptionId : null,
+        ...storeOffer,
+        ...evidence,
+        skuCode: gpSku,
+        ...(amountUnknown ? { isSessionBindOnly: true, amountUnknown: true } : {}),
         timestampMs,
       };
     }
@@ -1402,12 +1510,12 @@ export function parseGooglePlayRtdnWebhook(
       customerExternalId,
       googleObfuscatedAccountId: resolvedAccountId ?? null,
       clickId: gpClickId,
-      couponCode: gpCouponCode,
-      googlePlayOfferId: gpOfferId,
-      skuCode: typeof subNotif.subscriptionId === "string" ? subNotif.subscriptionId : null,
+      ...storeOffer,
+      ...evidence,
+      skuCode: gpSku,
       currency: gpCurrency,
       grossAmountMinor: grossMinor,
-      taxAmountMinor: 0,
+      taxAmountMinor: taxMinor,
       storeFeeAmountMinor: storeFeeMinor,
       timestampMs,
     };

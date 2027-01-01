@@ -15,8 +15,35 @@ export type BillingProvider =
   /** Merchant-signed normalized events for any other provider (Standard Webhooks HMAC). */
   | "custom";
 
+/**
+ * What app stores and subscription platforms say about the buyer besides the one id the event is filed under.
+ * All optional: most providers know a single id.
+ */
+export interface CustomerEvidence {
+  /**
+   * Other ids the provider knows the same person by: the anonymous id from before they signed in, earlier
+   * ids, the purchase this one replaces. A partner's code may have been typed under any of them.
+   */
+  knownCustomerIds?: string[];
+  /** Those of the ids (the event's own one included) the provider made up itself: replaced by the brand's id once known. */
+  anonymousCustomerIds?: string[];
+  /** OpenFiliate's own customer id (`cus_…`), which the redeem call returns and the app passed on. */
+  openfiliateCustomerId?: string | null;
+  /** OpenFiliate's program id (`prg_…`), passed on the same way. */
+  openfiliateProgramId?: string | null;
+}
+
+/** What the store says the buyer redeemed there, as opposed to a partner's code the app passed on. */
+export interface StoreOfferEvidence {
+  /**
+   * The code typed in the store, or the name of its offer (stores differ). Tried as a partner's code, but a
+   * name nobody knows is just an offer, not one of the brand's own sale codes.
+   */
+  storeOfferCode?: string | null;
+}
+
 export type NormalizedBillingEvent =
-    | {
+    | ({
       kind: "trial_started";
       provider: BillingProvider;
       envMode: EnvMode;
@@ -45,8 +72,8 @@ export type NormalizedBillingEvent =
       sessionTaxMinor?: number;
       currency?: string;
       timestampMs: number;
-    }
-  | {
+    } & CustomerEvidence & StoreOfferEvidence)
+  | ({
       kind: "payment_succeeded";
       provider: BillingProvider;
       envMode: EnvMode;
@@ -90,7 +117,7 @@ export type NormalizedBillingEvent =
       taxAmountMinor: number;
       storeFeeAmountMinor: number;
       timestampMs: number;
-    }
+    } & CustomerEvidence & StoreOfferEvidence)
   | {
       kind: "refund_or_dispute";
       provider: BillingProvider;
@@ -133,7 +160,7 @@ export type NormalizedBillingEvent =
       toCustomerExternalIds: string[];
       timestampMs: number;
     }
-  | {
+  | ({
       kind: "subscription_canceled";
       provider: BillingProvider;
       envMode: EnvMode;
@@ -145,8 +172,8 @@ export type NormalizedBillingEvent =
       buyerEmail?: string | null;
       isAutoRenewDisabledOnly?: boolean;
       timestampMs: number;
-    }
-  | {
+    } & CustomerEvidence)
+  | ({
       kind: "payment_failed";
       provider: BillingProvider;
       envMode: EnvMode;
@@ -157,7 +184,7 @@ export type NormalizedBillingEvent =
       googleObfuscatedAccountId?: string | null;
       buyerEmail?: string | null;
       timestampMs: number;
-    }
+    } & CustomerEvidence)
   | {
       kind: "consumption_request";
       provider: "apple_app_store";
@@ -190,4 +217,26 @@ export function usdRateFromPrices(currency: string, nativeMajor: number, usdMajo
   if (currency === "USD" || typeof usdMajor !== "number") return null;
   const fxRateMicros = Math.round((Math.abs(usdMajor) / Math.abs(nativeMajor)) * 1_000_000);
   return Number.isSafeInteger(fxRateMicros) && fxRateMicros > 0 ? { fxRateMicros, fxTargetCurrency: "USD" } : null;
+}
+
+/** The ids that aren't the event's own one, once each, at most 20 (a shared test device collects many). */
+export function otherCustomerIds(own: string, ids: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (const id of ids) {
+    const clean = typeof id === "string" ? id.trim() : "";
+    if (clean && clean.length <= 256 && clean !== own.trim()) out.add(clean);
+    if (out.size >= 20) break;
+  }
+  return [...out];
+}
+
+/** An OpenFiliate id of this kind (`cus`, `prg`), or null for anything else an app may have stored there. */
+export function openfiliateId(prefix: "cus" | "prg", raw: string | null): string | null {
+  return raw && new RegExp(`^${prefix}_[\\w-]{4,60}$`).test(raw) ? raw : null;
+}
+
+/** The first value that can be a click id. `openfiliate_cid` holds the customer's id, or a click id in older apps. */
+export function openfiliateClickId(values: ReadonlyArray<string | null>): string | null {
+  const raw = values.find((v) => v && !/^(cus|prg|aff)_/.test(v)) ?? null;
+  return raw?.startsWith("of_clk_") ? raw.slice(3) : raw;
 }

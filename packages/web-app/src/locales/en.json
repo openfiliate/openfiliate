@@ -607,8 +607,6 @@
     "programsListEmpty": "No programs yet. Create one on the left to start adding partners, links and promo codes.",
     "programCardSummary": "Commission on: {{basis}} • Wait {{hold}} days before paying • Minimum payout {{min}}",
     "programSettingsTitle": "Settings for {{name}}",
-    "iosUrlLabel": "iOS App Store link (optional)",
-    "androidUrlLabel": "Google Play link (optional)",
     "cookieDaysLabel": "Days a click stays credited to the partner",
     "holdDaysLabel": "Days to wait before a commission can be paid (refund window)",
     "minPayoutLabel": "Minimum payout ({{currency}})",
@@ -1877,7 +1875,10 @@
     "signupQuestionReach": "About how many people do you reach each month?",
     "signupQuestionPlan": "How will you promote us?",
     "taxW9OnlyUs": "Form W-9 is only for US partners. Choose another form or change your country.",
-    "taxUsNeedsW9": "US partners must use Form W-9."
+    "taxUsNeedsW9": "US partners must use Form W-9.",
+    "copyVanityLink": "Copy short link",
+    "copyVanityLinkAria": "Copy the short link for code {{code}}",
+    "vanityLinkCopied": "Short link copied."
   },
   "docs": {
     "title": "Integration Guides",
@@ -2212,7 +2213,7 @@
     "codeRulesHint": "3–24 letters, digits, - or _.",
     "discountLabel": "Discount customers see",
     "discountPlaceholder": "e.g. 20% off",
-    "discountHint": "Text only. Set up the actual discount in your checkout.",
+    "discountHint": "Text only. Set up the actual discount in your checkout or app.",
     "codeAlreadyHas": "@{{handle}} already has {{codes}}. Most creators only need one code.",
     "newCustomersOnly": "New customers only",
     "maxUsesLabel": "Usage limit",
@@ -2220,8 +2221,6 @@
     "expiresLabel": "Expires on",
     "stripeIdLabel": "Existing Stripe promotion code ID",
     "stripeIdHint": "Only if the code already exists in Stripe. Otherwise we create it for you when Stripe is connected.",
-    "appOfferLabel": "In-app offer key",
-    "appOfferHint": "Only for mobile apps: the offering your app unlocks for this code.",
     "createCodeNamed": "Create {{code}}",
     "createCode": "Create promo code",
     "codeNoActivePartners": "Approve a partner first, then create their code.",
@@ -3273,7 +3272,12 @@
     "noProblems": "Every sale was recorded.",
     "emptyLive": "No live events yet. A test purchase shows up here in test mode.",
     "filter": "Filter events",
-    "showAll": "All"
+    "showAll": "All",
+    "rStoreOffer": "The buyer used a store offer that several partners share, and no partner's code was typed in the app.",
+    "rBuyerLive": "A test purchase, but the buyer typed the code in live mode. Use your test key in test builds.",
+    "rBuyerTest": "A real purchase, but the buyer typed the code in test mode. The released app needs your live key.",
+    "rCodeLive": "A test purchase, but its code only exists in live mode. Create the code in test mode to try it out.",
+    "rCodeTest": "A real purchase, but its code only exists in test mode. Create the code in live mode."
   },
   "navDesc": {
     "home": "Finish setup, see what needs your attention and how your program is doing.",
@@ -4008,5 +4012,21 @@
     "approve": "Approve",
     "approveSelected": "Approve selected",
     "locked": "Being paid out"
+  },
+  "mobileApp": {
+    "title": "Mobile app",
+    "intro": "For apps that sell in the App Store or Google Play. Customers type a partner's code in your app, and what they buy there is credited to that partner.",
+    "iosLink": "App Store link",
+    "androidLink": "Google Play link",
+    "linksHint": "Used on the page that shows visitors the partner's code before the store opens.",
+    "offerTitle": "Discount for customers with a partner's code",
+    "offerHint": "One offer for all partners is enough: the code decides who gets the credit. Fill in what your app uses and leave the rest empty. Without an offer, codes still work and give no discount.",
+    "offering": "RevenueCat or Adapty offering",
+    "offeringHint": "The offering or placement your app should show.",
+    "appleOffer": "App Store offer",
+    "appleOfferHint": "The offer's reference name in App Store Connect.",
+    "googleOffer": "Google Play offer",
+    "googleOfferHint": "The offer ID in the Play Console.",
+    "codeOfferHint": "Only if this partner's customers get a different discount in your app. Empty fields use the program's offer."
   }
 }

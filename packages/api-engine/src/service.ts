@@ -1,4 +1,4 @@
-import { BILLING_EVENT_RETENTION_MS } from "./billing-event-routes.js";
+import { BILLING_EVENT_RETENTION_MS, WAITING_SALE_MS } from "./billing-event-routes.js";
 import {
   parseEarningsAlertMinimum,
   partnerSenderName,
@@ -133,7 +133,7 @@ import type {
   CustomerRow,
   ProgramRow,
 } from "@openfiliate/db";
-import { couponCodeInOtherProgram, generatedCouponCode, otherProgramCodeMessage, PARTNER_COMMISSION_TOTAL_SQL, type LedgerIntent, ledgerIntent, partnerCommissionTotal, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
+import { couponCodeInOtherProgram, couponRewardPayload, generatedCouponCode, otherProgramCodeMessage, PARTNER_COMMISSION_TOTAL_SQL, type LedgerIntent, ledgerIntent, partnerCommissionTotal, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
 import type {
   CouponCoordinatorDO,
   LiveStreamDO,
@@ -149,6 +149,7 @@ import {
   payoutMethodDisplayName,
   resolveEffectivePayoutSettings,
   type EffectivePayoutSettings,
+  type CustomerEvidence,
   type NormalizedBillingEvent,
 } from "@openfiliate/integrations";
 import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactClick, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
@@ -458,6 +459,18 @@ export function findCustomerByExternalId(db: D1Database, orgId: string, programI
     )
     .bind(orgId, programId, envMode, externalId, orgId, programId, envMode, externalId)
     .first<CustomerRow>();
+}
+
+/** Stands for "named by handle" in the trial path, where no click is stored. */
+const HANDLE_TOUCH_ID = "__of_handle__";
+
+/**
+ * A store offer that carries the name of one of the brand's own sale codes. Any other offer name is only how the
+ * buyer paid: it must not cost the partner their commission the way a house code does.
+ */
+function listedStoreOffer(storeOffer: string | null | undefined, coupon: CouponRow | null, listed: readonly string[]): string | null {
+  const code = storeOffer ? normalizeCouponCode(storeOffer) : "";
+  return code && code !== coupon?.code && listed.some((l) => normalizeCouponCode(l) === code) ? code : null;
 }
 
 export function customerIdentityBinds(
@@ -2020,6 +2033,12 @@ export class OpenFiliateService {
       .bind(now - 7 * 86_400_000)
       .run()
       .catch(() => null);
+    // Sales that waited for a code which never came: the event is removed, its row stays.
+    await db
+      .prepare("UPDATE billing_events SET event_json = NULL, waiting_customer_id = NULL WHERE waiting_customer_id IS NOT NULL AND received_at < ?")
+      .bind(now - WAITING_SALE_MS)
+      .run()
+      .catch(() => null);
     await db.prepare("DELETE FROM billing_events WHERE received_at < ?").bind(now - BILLING_EVENT_RETENTION_MS).run().catch(() => null);
     // Archived raw provider webhooks (they can hold customer details, e.g. Shopify orders): 30 days.
     // Workers can list at most 1,000 keys per call; a few pages per hourly run keep up with any volume.
@@ -3140,12 +3159,7 @@ export class OpenFiliateService {
             redeemedCount: c.redeemed_count,
             newCustomersOnly: c.new_customers_only === 1,
             expiresAt: c.expires_at,
-            rewardPayload: {
-              discountLabel: newLabel(c),
-              mobileOfferingKey: c.mobile_offering_key,
-              stripePromotionCodeId: c.stripe_promotion_code_id,
-              appleOfferIdentifier: c.apple_offer_identifier,
-            },
+            rewardPayload: couponRewardPayload({ ...c, buyer_discount_label: newLabel(c) }),
           }));
         for (let i = 0; i < quotas.length; i += 200) {
           try {
@@ -3837,6 +3851,7 @@ export class OpenFiliateService {
       newCustomersOnly?: boolean;
       stripePromotionCodeId?: string | null;
       appleOfferIdentifier?: string | null;
+      googlePlayOfferId?: string | null;
       mobileOfferingKey?: string | null;
       expiresAt?: number | null;
       isSafelink?: boolean;
@@ -3907,8 +3922,8 @@ export class OpenFiliateService {
            is_safelink, parent_coupon_id,
            buyer_discount_label, commission_override_bps, max_redemptions,
            redeemed_count, new_customers_only, stripe_promotion_code_id,
-           apple_offer_identifier, mobile_offering_key, expires_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+           apple_offer_identifier, google_play_offer_id, mobile_offering_key, expires_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -3925,6 +3940,7 @@ export class OpenFiliateService {
         input.newCustomersOnly === false ? 0 : 1,
         syncedStripePromoId,
         input.appleOfferIdentifier ?? null,
+        input.googlePlayOfferId ?? null,
         input.mobileOfferingKey ?? null,
         input.expiresAt ?? null,
         now,
@@ -3947,6 +3963,7 @@ export class OpenFiliateService {
         mobileOfferingKey: input.mobileOfferingKey ?? null,
         stripePromotionCodeId: syncedStripePromoId,
         appleOfferIdentifier: input.appleOfferIdentifier ?? null,
+        googlePlayOfferId: input.googlePlayOfferId ?? null,
       },
     });
     // The hosting layer creates it in the program's connected store (single-use link codes stay here).
@@ -4048,6 +4065,8 @@ export class OpenFiliateService {
       maxRedemptions: oldCoupon.max_redemptions,
       newCustomersOnly: oldCoupon.new_customers_only === 1,
       mobileOfferingKey: oldCoupon.mobile_offering_key,
+      appleOfferIdentifier: oldCoupon.apple_offer_identifier,
+      googlePlayOfferId: oldCoupon.google_play_offer_id,
       expiresAt: oldCoupon.expires_at,
     });
 
@@ -4107,7 +4126,9 @@ export class OpenFiliateService {
    * 1. Explicit couponCode / multi-code Shopify or Stripe candidateCouponCodes
    * 2. Stripe `promotion_code` ID (`promo_*`) in D1 — plus automatic live Stripe API lookup & backfill
    *    when a partner code was created directly in Stripe Dashboard and `stripeApiKey` is configured
-   * 3. Apple App Store `offerIdentifier`
+   * 3. What was redeemed in the app store: a partner's code typed there, or an offer only one partner has.
+   *    Stores limit how many offers an app can have, so brands give one offer to many partners: such an offer
+   *    says nothing about who sent the buyer.
    * Also identifies non-affiliate house promo codes so `allow_house_promo_stacking` guardrails apply.
    */
   async resolveCouponTouchpoint(
@@ -4119,11 +4140,12 @@ export class OpenFiliateService {
       candidateCouponCodes?: string[];
       stripePromotionCodeId?: string | null;
       candidateStripePromotionCodeIds?: string[];
+      storeOfferCode?: string | null;
       appleOfferIdentifier?: string | null;
       googlePlayOfferId?: string | null;
       housePromoCode?: string | null;
     },
-  ): Promise<{ couponRow: CouponRow | null; housePromoCode: string | null }> {
+  ): Promise<{ couponRow: CouponRow | null; housePromoCode: string | null; viaStoreOffer: boolean; storeOfferShared: boolean }> {
     const candidates: string[] = [];
     const addCandidate = (raw?: string | null) => {
       if (!raw || !raw.trim()) return;
@@ -4198,18 +4220,30 @@ export class OpenFiliateService {
       }
     }
 
-    if (!couponRow && input.appleOfferIdentifier) {
-      couponRow = await db
-        .prepare("SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND apple_offer_identifier = ?")
-        .bind(ctx.orgId, programId, ctx.envMode, input.appleOfferIdentifier)
-        .first<CouponRow>();
-    }
-
-    if (!couponRow && input.googlePlayOfferId) {
-      couponRow = await db
-        .prepare("SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND google_play_offer_id = ?")
-        .bind(ctx.orgId, programId, ctx.envMode, input.googlePlayOfferId)
-        .first<CouponRow>();
+    let viaStoreOffer = false;
+    let storeOfferShared = false;
+    if (!couponRow) {
+      const typed = input.storeOfferCode ? normalizeCouponCode(input.storeOfferCode) : "";
+      if (typed && !candidates.includes(typed)) {
+        couponRow = await db
+          .prepare("SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND code = ?")
+          .bind(ctx.orgId, programId, ctx.envMode, typed)
+          .first<CouponRow>();
+      }
+      for (const [column, offer] of [["apple_offer_identifier", input.appleOfferIdentifier], ["google_play_offer_id", input.googlePlayOfferId]] as const) {
+        if (couponRow || !offer) continue;
+        const sameOffer = (
+          await db
+            .prepare(`SELECT * FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND ${column} = ? ORDER BY (status = 'active') DESC, created_at LIMIT 50`)
+            .bind(ctx.orgId, programId, ctx.envMode, offer)
+            .all<CouponRow>()
+        ).results;
+        const active = sameOffer.filter((c) => c.status === "active");
+        const pool = active.length > 0 ? active : sameOffer;
+        if (new Set(pool.map((c) => c.affiliate_id)).size === 1) couponRow = pool[0]!;
+        else if (pool.length > 1) storeOfferShared = true;
+      }
+      viaStoreOffer = couponRow !== null;
     }
 
     let housePromoCode = input.housePromoCode ?? null;
@@ -4222,7 +4256,117 @@ export class OpenFiliateService {
       if (nonBaseCandidate) housePromoCode = nonBaseCandidate;
     }
 
-    return { couponRow, housePromoCode };
+    return { couponRow, housePromoCode, viaStoreOffer, storeOfferShared };
+  }
+
+  /**
+   * The customer a store or billing event is about: by the ids it is filed under, then by the other ids the
+   * provider knows the same person by (a partner's code is often typed before signing in) or OpenFiliate's own
+   * id the app passed on, and by email last. A customer found the second way is tied to the event's id, so
+   * everything after it (renewals, refunds, cancellations) finds them directly.
+   */
+  private async findEventCustomer(
+    db: D1Database,
+    ctx: TenantContext,
+    program: Pick<ProgramRow, "id" | "attribution_model">,
+    ids: Parameters<typeof customerIdentityBinds>[3] & { externalId: string },
+    evidence: CustomerEvidence = {},
+  ): Promise<CustomerRow | null> {
+    const find = (by: Parameters<typeof customerIdentityBinds>[3]) =>
+      db.prepare(FIND_CUSTOMER_SQL).bind(...customerIdentityBinds(ctx.orgId, program.id, ctx.envMode, by), ctx.orgId).first<CustomerRow>();
+    const known = evidence.knownCustomerIds ?? [];
+    const ownId = evidence.openfiliateCustomerId ?? "";
+    if (known.length === 0 && !ownId) return find(ids);
+
+    const filed = await find({ ...ids, emailHash: null });
+    if (filed && (filed.paid_invoice_count > 0 || known.length === 0)) return filed;
+    const knownJson = JSON.stringify(known);
+    // Someone who paid comes first, then the code that counts under the program's rule (latest or first).
+    // OpenFiliate's id is set by the app, so it only leads to a customer who hasn't started anything yet.
+    const linked = await db
+      .prepare(
+        `SELECT c.* FROM (
+           SELECT id FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id IN (SELECT value FROM json_each(?))
+           UNION
+           SELECT customer_id FROM customer_aliases WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id IN (SELECT value FROM json_each(?))
+           UNION
+           SELECT id FROM customers WHERE id = ? AND +org_id = ? AND +program_id = ? AND +env_mode = ? AND subscription_status = 'lead' AND paid_invoice_count = 0
+         ) m CROSS JOIN customers c ON c.id = m.id AND c.org_id = ?
+         ORDER BY (c.paid_invoice_count = 0), CASE WHEN ? = 'first_touch' THEN c.created_at ELSE -c.updated_at END, c.id LIMIT 1`,
+      )
+      .bind(
+        ctx.orgId, program.id, ctx.envMode, knownJson,
+        ctx.orgId, program.id, ctx.envMode, knownJson,
+        ownId, ctx.orgId, program.id, ctx.envMode,
+        ctx.orgId, program.attribution_model,
+      )
+      .first<CustomerRow>();
+    if (!linked || linked.id === filed?.id) return filed ?? (ids.emailHash ? find(ids) : null);
+    // Two sign-ups of one person who hasn't paid: the one filed under the event's own id stands.
+    if (filed && linked.paid_invoice_count === 0) return filed;
+
+    const madeUp = new Set(evidence.anonymousCustomerIds ?? []);
+    const filedId = filed?.external_id ?? ids.externalId;
+    // The brand's own id is kept as the customer's id; an id the provider made up becomes another name for it.
+    const keepFiled = filed ? !madeUp.has(filedId) || madeUp.has(linked.external_id) : madeUp.has(linked.external_id) && !madeUp.has(filedId);
+    const merged = await this.mergeCustomerIdentity(db, ctx, {
+      programId: program.id,
+      fromExternalId: keepFiled ? linked.external_id : filedId,
+      toExternalId: keepFiled ? filedId : linked.external_id,
+    });
+    return merged.canonicalCustomerId
+      ? db.prepare("SELECT * FROM customers WHERE id = ? AND org_id = ?").bind(merged.canonicalCustomerId, ctx.orgId).first<CustomerRow>()
+      : linked;
+  }
+
+  /**
+   * Why an app purchase found no partner, when it can be told: the code or the customer exists in the other
+   * mode (a TestFlight purchase with a live code, or an app released with a test key), or the store offer
+   * belongs to several partners.
+   */
+  private async uncreditedReason(
+    db: D1Database,
+    ctx: TenantContext,
+    programId: string,
+    reason: string,
+    sale: { channel: string; customerExternalId: string; couponCode?: string | null; storeOfferCode?: string | null; storeOfferShared: boolean } & CustomerEvidence,
+  ): Promise<string> {
+    if (reason !== "no_valid_attribution_touchpoint" || (sale.channel !== "ios" && sale.channel !== "android")) return reason;
+    if (sale.storeOfferShared) return "store_offer_shared";
+    const other = ctx.envMode === "live" ? "test" : "live";
+    const ids = JSON.stringify([sale.customerExternalId, ...(sale.knownCustomerIds ?? [])]);
+    const codes = JSON.stringify([sale.couponCode, sale.storeOfferCode].filter((c): c is string => Boolean(c)).map(normalizeCouponCode));
+    const found = await db
+      .prepare(
+        `SELECT EXISTS(SELECT 1 FROM customers WHERE org_id = ? AND program_id = ? AND env_mode = ? AND external_id IN (SELECT value FROM json_each(?))) AS customer,
+                EXISTS(SELECT 1 FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND code IN (SELECT value FROM json_each(?))) AS code`,
+      )
+      .bind(ctx.orgId, programId, other, ids, ctx.orgId, programId, other, codes)
+      .first<{ customer: number; code: number }>()
+      .catch(() => null);
+    return found?.code ? `code_in_${other}_mode` : found?.customer ? `customer_in_${other}_mode` : reason;
+  }
+
+  /** A partner named by handle (`@maya`, `via`) or, by an app that kept what redeeming returned, by partner id. */
+  private async partnerByHandleOrId(db: D1Database, ctx: TenantContext, programId: string, raw: string | null | undefined, namedCode: boolean): Promise<string | null> {
+    const value = (raw ?? "").trim().replace(/^@/, "");
+    if (!value) return null;
+    if (value.startsWith("aff_")) {
+      // With a code in the same event, the code's own rules (expired, used up, paused) have the last word.
+      if (namedCode) return null;
+      const row = await db
+        .prepare("SELECT id FROM affiliates WHERE id = ? AND +org_id = ? AND +program_id = ? AND +env_mode = ? AND status = 'active'")
+        .bind(value, ctx.orgId, programId, ctx.envMode)
+        .first<{ id: string }>();
+      return row?.id ?? null;
+    }
+    const row = await db
+      .prepare(
+        "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(referral_handle) = ? AND status = 'active' LIMIT 1",
+      )
+      .bind(ctx.orgId, programId, ctx.envMode, value.toLowerCase())
+      .first<{ id: string }>();
+    return row?.id ?? null;
   }
 
   /**
@@ -4267,9 +4411,12 @@ export class OpenFiliateService {
       candidateCouponCodes?: string[];
       stripePromotionCodeId?: string | null;
       candidateStripePromotionCodeIds?: string[];
+      storeOfferCode?: string | null;
       appleOfferIdentifier?: string | null;
       googlePlayOfferId?: string | null;
       housePromoCode?: string | null;
+      /** Other ids of the same person, from the store or subscription platform. */
+      customerEvidence?: CustomerEvidence;
       buyerEmail?: string | null;
       buyerIpSubnet?: string | null;
       referrerDomain?: string | null;
@@ -4456,20 +4603,32 @@ export class OpenFiliateService {
     const corporateBuyerDomain =
       buyerEmailDomain && !isNonOrganisationEmailDomain(buyerEmailDomain) ? buyerEmailDomain : null;
 
-    let existingCustomer = await db
-      .prepare(FIND_CUSTOMER_SQL)
-      .bind(
-        ...customerIdentityBinds(ctx.orgId, program.id, ctx.envMode, {
-          externalId: input.customerExternalId,
-          stripeCustomerId: input.stripeCustomerId,
-          appleOriginalTransactionId: input.appleOriginalTransactionId,
-          appleAppAccountToken: incomingAppleToken,
-          googleObfuscatedAccountIds: [incomingGoogleObfId, derivedGoogleObfId],
-          emailHash: buyerEmailHash,
-        }),
-        ctx.orgId,
-      )
-      .first<CustomerRow>();
+    let existingCustomer = await this.findEventCustomer(
+      db,
+      ctx,
+      program,
+      {
+        externalId: input.customerExternalId,
+        stripeCustomerId: input.stripeCustomerId,
+        appleOriginalTransactionId: input.appleOriginalTransactionId,
+        appleAppAccountToken: incomingAppleToken,
+        googleObfuscatedAccountIds: [incomingGoogleObfId, derivedGoogleObfId],
+        emailHash: buyerEmailHash,
+      },
+      input.customerEvidence,
+    );
+
+    // The first paid period after a free trial: stores call it a renewal, for the partner it is the sale.
+    const isFirstPaymentAfterTrial =
+      input.eventKind === "renewal" &&
+      existingCustomer !== null &&
+      existingCustomer.trial_started_at != null &&
+      existingCustomer.paid_invoice_count === 0 &&
+      !(await db
+        .prepare("SELECT 1 AS hit FROM conversions WHERE customer_id = ? AND +org_id = ? AND event_kind != 'lead' LIMIT 1")
+        .bind(existingCustomer.id, ctx.orgId)
+        .first());
+    const eventKind = isFirstPaymentAfterTrial ? "initial" : input.eventKind;
 
     // Check Approved B2B Deal Registrations (90-day attribution lock on prospect email or corporate domain)
     const isExistingUnpaidLead = Boolean(
@@ -4552,7 +4711,7 @@ export class OpenFiliateService {
         .first<NonNullable<typeof clickRow>>();
     }
 
-    const { couponRow: rawCouponRow, housePromoCode: rawResolvedHousePromo } = await this.resolveCouponTouchpoint(
+    const { couponRow: rawCouponRow, housePromoCode: rawResolvedHousePromo, viaStoreOffer, storeOfferShared } = await this.resolveCouponTouchpoint(
       db,
       ctx,
       program.id,
@@ -4561,6 +4720,7 @@ export class OpenFiliateService {
         candidateCouponCodes: input.candidateCouponCodes,
         stripePromotionCodeId: input.stripePromotionCodeId,
         candidateStripePromotionCodeIds: input.candidateStripePromotionCodeIds,
+        storeOfferCode: input.storeOfferCode,
         appleOfferIdentifier: input.appleOfferIdentifier,
         googlePlayOfferId: input.googlePlayOfferId,
         housePromoCode: input.housePromoCode,
@@ -4660,13 +4820,8 @@ export class OpenFiliateService {
     // 3B. Partner `@handle` Fallback Touchpoint (Checkout Creator Input, POS Walk-In, Landing Page Meta)
     const rawHandle = (input.referralHandle ?? "").trim().replace(/^@/, "").toLowerCase();
     if (!clickRow && !couponRow && rawHandle) {
-      const handleAff = await db
-        .prepare(
-          "SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND LOWER(referral_handle) = ? AND status = 'active' LIMIT 1",
-        )
-        .bind(ctx.orgId, program.id, ctx.envMode, rawHandle)
-        .first<{ id: string }>();
-      if (handleAff) {
+      const handleAffId = await this.partnerByHandleOrId(db, ctx, program.id, input.referralHandle, Boolean(input.couponCode));
+      if (handleAffId) {
         const synthClickId = createId("clk", now);
         const synthExpiresAt = now + Math.max(1, program.cookie_window_days ?? 30) * 86_400_000;
         await db
@@ -4675,11 +4830,11 @@ export class OpenFiliateService {
               (id, org_id, program_id, env_mode, affiliate_id, sub1, referrer_domain, clicked_at, expires_at)
              VALUES (?, ?, ?, ?, ?, 'referral_handle', ?, ?, ?)`,
           )
-          .bind(synthClickId, ctx.orgId, program.id, ctx.envMode, handleAff.id, input.referrerDomain ?? null, now, synthExpiresAt)
+          .bind(synthClickId, ctx.orgId, program.id, ctx.envMode, handleAffId, input.referrerDomain ?? null, now, synthExpiresAt)
           .run();
         clickRow = {
           id: synthClickId,
-          affiliate_id: handleAff.id,
+          affiliate_id: handleAffId,
           clicked_at: now,
           expires_at: synthExpiresAt,
           sub1: "referral_handle",
@@ -4847,10 +5002,10 @@ export class OpenFiliateService {
             quotaVerifiedByCoordinator: couponQuotaVerified,
             commissionOverrideBps: couponRow.commission_override_bps,
             isMobile: input.channel === "ios" || input.channel === "android",
-            isAppleOfferCode: Boolean(input.appleOfferIdentifier),
+            isAppleOfferCode: viaStoreOffer && Boolean(input.appleOfferIdentifier),
           }
         : null,
-      housePromoCodeUsed: resolvedHousePromo,
+      housePromoCodeUsed: resolvedHousePromo ?? listedStoreOffer(input.storeOfferCode, couponRow, nonCommissionableHousePromos),
       affiliatesById: snapshots,
       isRenewalEvent: input.eventKind === "renewal",
     });
@@ -4885,7 +5040,7 @@ export class OpenFiliateService {
     if (!decision.attributed || decision.winners.length === 0) {
       await releasePreReserved();
       await releaseUnattributedOrderClaims();
-      return { attributed: false, reason: decision.reason };
+      return { attributed: false, reason: await this.uncreditedReason(db, ctx, program.id, decision.reason, { ...input, ...input.customerEvidence, storeOfferShared }) };
     }
 
     const primaryWinner = decision.winners[0]!;
@@ -5427,7 +5582,7 @@ export class OpenFiliateService {
 
         terms.winners.push({
           currency: program.currency,
-          eventKind: input.eventKind,
+          eventKind,
           countryCode: input.countryCode ?? effectiveClickRow?.country_code ?? null,
           affiliateId: aff.id,
           affiliateGroupId: aff.group_id,
@@ -5522,7 +5677,7 @@ export class OpenFiliateService {
             primaryWinner.affiliateId,
             matchedCouponWinner.couponId,
             input.channel,
-            input.eventKind,
+            eventKind,
             input.skuCode ?? null,
             input.currency.toUpperCase(),
             input.grossAmountMinor,
@@ -5788,12 +5943,7 @@ export class OpenFiliateService {
           redeemedCount: effectiveCouponRow.redeemed_count,
           newCustomersOnly: effectiveCouponRow.new_customers_only === 1,
           expiresAt: effectiveCouponRow.expires_at,
-          rewardPayload: {
-            discountLabel: effectiveCouponRow.buyer_discount_label,
-            mobileOfferingKey: effectiveCouponRow.mobile_offering_key,
-            stripePromotionCodeId: effectiveCouponRow.stripe_promotion_code_id,
-            appleOfferIdentifier: effectiveCouponRow.apple_offer_identifier,
-          },
+          rewardPayload: couponRewardPayload(effectiveCouponRow),
         });
         const redeemSync = await couponDO.redeemCoupon({
           code: effectiveCouponRow.code,
@@ -5835,7 +5985,7 @@ export class OpenFiliateService {
       envMode: ctx.envMode,
       programId: program.id,
       timestamp: now,
-      summary: `${input.channel.toUpperCase()} ${input.eventKind} ${formatMinorCurrency(grossBaseMinor, program.currency)} (@${primaryAff.referral_handle})`,
+      summary: `${input.channel.toUpperCase()} ${eventKind} ${formatMinorCurrency(grossBaseMinor, program.currency)} (@${primaryAff.referral_handle})`,
       payload: {
         conversionId: conversion.id,
         status: convStatus,
@@ -8076,11 +8226,12 @@ export class OpenFiliateService {
       }
 
       try {
-      const { couponRow: rawTrialCoupon, housePromoCode: trialHousePromo } = await this.resolveCouponTouchpoint(db, ctx, programId, {
+      const { couponRow: rawTrialCoupon, housePromoCode: trialHousePromo, viaStoreOffer: trialViaStoreOffer, storeOfferShared: trialOfferShared } = await this.resolveCouponTouchpoint(db, ctx, programId, {
         couponCode: event.couponCode,
         candidateCouponCodes: event.candidateCouponCodes,
         stripePromotionCodeId: event.stripePromotionCodeId,
         candidateStripePromotionCodeIds: event.candidateStripePromotionCodeIds,
+        storeOfferCode: event.storeOfferCode,
         appleOfferIdentifier: event.appleOfferIdentifier,
         googlePlayOfferId: event.googlePlayOfferId,
       });
@@ -8092,7 +8243,7 @@ export class OpenFiliateService {
           ? rawTrialCoupon
           : null;
 
-      const clkRow = event.clickId
+      let clkRow = event.clickId
         ? await db
             .prepare(
               "SELECT id, affiliate_id, clicked_at, expires_at, sub1, sub2, sub3, sub4, sub5, referrer_domain FROM attributed_clicks WHERE id = ? AND org_id = ? AND program_id = ? AND env_mode = ?",
@@ -8125,20 +8276,31 @@ export class OpenFiliateService {
         (await deriveGoogleObfuscatedAccountId(event.customerExternalId));
       const trialClientAppleUuid = await deriveClientAppleAppAccountToken(event.customerExternalId);
       const trialAppleLookup = event.appleAppAccountToken ?? event.customerExternalId;
-      const existing = await db
-        .prepare(FIND_CUSTOMER_SQL)
-        .bind(
-          ...customerIdentityBinds(ctx.orgId, programId, ctx.envMode, {
-            externalId: event.customerExternalId,
-            stripeCustomerId: event.stripeCustomerId,
-            appleOriginalTransactionId: event.appleOriginalTransactionId,
-            appleAppAccountToken: trialAppleLookup,
-            googleObfuscatedAccountIds: [trialGoogleObfId],
-            emailHash: trialEmailHash,
-          }),
-          ctx.orgId,
-        )
-        .first<CustomerRow>();
+      const existing = await this.findEventCustomer(
+        db,
+        ctx,
+        { id: programId, attribution_model: progRow?.attribution_model ?? "last_touch" },
+        {
+          externalId: event.customerExternalId,
+          stripeCustomerId: event.stripeCustomerId,
+          appleOriginalTransactionId: event.appleOriginalTransactionId,
+          appleAppAccountToken: trialAppleLookup,
+          googleObfuscatedAccountIds: [trialGoogleObfId],
+          emailHash: trialEmailHash,
+        },
+        event,
+      );
+
+      // A partner named by handle or id, as on a payment. Nothing is stored for it: the trial names the partner.
+      if (!clkRow && !couponRow && event.referralHandle) {
+        const handleAffId = await this.partnerByHandleOrId(db, ctx, programId, event.referralHandle, Boolean(event.couponCode));
+        if (handleAffId) {
+          clkRow = {
+            id: HANDLE_TOUCH_ID, affiliate_id: handleAffId, clicked_at: event.timestampMs, expires_at: event.timestampMs + 1,
+            sub1: "referral_handle", sub2: null, sub3: null, sub4: null, sub5: null, referrer_domain: null,
+          };
+        }
+      }
 
       const trialSnapshots: Record<string, AffiliateSnapshot> = {};
       for (const candId of Array.from(
@@ -8172,6 +8334,7 @@ export class OpenFiliateService {
         .first<{ non_commissionable_promos_json?: string | null }>()
         .catch(nullIfMissingSchema);
 
+      const trialListedPromos = safeParseJsonStringArray(trialGuardrail?.non_commissionable_promos_json ?? null);
       const trialDecision = resolveAttribution({
         nowMs: event.timestampMs,
         policy: {
@@ -8179,7 +8342,7 @@ export class OpenFiliateService {
           couponVsClickPriority: progRow?.coupon_vs_click_priority ?? "coupon_wins",
           commissionBasis: progRow?.commission_basis ?? "net_proceeds",
           allowHousePromoStacking: (progRow?.allow_house_promo_stacking ?? 1) === 1,
-          nonCommissionableHousePromos: safeParseJsonStringArray(trialGuardrail?.non_commissionable_promos_json ?? null),
+          nonCommissionableHousePromos: trialListedPromos,
           allowReattributionAfterChurnDays: progRow?.allow_reattribution_after_churn_days ?? null,
           postTerminationSunsetDays: progRow?.post_termination_sunset_days ?? 0,
         },
@@ -8220,10 +8383,10 @@ export class OpenFiliateService {
               redeemedCount: couponRow.redeemed_count,
               commissionOverrideBps: couponRow.commission_override_bps,
               isMobile: event.channel === "ios" || event.channel === "android",
-              isAppleOfferCode: Boolean(event.appleOfferIdentifier),
+              isAppleOfferCode: trialViaStoreOffer && Boolean(event.appleOfferIdentifier),
             }
           : null,
-        housePromoCodeUsed: trialHousePromo,
+        housePromoCodeUsed: trialHousePromo ?? listedStoreOffer(event.storeOfferCode, couponRow, trialListedPromos),
         affiliatesById: trialSnapshots,
       });
 
@@ -8232,7 +8395,7 @@ export class OpenFiliateService {
       let affiliateId = trialWinner?.affiliateId ?? null;
       let attributionMethod: CustomerRow["attribution_method"] = trialWinner?.method ?? "web_coupon";
       const boundCouponId = trialWinner?.couponId ?? null;
-      const boundClickId = trialWinner?.clickId ?? null;
+      const boundClickId = trialWinner?.clickId === HANDLE_TOUCH_ID ? null : (trialWinner?.clickId ?? null);
 
       const isExistingUnpaidLeadForDeal = Boolean(
         existing &&
@@ -8425,7 +8588,8 @@ export class OpenFiliateService {
       } else {
         // Nothing was written: a retry, or "Process again" after fixing the code, must be judged afresh.
         if (lcKey) await couponDO.releaseWebhookEvent(lcKey).catch(() => {});
-        return { handled: true, kind: "trial_started", attributed: false, reason: trialDecision.reason ?? "no_valid_attribution_touchpoint" };
+        const reason = await this.uncreditedReason(db, ctx, programId, trialDecision.reason ?? "no_valid_attribution_touchpoint", { ...event, storeOfferShared: trialOfferShared });
+        return { handled: true, kind: "trial_started", attributed: false, reason };
       }
 
       if (isFirstTrialNotification) {
@@ -8548,8 +8712,10 @@ export class OpenFiliateService {
         candidateCouponCodes: event.candidateCouponCodes,
         stripePromotionCodeId: event.stripePromotionCodeId,
         candidateStripePromotionCodeIds: event.candidateStripePromotionCodeIds,
+        storeOfferCode: event.storeOfferCode,
         appleOfferIdentifier: event.appleOfferIdentifier,
         googlePlayOfferId: event.googlePlayOfferId,
+        customerEvidence: event,
         housePromoCode: event.housePromoCode,
         buyerEmail: event.buyerEmail,
         holdForReview: (event as { holdForReview?: { ruleCode: string; detail: string } | null }).holdForReview ?? null,
@@ -9204,7 +9370,6 @@ export class OpenFiliateService {
               const n = Number((finalCode.match(/(\d{1,2})$/) ?? [])[1]);
               return n >= 1 && n <= 90 ? `${n}% off` : "Partner Discount";
             })(),
-          mobileOfferingKey: "creator_default_offer",
           skipStripeSync: options?.skipStripeSync,
         }).catch(async (err: unknown): Promise<CouponRow | null> => {
           // createAndSyncCoupon validates and inserts the row first, then writes the coupon quota.
@@ -9229,12 +9394,7 @@ export class OpenFiliateService {
               redeemedCount: issued.redeemed_count,
               newCustomersOnly: issued.new_customers_only === 1,
               expiresAt: issued.expires_at,
-              rewardPayload: {
-                discountLabel: issued.buyer_discount_label,
-                mobileOfferingKey: issued.mobile_offering_key,
-                stripePromotionCodeId: issued.stripe_promotion_code_id,
-                appleOfferIdentifier: issued.apple_offer_identifier,
-              },
+              rewardPayload: couponRewardPayload(issued),
             });
           } catch (retryErr) {
             // Redemption re-syncs a missing quota from this row on first use, so the code still works.
@@ -9519,7 +9679,7 @@ export class OpenFiliateService {
       ...purgeIds.map((id) =>
         db
           .prepare(
-            "UPDATE billing_events SET event_json = NULL WHERE org_id = ? AND event_json IS NOT NULL AND (json_extract(event_json, '$.customerExternalId') = ? OR LOWER(json_extract(event_json, '$.buyerEmail')) = LOWER(?))",
+            "UPDATE billing_events SET event_json = NULL, waiting_customer_id = NULL WHERE org_id = ? AND event_json IS NOT NULL AND (json_extract(event_json, '$.customerExternalId') = ? OR LOWER(json_extract(event_json, '$.buyerEmail')) = LOWER(?))",
           )
           .bind(ctx.orgId, id, id),
       ),

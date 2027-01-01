@@ -607,8 +607,6 @@
     "programsListEmpty": "プログラムはまだありません。左側で作成すると、パートナー、リンク、プロモコードを追加できます。",
     "programCardSummary": "コミッション対象：{{basis}} • 支払いまで {{hold}} 日待機 • 最低支払額 {{min}}",
     "programSettingsTitle": "{{name}} の設定",
-    "iosUrlLabel": "iOS App Store のリンク（任意）",
-    "androidUrlLabel": "Google Play のリンク（任意）",
     "cookieDaysLabel": "クリックがパートナーの成果として有効な日数",
     "holdDaysLabel": "コミッションを支払えるまでの待機日数（返金期間）",
     "minPayoutLabel": "最低支払額（{{currency}}）",
@@ -1877,7 +1875,10 @@
     "signupQuestionReach": "毎月およそ何人にリーチしていますか？",
     "signupQuestionPlan": "どのように宣伝していただけますか？",
     "taxW9OnlyUs": "Form W-9 は米国のパートナー専用です。別のフォームを選ぶか、国を変更してください。",
-    "taxUsNeedsW9": "米国のパートナーは Form W-9 を使用する必要があります。"
+    "taxUsNeedsW9": "米国のパートナーは Form W-9 を使用する必要があります。",
+    "copyVanityLink": "短縮リンクをコピー",
+    "copyVanityLinkAria": "コード {{code}} の短縮リンクをコピー",
+    "vanityLinkCopied": "短縮リンクをコピーしました。"
   },
   "docs": {
     "title": "導入・連携ガイド",
@@ -2212,7 +2213,7 @@
     "codeRulesHint": "英数字、- または _ で 3～24 文字。",
     "discountLabel": "顧客に表示する割引",
     "discountPlaceholder": "例：20% オフ",
-    "discountHint": "表示用のテキストです。実際の割引は決済画面の設定で行ってください。",
+    "discountHint": "表示用のテキストです。実際の割引は決済画面またはアプリで設定してください。",
     "codeAlreadyHas": "@{{handle}} にはすでに {{codes}} があります。ほとんどのクリエイターはコード1つで十分です。",
     "newCustomersOnly": "新規顧客のみ",
     "maxUsesLabel": "利用回数の上限",
@@ -2220,8 +2221,6 @@
     "expiresLabel": "有効期限",
     "stripeIdLabel": "既存の Stripe プロモーションコード ID",
     "stripeIdHint": "Stripe にすでにコードがある場合のみ入力してください。それ以外の場合は、Stripe が接続されていれば自動で作成します。",
-    "appOfferLabel": "アプリ内オファーキー",
-    "appOfferHint": "モバイルアプリ専用：このコードでアプリが提供するオファーです。",
     "createCodeNamed": "{{code}} を作成",
     "createCode": "プロモーションコードを作成",
     "codeNoActivePartners": "先にパートナーを承認してから、コードを作成してください。",
@@ -3273,7 +3272,12 @@
     "noProblems": "すべての売上が記録されています。",
     "emptyLive": "本番のイベントはまだありません。テスト購入はテストモードに表示されます。",
     "filter": "イベントを絞り込む",
-    "showAll": "すべて"
+    "showAll": "すべて",
+    "rStoreOffer": "購入者は複数のパートナーが共有するストアの特典を使い、アプリでパートナーのコードは入力されていません。",
+    "rBuyerLive": "テスト購入ですが、コードは本番モードで入力されています。テスト用ビルドではテストキーを使ってください。",
+    "rBuyerTest": "実際の購入ですが、コードはテストモードで入力されています。公開版のアプリには本番キーが必要です。",
+    "rCodeLive": "テスト購入ですが、このコードは本番モードにしかありません。試すにはテストモードでコードを作成してください。",
+    "rCodeTest": "実際の購入ですが、このコードはテストモードにしかありません。本番モードでコードを作成してください。"
   },
   "navDesc": {
     "home": "設定を完了し、対応が必要な項目とプログラムの状況を確認します。",
@@ -4008,5 +4012,21 @@
     "approve": "承認",
     "approveSelected": "選択したものを承認",
     "locked": "支払い処理中"
+  },
+  "mobileApp": {
+    "title": "モバイルアプリ",
+    "intro": "App StoreやGoogle Playで販売するアプリ向けです。お客様がアプリ内でパートナーのコードを入力すると、そこでの購入がそのパートナーの成果になります。",
+    "iosLink": "App Storeのリンク",
+    "androidLink": "Google Playのリンク",
+    "linksHint": "ストアが開く前にパートナーのコードを表示するページで使われます。",
+    "offerTitle": "パートナーのコードを使ったお客様への割引",
+    "offerHint": "特典は全パートナー共通で1つあれば十分です。誰の成果になるかはコードで決まります。アプリで使う項目だけ入力し、残りは空欄にしてください。特典がなくてもコードは使えますが、割引はありません。",
+    "offering": "RevenueCatまたはAdaptyのオファリング",
+    "offeringHint": "アプリで表示するオファリングまたはプレースメントです。",
+    "appleOffer": "App Storeのオファー",
+    "appleOfferHint": "App Store Connectでのオファーの参照名です。",
+    "googleOffer": "Google Playの特典",
+    "googleOfferHint": "Play Consoleでの特典IDです。",
+    "codeOfferHint": "このパートナーのお客様だけアプリ内の割引が異なる場合に入力します。空欄の項目にはプログラムの特典が使われます。"
   }
 }

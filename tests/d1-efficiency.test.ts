@@ -56,7 +56,7 @@ describe("schema version", () => {
     // Changed upgradeDataPlaneSchema? Raise DATA_PLANE_SCHEMA_REVISION (deployed databases skip the upgrade
     // otherwise), then record the new pair here.
     const upgrade = source.slice(source.indexOf("async function upgradeDataPlaneSchema"));
-    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2027-01-02.1:acc6c0e13bf0300");
+    expect(schemaVersion(DATA_PLANE_SCHEMA_REVISION, [upgrade])).toBe("2027-01-02.2:4cb7a01490441027");
   });
 
   it("an older Worker leaves a newer database alone; a database from before is upgraded and loses the replaced indexes", async () => {

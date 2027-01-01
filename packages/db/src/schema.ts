@@ -1466,6 +1466,7 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
  * To change a definition, add it under a new name and retire the old name below: IF NOT EXISTS keeps the old one.
  */
 export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
+  "CREATE INDEX IF NOT EXISTS idx_billing_events_waiting ON billing_events(org_id, env_mode, waiting_customer_id) WHERE waiting_customer_id IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_admin_users_email_lower ON admin_users(LOWER(email), org_id)",
   "CREATE INDEX IF NOT EXISTS idx_admin_users_org ON admin_users(org_id)",
   "CREATE INDEX IF NOT EXISTS idx_affiliate_balances_org ON affiliate_balances_projection(org_id, program_id)",
@@ -1671,7 +1672,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2027-01-02.1";
+export const DATA_PLANE_SCHEMA_REVISION = "2027-01-02.2";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**
@@ -1898,6 +1899,12 @@ async function upgradeDataPlaneSchema(target: D1Database): Promise<void> {
     // Commission review: NULL/"auto" (no review), "first_sale" (each new customer's first sale waits in
     // the review queue), "all" (every sale waits for the brand's approval).
     "ALTER TABLE programs ADD COLUMN commission_review TEXT",
+    // In-app offers shown for every partner's code that has none of its own.
+    "ALTER TABLE programs ADD COLUMN mobile_offering_key TEXT",
+    "ALTER TABLE programs ADD COLUMN apple_offer_identifier TEXT",
+    "ALTER TABLE programs ADD COLUMN google_play_offer_id TEXT",
+    // The buyer of an app sale without a partner, for an hour: their code may arrive after the sale.
+    "ALTER TABLE billing_events ADD COLUMN waiting_customer_id TEXT",
     // Monthly payouts run on this day of the month (1-28; NULL = 1).
     "ALTER TABLE payout_rail_configs ADD COLUMN schedule_day_of_month INTEGER",
     "ALTER TABLE affiliates ADD COLUMN payout_updated_at INTEGER",

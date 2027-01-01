@@ -607,8 +607,6 @@
     "programsListEmpty": "Nenhum programa ainda. Crie um à esquerda para começar a adicionar parceiros, links e cupons.",
     "programCardSummary": "Comissão sobre: {{basis}} • Esperar {{hold}} dias antes de pagar • Repasse mínimo de {{min}}",
     "programSettingsTitle": "Configurações de {{name}}",
-    "iosUrlLabel": "Link da App Store (iOS) (opcional)",
-    "androidUrlLabel": "Link do Google Play (opcional)",
     "cookieDaysLabel": "Dias em que um clique fica creditado ao parceiro",
     "holdDaysLabel": "Dias de espera antes de uma comissão poder ser paga (prazo para reembolsos)",
     "minPayoutLabel": "Repasse mínimo ({{currency}})",
@@ -1877,7 +1875,10 @@
     "signupQuestionReach": "Quantas pessoas você alcança por mês, mais ou menos?",
     "signupQuestionPlan": "Como você vai nos divulgar?",
     "taxW9OnlyUs": "O formulário W-9 é apenas para parceiros dos EUA. Escolha outro formulário ou altere seu país.",
-    "taxUsNeedsW9": "Parceiros dos EUA devem usar o formulário W-9."
+    "taxUsNeedsW9": "Parceiros dos EUA devem usar o formulário W-9.",
+    "copyVanityLink": "Copiar link curto",
+    "copyVanityLinkAria": "Copiar o link curto do código {{code}}",
+    "vanityLinkCopied": "Link curto copiado."
   },
   "docs": {
     "title": "Guias de Integração",
@@ -2212,7 +2213,7 @@
     "codeRulesHint": "3–24 letras, números, - ou _.",
     "discountLabel": "Desconto que os clientes veem",
     "discountPlaceholder": "ex.: 20% de desconto",
-    "discountHint": "Apenas texto. Configure o desconto real no seu checkout.",
+    "discountHint": "Apenas texto. Configure o desconto real no seu checkout ou app.",
     "codeAlreadyHas": "@{{handle}} já tem {{codes}}. A maioria dos criadores só precisa de um código.",
     "newCustomersOnly": "Só novos clientes",
     "maxUsesLabel": "Limite de uso",
@@ -2220,8 +2221,6 @@
     "expiresLabel": "Expira em",
     "stripeIdLabel": "ID de código promocional existente no Stripe",
     "stripeIdHint": "Só se o código já existir no Stripe. Caso contrário, nós o criamos para você quando o Stripe estiver conectado.",
-    "appOfferLabel": "Chave da oferta no app",
-    "appOfferHint": "Só para apps móveis: a oferta que seu app libera com este código.",
     "createCodeNamed": "Criar {{code}}",
     "createCode": "Criar código promocional",
     "codeNoActivePartners": "Aprove um parceiro primeiro e depois crie o código dele.",
@@ -3273,7 +3272,12 @@
     "noProblems": "Todas as vendas foram registradas.",
     "emptyLive": "Ainda não há eventos reais. Uma compra de teste aparece no modo de teste.",
     "filter": "Filtrar eventos",
-    "showAll": "Todos"
+    "showAll": "Todos",
+    "rStoreOffer": "O comprador usou uma oferta da loja que vários parceiros compartilham, e nenhum código de parceiro foi digitado no app.",
+    "rBuyerLive": "É uma compra de teste, mas o comprador digitou o código no modo real. Use sua chave de teste nas versões de teste.",
+    "rBuyerTest": "É uma compra real, mas o comprador digitou o código no modo de teste. O app publicado precisa da sua chave real.",
+    "rCodeLive": "É uma compra de teste, mas o código só existe no modo real. Crie o código no modo de teste para experimentar.",
+    "rCodeTest": "É uma compra real, mas o código só existe no modo de teste. Crie o código no modo real."
   },
   "navDesc": {
     "home": "Conclua a configuração e veja o que precisa da sua atenção e como está seu programa.",
@@ -4008,5 +4012,21 @@
     "approve": "Aprovar",
     "approveSelected": "Aprovar selecionadas",
     "locked": "Em pagamento"
+  },
+  "mobileApp": {
+    "title": "App para celular",
+    "intro": "Para apps que vendem na App Store ou no Google Play. Os clientes digitam o código de um parceiro no seu app, e o que compram ali é creditado a esse parceiro.",
+    "iosLink": "Link da App Store",
+    "androidLink": "Link do Google Play",
+    "linksHint": "Usado na página que mostra o código do parceiro aos visitantes antes de abrir a loja.",
+    "offerTitle": "Desconto para clientes com o código de um parceiro",
+    "offerHint": "Uma oferta para todos os parceiros basta: o código decide quem recebe o crédito. Preencha o que seu app usa e deixe o resto vazio. Sem oferta, os códigos continuam funcionando, mas não dão desconto.",
+    "offering": "Offering do RevenueCat ou Adapty",
+    "offeringHint": "O offering ou placement que seu app deve mostrar.",
+    "appleOffer": "Oferta da App Store",
+    "appleOfferHint": "O nome de referência da oferta no App Store Connect.",
+    "googleOffer": "Oferta do Google Play",
+    "googleOfferHint": "O ID da oferta no Play Console.",
+    "codeOfferHint": "Só se os clientes deste parceiro recebem outro desconto no seu app. Campos vazios usam a oferta do programa."
   }
 }

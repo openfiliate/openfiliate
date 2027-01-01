@@ -52,8 +52,10 @@ export interface CouponRedeemResult {
 
 export interface CouponValidateInput {
   code: string;
-  ipSubnet?: string;
-  actorKey?: string;
+  /** The visitor's network: a check has no customer id to count wrong guesses by. */
+  networkKey?: string;
+  /** The brand's own server asks (secret key): never held back. */
+  trusted?: boolean;
   nowMs?: number;
 }
 
@@ -64,6 +66,16 @@ export interface CouponValidateInput {
  * 3. Webhook idempotency deduplication (Stripe/RevenueCat retry storms)
  * 4. Sliding-window brute-force promo-code enumeration protection
  */
+interface GuessedBy {
+  person?: string | null;
+  network?: string | null;
+}
+
+const guessKeys = (who: GuessedBy): Array<{ key: string; limit: number }> => [
+  ...(who.person?.trim() ? [{ key: who.person.trim(), limit: 10 }] : []),
+  ...(who.network?.trim() ? [{ key: `net:${who.network.trim()}`, limit: 60 }] : []),
+];
+
 function parseRewardPayload(rawJson: string): Record<string, JsonPrimitive> {
   try {
     const parsed = JSON.parse(rawJson);
@@ -201,25 +213,25 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
     return { upserted };
   }
 
-  private isActorRateLimitedSync(actor: string, nowMs: number): boolean {
+  /**
+   * Wrong codes in the last 10 minutes: 10 per person, 60 per network. Mobile carriers put thousands of phones
+   * behind one address, so a few typos there must not lock out everyone else who typed the code right.
+   */
+  private tooManyWrongCodesSync(who: GuessedBy, nowMs: number): boolean {
     const windowStart = nowMs - 600_000;
     this.ctx.storage.sql.exec("DELETE FROM failed_attempts WHERE attempted_at < ?", windowStart);
-    const failedCount = this.ctx.storage.sql
-      .exec<{ cnt: number }>(
-        "SELECT COUNT(*) as cnt FROM failed_attempts WHERE actor_key = ? AND attempted_at >= ?",
-        actor,
-        windowStart,
-      )
-      .one().cnt;
-    return failedCount >= 10;
+    return guessKeys(who).some(
+      ({ key, limit }) =>
+        this.ctx.storage.sql
+          .exec<{ cnt: number }>("SELECT COUNT(*) as cnt FROM failed_attempts WHERE actor_key = ? AND attempted_at >= ?", key, windowStart)
+          .one().cnt >= limit,
+    );
   }
 
-  private recordFailedAttempt(actor: string, nowMs: number): void {
-    this.ctx.storage.sql.exec(
-      "INSERT INTO failed_attempts (actor_key, attempted_at) VALUES (?, ?)",
-      actor,
-      nowMs,
-    );
+  private recordWrongCode(who: GuessedBy, nowMs: number): void {
+    for (const { key } of guessKeys(who)) {
+      this.ctx.storage.sql.exec("INSERT INTO failed_attempts (actor_key, attempted_at) VALUES (?, ?)", key, nowMs);
+    }
   }
 
   /** The count without open reservations. */
@@ -258,14 +270,14 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
 
   async validateCoupon(input: CouponValidateInput): Promise<CouponRedeemResult> {
     const now = input.nowMs ?? Date.now();
-    const actor = (input.ipSubnet ?? input.actorKey ?? "anon").trim() || "anon";
+    const who: GuessedBy = input.trusted ? {} : { network: input.networkKey?.trim() || "anon" };
     const code = normalizeCouponCode(input.code);
 
-    if (this.isActorRateLimitedSync(actor, now)) {
+    if (this.tooManyWrongCodesSync(who, now)) {
       return { valid: false, reason: "rate_limited" };
     }
     if (!code) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "not_found" };
     }
 
@@ -284,21 +296,21 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       .toArray()[0];
 
     if (!coupon) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "not_found" };
     }
     if (coupon.status !== "active") {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "inactive" };
     }
     if (coupon.expires_at !== null && now > coupon.expires_at) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "expired" };
     }
 
     const currentRedeemedCount = this.purgeExpiredReservationsSync(code, coupon.redeemed_count, now);
     if (coupon.max_redemptions !== null && currentRedeemedCount >= coupon.max_redemptions) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "max_redemptions_reached" };
     }
 
@@ -316,7 +328,9 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
     code: string;
     customerExternalId: string;
     candidateCustomerIds?: string[];
+    /** Who typed the code, when it isn't `customerExternalId`. */
     actorKey?: string;
+    networkKey?: string | null;
     nowMs?: number;
     isExistingPaidCustomer?: boolean;
     existingAffiliateId?: string | null;
@@ -325,7 +339,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
     reservationTtlMs?: number;
   }): Promise<CouponRedeemResult> {
     const now = input.nowMs ?? Date.now();
-    const actor = input.actorKey ?? input.customerExternalId;
+    const who: GuessedBy = { person: input.actorKey ?? input.customerExternalId, network: input.networkKey };
     const code = normalizeCouponCode(input.code);
     const mode: "reserve" | "confirm" = input.mode === "reserve" ? "reserve" : "confirm";
     const reservationTtlMs =
@@ -333,8 +347,8 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
         ? Math.round(input.reservationTtlMs)
         : 30 * 60_000;
 
-    // 1. Prune expired failed attempts (>10 min) & check sliding-window brute-force limit (10 failed guesses / 10 min)
-    if (this.isActorRateLimitedSync(actor, now)) {
+    // 1. Prune expired failed attempts (>10 min) & check sliding-window brute-force limit (wrong codes per person and network)
+    if (this.tooManyWrongCodesSync(who, now)) {
       return { valid: false, reason: "rate_limited" };
     }
 
@@ -355,16 +369,16 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
 
     const coupon = rows[0];
     if (!coupon) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "not_found" };
     }
 
     if (coupon.status !== "active") {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "inactive" };
     }
     if (coupon.expires_at !== null && now > coupon.expires_at) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "expired" };
     }
 
@@ -453,7 +467,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
 
     // 4. Atomic cap check & increment (synchronous SQLite -> zero race condition!)
     if (coupon.max_redemptions !== null && currentRedeemedCount >= coupon.max_redemptions) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "max_redemptions_reached" };
     }
 
@@ -479,7 +493,7 @@ export class CouponCoordinatorDO<TEnv = Record<string, unknown>> extends Durable
       .toArray()[0];
 
     if (!updated) {
-      this.recordFailedAttempt(actor, now);
+      this.recordWrongCode(who, now);
       return { valid: false, reason: "max_redemptions_reached" };
     }
 

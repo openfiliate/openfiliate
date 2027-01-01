@@ -30,6 +30,7 @@ import { listUnreadPartnerMessages, loadMessagePartner, sendBrandMessage, unread
 import { listTrademarkFindings } from "./trademark-routes.js";
 import { parseKeywords } from "./trademark-monitor.js";
 import { createProgram } from "./program-create.js";
+import { readAppOffers } from "./app-offers.js";
 import { loadSetupStatus } from "./setup-status.js";
 import { runTestOrder } from "./test-order.js";
 import { pickProgram } from "@openfiliate/db";
@@ -538,6 +539,9 @@ const MCP_TOOLS = [
           type: "string",
           description: "Display text for the buyer discount (e.g. '20% OFF'). Display only — it does not change the discount. Defaults to the program's configured offer label.",
         },
+        mobileOfferingKey: { type: "string", maxLength: 128, description: "Mobile apps only, when this code unlocks a different offer than the program's: RevenueCat offering or Adapty placement." },
+        appleOfferIdentifier: { type: "string", maxLength: 128, description: "App Store offer: its reference name in App Store Connect." },
+        googlePlayOfferId: { type: "string", maxLength: 128, description: "Google Play offer: the offer ID in the Play Console." },
       },
       required: ["programId", "affiliateId", "code"],
     },
@@ -1030,6 +1034,11 @@ const MCP_TOOLS = [
         autoIssueCouponOnApprove: { type: "boolean", description: "Give each approved partner their own promo code (default off)." },
         doubleSidedEnabled: { type: "boolean", description: "Give referred customers a discount (default off; on when buyerDiscountPercent is set)." },
         buyerDiscountPercent: { type: "integer", minimum: 0, maximum: 100 },
+        iosAppStoreUrl: { type: "string", description: "Mobile apps: the app's App Store page." },
+        androidPlayStoreUrl: { type: "string", description: "Mobile apps: the app's Google Play page." },
+        mobileOfferingKey: { type: "string", maxLength: 128, description: "Mobile apps: the one offer all partner codes unlock. RevenueCat offering or Adapty placement." },
+        appleOfferIdentifier: { type: "string", maxLength: 128, description: "App Store offer: its reference name in App Store Connect." },
+        googlePlayOfferId: { type: "string", maxLength: 128, description: "Google Play offer: the offer ID in the Play Console." },
       },
       required: ["name", "primaryLandingUrl"],
     },
@@ -2665,12 +2674,14 @@ export async function handleMcpRequest(
             `Cannot mint coupon for non-active affiliate (status: ${affOwned.status}). Call approve_affiliate_application({ affiliateId: '${affOwned.id}' }) first.`,
           );
         }
+        const mintOffers = readAppOffers(args);
+        if (mintOffers.errors.length > 0) throw new Error(mintOffers.errors.map((e) => e.message).join("; "));
         const coupon = await service.createAndSyncCoupon(db, ctx, {
           programId,
           affiliateId: String(args.affiliateId),
           code: normalizeCouponCode(String(args.code)),
           buyerDiscountLabel: args.buyerDiscountLabel ? String(args.buyerDiscountLabel) : undefined,
-          mobileOfferingKey: "creator_mcp_offer",
+          ...mintOffers.offers,
         });
         data = { coupon };
       } else if (toolName === "inspect_fraud_queue") {

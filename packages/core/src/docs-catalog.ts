@@ -920,8 +920,8 @@ if (res.valid) {
         id: "react-native-and-native-sdks",
         heading: "Redeem In-App Creator Codes & Present Discounted Offerings",
         paragraphs: [
-          "Add an \"Enter Creator Code\" field to your onboarding or paywall screen. Redeeming a code (`POST /v1/sdk/coupons/redeem` with your publishable key, or `redeemCoupon` in the SDKs) checks the code's limits, binds the user for future renewals, and returns the exact StoreKit 2 promotional offer ID, Google Play offer tag, and RevenueCat offering key to unlock.",
-          "When a program's landing page is an App Store or Google Play page, partners share their short link instead of a `?via=` link, because the stores ignore `via`. The short link counts the click and shows a page with the partner's promo code to copy, then opens the store. The sale is credited when the buyer redeems the code in your app.",
+          "Add an \"Enter creator code\" field to your app. Redeeming a code (`POST /v1/sdk/coupons/redeem` with your publishable key, or `redeemCoupon` in the SDKs) checks the code, links the user to the partner for this purchase and every renewal, and returns the offer your paywall should show: `mobileOfferingKey` (RevenueCat or Adapty), `appleOfferIdentifier` and `googlePlayOfferId`.",
+          "When a program's landing page is an App Store or Google Play page, partners share their short link instead of a `?via=` link, because the stores ignore `via`. The short link counts the click and shows a page with the partner's promo code to copy, then opens the store. On a computer the page links to both stores. The sale is credited when the buyer redeems the code in your app. On Android the store link also carries the code to your app (Play Install Referrer), so you can fill it in for the buyer.",
         ],
         codeTabs: [
           {
@@ -933,13 +933,15 @@ if (res.valid) {
   -H "Content-Type: application/json" \\
   -d '{ "code": "MAYA20", "customerExternalId": "user_42", "platform": "ios", "appBundleId": "com.yourbrand.app" }'
 
-# Response (abridged): { "valid": true, "rewardPayload": { … StoreKit offer ID, Play offer tag, RevenueCat offering key … } }`,
+# Response (abridged): { "valid": true, "mobileOfferingKey": "creators", "appleOfferIdentifier": "creators_20",
+#   "googlePlayOfferId": "creators-20", "appleAppAccountTokenUuid": "…", "googleObfuscatedAccountId": "…" }`,
           },
           {
             lang: "typescript",
             label: "React Native / Expo",
             filename: "PaywallScreen.tsx",
             code: `import { OpenFiliateMobile } from "@openfiliate/sdk-mobile";
+import { Platform } from "react-native";
 import Purchases from "react-native-purchases";
 
 const ofMobile = new OpenFiliateMobile({
@@ -951,8 +953,7 @@ export async function applyCreatorCode(code: string, appUserId: string) {
   const res = await ofMobile.redeemCoupon({
     code,
     appUserId,
-    platform: "ios",
-    appBundleId: "com.yourbrand.app",
+    platform: Platform.OS === "android" ? "android" : "ios",
   });
   if (!res.valid) throw new Error(res.reason ?? "Invalid code");
 
@@ -961,7 +962,8 @@ export async function applyCreatorCode(code: string, appUserId: string) {
     await Purchases.setAttributes(res.rewardPayload.subscriberAttributes);
   }
   const offerings = await Purchases.getOfferings();
-  return offerings.all[res.rewardPayload?.mobileOfferingKey ?? "default"];
+  const key = res.mobileOfferingKey; // null when the program has no in-app offer
+  return (key ? offerings.all[key] : null) ?? offerings.current;
 }`,
           },
           {
@@ -1013,12 +1015,51 @@ final ofFlutter = OpenFiliateFlutter(
   endpoint: '{{TRACKING_ORIGIN}}',
 );
 
-final res = await ofFlutter.redeemCode(code: 'MAYA20', appUserId: currentUserId, platform: 'ios');
+final res = await ofFlutter.redeemCode(code: 'MAYA20', appUserId: currentUserId);
 if (res.valid) {
-  // Present discounted offering key: res.mobileOfferingKey
+  // Show the offer: res.mobileOfferingKey, res.appleOfferIdentifier or res.googlePlayOfferId
 }`,
           },
         ],
+      },
+      {
+        id: "one-offer",
+        heading: "Set Up the Discount Once",
+        paragraphs: [
+          "All partners can share one store offer. The code typed in your app says who gets the credit, so you never create anything in the stores for a new partner.",
+          "Avoid one store offer code per partner. Apple allows only a few active offers per subscription, and its notifications name the offer, not the code the buyer typed. A purchase made with a store code, without a code typed in your app, is credited only when that offer belongs to one partner.",
+        ],
+        steps: [
+          "Create one offer, for example 20% off the first year, in App Store Connect and the Play Console. With RevenueCat or Adapty, create an offering or placement that shows it.",
+          "Open your program's settings → **Mobile app**. Add your store links and the names of that offer.",
+          "Give each partner a code under **Partners** → **Promo codes**. Every code unlocks the program's offer. If one partner's customers get a different discount, set it on that code under **Advanced**.",
+        ],
+        bullets: [
+          "Without an offer, codes still credit the partner; they just give no discount.",
+        ],
+      },
+      {
+        id: "ask-for-the-code",
+        heading: "Ask for the Code at the Right Moment",
+        paragraphs: [
+          "When a code is refused, `valid` is `false` and `reason` says why. Show a short message for each:",
+        ],
+        bullets: [
+          "Ask during onboarding, before the paywall, and keep the field on the paywall and in the settings.",
+          "Use the same user ID for the code and the purchase. If people can buy before they sign in, call RevenueCat's `logIn` or Adapty's `identify` afterwards: OpenFiliate joins the anonymous ID with the user's.",
+          "A purchase made up to one hour before the code was typed is credited as well.",
+        ],
+        table: {
+          headers: ["`reason`", "What to tell the buyer"],
+          rows: [
+            ["`not_found`", "This code doesn't exist. Check the spelling."],
+            ["`inactive`, `rotated`, `program_inactive`", "This code is no longer active."],
+            ["`expired`", "This code has expired."],
+            ["`max_redemptions_reached`", "This code has been used up."],
+            ["`customer_not_eligible`", "This code is for new customers only."],
+            ["`rate_limited`", "Too many tries. Please wait ten minutes."],
+          ],
+        },
       },
       {
         id: "record-purchases",
@@ -1027,6 +1068,27 @@ if (res.valid) {
           "The app only links the buyer to the partner. Purchases, renewals and refunds are reported by the store or your billing service; connect whichever you use: [Apple App Store](guide:app-store), [Google Play](guide:google-play), [RevenueCat](guide:revenuecat) or [Adapty](guide:adapty) (each article lists the events it records). Apple's and Google's 15% or 30% fee is subtracted before the commission is calculated. This is the default. Under **Pay commission on** in the program's settings you can choose the order amount minus tax instead (store fees then stay in), or the full order amount.",
           "Language-specific details: [Swift](guide:sdk-swift), [Kotlin](guide:sdk-kotlin), [React Native](guide:sdk-react-native) and [Flutter](guide:sdk-flutter).",
         ],
+      },
+      {
+        id: "test-app-codes",
+        heading: "Test the Whole Path",
+        paragraphs: [
+          "If the sale isn't credited, open the connection under **Integrations** → **Recent events**. It shows each event and the reason:",
+        ],
+        steps: [
+          "Switch to test mode, add a test partner and give them a code.",
+          "Put the test publishable key (`of_pk_test_…`) in your debug build. Redeem the code, then buy with a sandbox account.",
+          "The sale appears under **Orders** in test mode. Before the release, put the live key in the app and create the codes in live mode.",
+        ],
+        table: {
+          headers: ["Reason", "What to do"],
+          rows: [
+            ["No partner code was found", "The purchase has another user ID than the code, or nobody typed a code. Compare the two IDs."],
+            ["The code was typed in the other mode", "A debug build has the live key, or the released app has the test key."],
+            ["The store offer is shared", "The buyer redeemed a store code. Ask for the partner's code in your app."],
+            ["The store didn't send the price", "For Google Play, check the service account and its permissions. The customer stays linked to the partner."],
+          ],
+        },
       },
     ],
   },

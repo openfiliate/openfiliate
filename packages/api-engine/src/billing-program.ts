@@ -6,6 +6,7 @@ import type { NormalizedBillingEvent } from "@openfiliate/integrations";
  * through one Stripe account). Each test narrows the candidates, strongest first:
  *
  * 1. the order itself: a refund, dispute or repeated event follows the sale it is about;
+ *    then the program the app named (`openfiliate_pid`, which redeeming a code returns);
  * 2. the click, then the code the buyer came with;
  * 3. the customer, by payment id or the brand's own id, then by email.
  *
@@ -47,10 +48,13 @@ export async function programsForBillingEvent(
     ) return left;
   }
 
+  const named = text("openfiliateProgramId");
+  if (named && left.includes(named)) return [named];
+
   const clicks = [text("clickId"), text("firstClickId")].filter(Boolean);
   if (clicks.length > 0 && (await narrow("SELECT DISTINCT program_id FROM attributed_clicks WHERE id IN (SELECT value FROM json_each(?)) AND +org_id = ?", JSON.stringify(clicks), orgId))) return left;
 
-  const codes = list("couponCode", "candidateCouponCodes").map(normalizeCouponCode).filter(Boolean);
+  const codes = [...list("couponCode", "candidateCouponCodes"), text("storeOfferCode")].map(normalizeCouponCode).filter(Boolean);
   if (codes.length > 0 && (await narrow("SELECT DISTINCT program_id FROM coupons WHERE code IN (SELECT value FROM json_each(?)) AND org_id = ? AND env_mode = ?", JSON.stringify(codes), orgId, env))) return left;
   const promos = list("stripePromotionCodeId", "candidateStripePromotionCodeIds");
   if (
@@ -60,7 +64,7 @@ export async function programsForBillingEvent(
 
   const stripeCustomer = text("stripeCustomerId");
   if (stripeCustomer && (await narrow("SELECT DISTINCT program_id FROM customers WHERE stripe_customer_id = ? AND org_id = ? AND env_mode = ?", stripeCustomer, orgId, env))) return left;
-  const customers = [...new Set([...list("customerExternalId", "fromCustomerExternalIds"), ...list("customerExternalId", "toCustomerExternalIds")])];
+  const customers = [...new Set([...list("customerExternalId", "fromCustomerExternalIds"), ...list("customerExternalId", "toCustomerExternalIds"), ...list("customerExternalId", "knownCustomerIds")])];
   if (customers.length > 0) {
     const ids = JSON.stringify(customers);
     if (

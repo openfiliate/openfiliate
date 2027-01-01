@@ -1,6 +1,7 @@
 import { PLATFORM_CANNOT_PAY_ERROR, platformCannotPay } from "./platform-rails.js";
 import { loadFailedPayouts, loadOpenPayoutRuns, recordSinglePayoutWaiting, loadPayoutFacts, MAX_PARTNERS_PER_RUN } from "./payout-readiness.js";
 import { loadTrackingIssues } from "./tracking-issues.js";
+import { readAppOffers } from "./app-offers.js";
 import { minorToDecimalString } from "./partner-postbacks.js";
 import { buildPage, decodeCursor, encodeCursor, keysetClause, orderSearchClause, parseListFilters, parsePageRequest, withPartnerNames } from "./pagination.js";
 import type { Context, Hono } from "hono";
@@ -2758,6 +2759,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       primaryLandingUrl?: string;
       iosAppStoreUrl?: string | null;
       androidPlayStoreUrl?: string | null;
+      /** What the app shows a buyer with a partner's code, unless the code has its own (app-offers.ts). */
+      mobileOfferingKey?: string | null;
+      appleOfferIdentifier?: string | null;
+      googlePlayOfferId?: string | null;
       cookieWindowDays?: number;
       holdWindowDays?: number;
       minPayoutMinor?: number;
@@ -2859,6 +2864,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       ? { ...(JSON.parse(existing.branding_json || "{}") as Record<string, unknown>), ...body.branding }
       : JSON.parse(existing.branding_json || "{}");
 
+    const { offers } = readAppOffers(body);
     const nextTermsMarkdown = body.termsMarkdown !== undefined ? body.termsMarkdown : existing.terms_markdown;
     const nextTermsVersion =
       body.termsMarkdown !== undefined && body.termsMarkdown !== existing.terms_markdown
@@ -2870,6 +2876,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .prepare(
         `UPDATE programs SET
            name = ?, status = ?, primary_landing_url = ?, ios_app_store_url = ?, android_play_store_url = ?,
+           mobile_offering_key = ?, apple_offer_identifier = ?, google_play_offer_id = ?,
            cookie_window_days = ?, hold_window_days = ?, min_payout_minor = ?, auto_approve_affiliates = ?,
            attribution_model = ?, coupon_vs_click_priority = ?, commission_basis = ?, allow_house_promo_stacking = ?,
            mlm_enabled = ?, mlm_tier2_mode = ?, mlm_tier2_rate_bps = ?,
@@ -2888,6 +2895,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         body.androidPlayStoreUrl !== undefined
           ? body.androidPlayStoreUrl
           : (existing.android_play_store_url ?? (appStoreOf(body.primaryLandingUrl) === "android" ? body.primaryLandingUrl! : null)),
+        offers.mobileOfferingKey !== undefined ? offers.mobileOfferingKey : (existing.mobile_offering_key ?? null),
+        offers.appleOfferIdentifier !== undefined ? offers.appleOfferIdentifier : (existing.apple_offer_identifier ?? null),
+        offers.googlePlayOfferId !== undefined ? offers.googlePlayOfferId : (existing.google_play_offer_id ?? null),
         body.cookieWindowDays ?? existing.cookie_window_days,
         body.holdWindowDays ?? existing.hold_window_days,
         body.minPayoutMinor ?? existing.min_payout_minor,
@@ -6663,7 +6673,6 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       affiliateId: claims.sub,
       code,
       buyerDiscountLabel: guardRow?.buyer_discount_label ?? "Creator Custom Code",
-      mobileOfferingKey: "creator_default_offer",
     });
     // When codes are pushed to Stripe, a code Stripe refused (taken in the meantime, or an error) is
     // withdrawn instead of being left active here without a matching Stripe code.

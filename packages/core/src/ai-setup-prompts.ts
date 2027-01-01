@@ -219,7 +219,7 @@ ${stack.sampleSnippet}
 4. **Raw-Body Webhook Verification**: Verify \`OpenFiliate-Signature: t=<unix_sec>,v1=<hex_hmac>\` in constant time against raw unparsed request bytes (\`${stack.rawBodyHint}\`) with a <= 300s replay window before parsing JSON.
 ${
   stack.ecosystem === "mobile"
-    ? `5. **Post-ATT Zero-IDFA Mobile Attribution**: Add an in-app "Creator Code" input calling \`POST {{TRACKING_ORIGIN}}/v1/sdk/coupons/redeem\` with \`{ code, appUserId, platform }\`, unlock the returned \`mobileOfferingKey\`, and pass deterministic \`appAccountToken\` (StoreKit 2) or \`obfuscatedAccountId\` (Google Play) so renewals & 15%/30% store-fee deductions reconcile automatically.`
+    ? `5. **Post-ATT Zero-IDFA Mobile Attribution**: Add an in-app "Creator Code" input calling \`POST {{TRACKING_ORIGIN}}/v1/sdk/coupons/redeem\` with \`{ code, appUserId, platform }\`, show the returned offer (\`mobileOfferingKey\`, \`appleOfferIdentifier\` or \`googlePlayOfferId\`; all null = the normal paywall), and pass deterministic \`appAccountToken\` (StoreKit 2) or \`obfuscatedAccountId\` (Google Play) so renewals & 15%/30% store-fee deductions reconcile automatically.`
     : `5. **First-Party Web & Signup Attribution**: Load \`{{TRACKING_ORIGIN}}/of.js\` (with \`data-key="{{PUBLISHABLE_KEY}}"\`), extract \`_of_clk\` and \`_of_cpn\` cookies on signup/checkout, and forward them into ${billingLabel} metadata or \`POST {{API_ORIGIN}}/v1/conversions\`.`
 }
 

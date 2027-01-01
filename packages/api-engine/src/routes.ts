@@ -138,6 +138,7 @@ import {
   SHARE_SLUG_SQL,
   couponCodeInOtherProgram,
   otherProgramCodeMessage,
+  couponRewardPayload,
 } from "@openfiliate/db";
 import { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
 import { findRecentDuplicateClick } from "./click-dedupe.js";
@@ -145,6 +146,7 @@ import {
   buildCompetitorMigrationPlan,
   fetchGooglePlayProductPurchase,
   fetchGooglePlaySubscriptionV2,
+  type GooglePlayPurchaseDetails,
   parseAdaptyWebhook,
   parseAppleAppStoreV2Webhook,
   parseGooglePlayRtdnWebhook,
@@ -214,10 +216,11 @@ import {
   type ExternalAuthResult,
   isTrustedInternalRequest,
 } from "./auth.js";
-import { linkNotFound, renderCodePage, storeUrlFor } from "./code-page.js";
+import { linkNotFound, renderCodePage, storeLinksFor, subIdsOf } from "./code-page.js";
+import { appOffersOf, readAppOffers } from "./app-offers.js";
 import { assessApplicantRisk, isTestOnlyConnector, registerExtendedRoutes, TEST_KEY_LIVE_CONNECTOR_ERROR, type ApplicantRiskFlag } from "./extended-routes.js";
 import { registerWebhookSourceRoutes } from "./webhook-source-routes.js";
-import { recordBillingEvent, registerBillingEventRoutes } from "./billing-event-routes.js";
+import { creditWaitingSales, recordBillingEvent, registerBillingEventRoutes } from "./billing-event-routes.js";
 import { eventStreamPermissionsOf, registerEventStreamRoutes } from "./event-stream-routes.js";
 import { registerPartnerMessageRoutes } from "./partner-message-routes.js";
 import { registerPartnerPostbackRoutes } from "./partner-postback-routes.js";
@@ -435,6 +438,16 @@ export async function browserEmailUsable(
     .first<{ n: number }>();
   return (used?.n ?? 0) < BROWSER_EMAILS_PER_CLICK;
 }
+
+/** The program's in-app offers next to a code's own, as the redeem and validate queries read them. */
+interface ProgramOfferColumns {
+  program_offering_key: string | null;
+  program_apple_offer: string | null;
+  program_google_offer: string | null;
+}
+
+const offersForCode = (row: CouponRow & ProgramOfferColumns) =>
+  appOffersOf(row, { mobile_offering_key: row.program_offering_key, apple_offer_identifier: row.program_apple_offer, google_play_offer_id: row.program_google_offer });
 
 /** Codes that work right now, when there are any: a retired twin in another program doesn't make a code unclear. */
 function usableCodeRows<T extends { status: string; affiliate_status: string; program_status: string }>(rows: T[]): T[] {
@@ -1964,7 +1977,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         ? (await db
             .prepare(
               `SELECT c.code, c.buyer_discount_label, p.id AS program_id, p.name AS program_name, p.primary_landing_url,
-                      p.ios_app_store_url, p.android_play_store_url, p.branding_json, a.display_name AS partner_name,
+                      p.ios_app_store_url, p.android_play_store_url, p.branding_json, a.display_name AS partner_name, a.referral_handle,
                       CASE WHEN c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at >= ?)
                              AND a.status = 'active' AND p.status = 'active' THEN 1 ELSE 0 END AS usable
                FROM coupons c
@@ -1986,6 +1999,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               android_play_store_url: string | null;
               branding_json: string | null;
               partner_name: string;
+              referral_handle: string;
               usable: number;
             }>()).results
         : [];
@@ -2015,11 +2029,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         partnerName: row.partner_name,
         code: row.code,
         offer: row.buyer_discount_label,
-        storeUrl: storeUrlFor(c.req.header("User-Agent") ?? "", {
-          ios: row.ios_app_store_url,
-          android: row.android_play_store_url,
-          fallback: row.primary_landing_url,
-        }),
+        stores: storeLinksFor(
+          c.req.header("User-Agent") ?? "",
+          { ios: row.ios_app_store_url, android: row.android_play_store_url, fallback: row.primary_landing_url },
+          { via: row.referral_handle, promo: row.code, ...subIdsOf(new URL(c.req.url)) },
+        ),
         brandingJson: row.branding_json,
         guard,
       });
@@ -2350,7 +2364,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const [coupon, guard] = await Promise.all([
         db
           .prepare(
-            "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+            `SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
           )
           .bind(effectiveOrgId, link.affiliate_id, now)
           .first<{ code: string; buyer_discount_label: string | null }>(),
@@ -2365,7 +2379,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         partnerName: link.affiliate_name,
         code: coupon?.code ?? null,
         offer: coupon?.buyer_discount_label ?? null,
-        storeUrl: storeUrlFor(ua, { ios: link.ios_app_store_url, android: link.android_play_store_url, fallback: link.destination_url }),
+        stores: storeLinksFor(
+          ua,
+          { ios: link.ios_app_store_url, android: link.android_play_store_url, fallback: link.destination_url },
+          { via: link.referral_handle, of_cid: link.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry")) ? null : clickId, promo: coupon?.code ?? null, ...subIdsOf(url) },
+        ),
         brandingJson: link.branding_json,
         guard,
       });
@@ -2655,7 +2673,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     const activeCoupon = await db
       .prepare(
-        "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+        `SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
       )
       .bind(ctx.orgId, aff.id, now)
       .first<{ code: string; buyer_discount_label: string | null }>();
@@ -2786,7 +2804,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       await db
         .prepare(
           `SELECT c.*, a.display_name as affiliate_name, a.referral_handle, a.status as affiliate_status,
-                  p.cookie_window_days, p.attribution_model, p.consent_policy, p.status as program_status
+                  p.cookie_window_days, p.attribution_model, p.consent_policy, p.status as program_status,
+                  p.mobile_offering_key AS program_offering_key, p.apple_offer_identifier AS program_apple_offer, p.google_play_offer_id AS program_google_offer
            FROM coupons c
            JOIN affiliates a ON a.id = c.affiliate_id
            JOIN programs p ON p.id = c.program_id
@@ -2804,7 +2823,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             attribution_model: "last_touch" | "first_touch";
             consent_policy: string | null;
             program_status: string;
-          }
+          } & ProgramOfferColumns
         >()
     ).results;
     const { row: coupon, problem: couponProblem } = await rowOfOneProgram(db, ctx.orgId, usableCodeRows(codeRows), sdkCallSite(c.req.raw, body.landingUrl));
@@ -2831,12 +2850,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             redeemedCount: coupon.redeemed_count,
             newCustomersOnly: coupon.new_customers_only === 1,
             expiresAt: coupon.expires_at,
-            rewardPayload: {
-              discountLabel: coupon.buyer_discount_label,
-              mobileOfferingKey: coupon.mobile_offering_key,
-              stripePromotionCodeId: coupon.stripe_promotion_code_id,
-              appleOfferIdentifier: coupon.apple_offer_identifier,
-            },
+            rewardPayload: couponRewardPayload(coupon),
           })
           .catch(() => {});
       }
@@ -2845,8 +2859,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (typeof valCouponDO.validateCoupon === "function") {
       const doVal = await valCouponDO.validateCoupon({
         code,
-        ipSubnet: valIpSubnet ?? "anon",
-        actorKey: valIpSubnet ?? "anon",
+        networkKey: valIpSubnet ?? "anon",
+        // A brand's own server checks codes for all its visitors from one address.
+        trusted: sdkAuth.keyType === "secret",
         nowMs: now,
       });
       if (!doVal.valid && doVal.reason === "rate_limited") {
@@ -2965,10 +2980,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         referralHandle: coupon.referral_handle,
       },
       rewardPayload: {
-        mobileOfferingKey: coupon.mobile_offering_key,
+        ...offersForCode(coupon),
         stripePromotionCodeId: coupon.stripe_promotion_code_id,
-        appleOfferIdentifier: coupon.apple_offer_identifier,
-        googlePlayOfferId: coupon.google_play_offer_id,
         subscriberAttributes: {
           openfiliate_code: coupon.code,
           openfiliate_pid: coupon.program_id,
@@ -2999,7 +3012,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       identitySignature?: string;
     };
     const resolvedCustomerExternalId = body.customerExternalId ?? body.appUserId ?? "";
-    const resolvedPlatform = body.platform ?? body.channel ?? "ios";
+    // Older apps and servers leave the platform out; the SDKs send it.
+    const resolvedPlatform = body.platform ?? body.channel ?? (/\b(okhttp|Android|Dalvik)\b/i.test(c.req.header("User-Agent") ?? "") ? "android" : "ios");
     const sdkAuth = await resolveSdkKeyContext(c.req.raw, db, baseCtx, body.programId);
     if (!sdkAuth.ok) {
       return c.json({ valid: false, error: { code: sdkAuth.code, message: sdkAuth.message } }, sdkAuth.status);
@@ -3020,19 +3034,21 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
     // Real (non-dry-run) redemptions with the public publishable key are capped per network. Each
     // one reserves a cap slot, creates a lead and fires webhooks, so an unthrottled loop could burn
-    // a capped or single-use code and flood the merchant's webhooks.
-    if (!body.dryRun && sdkAuth.keyType !== "secret") {
-      const redeemSubnet = extractIpSubnet(c.req.raw.headers.get("cf-connecting-ip") ?? undefined);
-      if (redeemSubnet && !(await checkAuthRateLimit(db, `cpn_redeem:${ctx.orgId}:${redeemSubnet}`, 20, 300_000))) {
-        return c.json({ valid: false, reason: "rate_limited", error: { code: "rate_limited", message: "Too many code redemptions from this network" } }, 429);
-      }
-    }
+    // a capped or single-use code and flood the merchant's webhooks. Mobile carriers put thousands of
+    // phones behind one address, so a creator's video can bring many real buyers from the same one.
+    const redeemSubnet = extractIpSubnet(c.req.raw.headers.get("cf-connecting-ip") ?? undefined);
+    const networkLimited = async (bucket: string, max: number) =>
+      !body.dryRun && sdkAuth.keyType !== "secret" && redeemSubnet !== null && !(await checkAuthRateLimit(db, `cpn_redeem:${ctx.orgId}:${bucket}${redeemSubnet}`, max, 300_000));
+    const tooManyRedemptions = () =>
+      c.json({ valid: false, reason: "rate_limited", error: { code: "rate_limited", message: "Too many code redemptions from this network" } }, 429);
+    if (await networkLimited("", 300)) return tooManyRedemptions();
 
     const codeRows = (
       await db
         .prepare(
           `SELECT c.*, a.display_name as affiliate_name, a.status as affiliate_status,
-                  p.allow_reattribution_after_churn_days, p.consent_policy, p.status as program_status
+                  p.allow_reattribution_after_churn_days, p.consent_policy, p.status as program_status,
+                  p.mobile_offering_key AS program_offering_key, p.apple_offer_identifier AS program_apple_offer, p.google_play_offer_id AS program_google_offer
            FROM coupons c
            JOIN affiliates a ON a.id = c.affiliate_id
            JOIN programs p ON p.id = c.program_id
@@ -3048,7 +3064,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             allow_reattribution_after_churn_days: number | null;
             consent_policy: string | null;
             program_status: string;
-          }
+          } & ProgramOfferColumns
         >()
     ).results;
     const { row: coupon, problem: couponProblem } = await rowOfOneProgram(db, ctx.orgId, usableCodeRows(codeRows), sdkCallSite(c.req.raw));
@@ -3083,6 +3099,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (coupon && (coupon.status !== "active" || coupon.affiliate_status !== "active")) {
       return c.json({ valid: false, reason: coupon.status === "rotated_leaked" ? "rotated" : "inactive" });
     }
+    // A code with a limit could be used up by one script: far fewer from one network.
+    if (coupon?.max_redemptions != null && (await networkLimited("capped:", 20))) return tooManyRedemptions();
 
     // Determine target DO program (fallback to first program for rate-limiting unknown guesses!)
     const targetProgramId =
@@ -3106,12 +3124,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           redeemedCount: coupon.redeemed_count,
           newCustomersOnly: coupon.new_customers_only === 1,
           expiresAt: coupon.expires_at,
-          rewardPayload: {
-            discountLabel: coupon.buyer_discount_label,
-            mobileOfferingKey: coupon.mobile_offering_key,
-            stripePromotionCodeId: coupon.stripe_promotion_code_id,
-            appleOfferIdentifier: coupon.apple_offer_identifier,
-          },
+          rewardPayload: couponRewardPayload(coupon),
         });
       }
     }
@@ -3173,15 +3186,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         couponId: coupon.id,
         discountLabel: coupon.buyer_discount_label,
         buyerDiscountLabel: coupon.buyer_discount_label,
-        mobileOfferingKey: coupon.mobile_offering_key,
-        appleOfferIdentifier: coupon.apple_offer_identifier,
-        googlePlayOfferId: coupon.google_play_offer_id,
+        ...offersForCode(coupon),
         affiliate: { displayName: coupon.affiliate_name },
         rewardPayload: {
-          mobileOfferingKey: coupon.mobile_offering_key,
+          ...offersForCode(coupon),
           stripePromotionCodeId: coupon.stripe_promotion_code_id,
-          appleOfferIdentifier: coupon.apple_offer_identifier,
-          googlePlayOfferId: coupon.google_play_offer_id,
           subscriberAttributes: {
             openfiliate_code: coupon.code,
             openfiliate_pid: coupon.program_id,
@@ -3191,11 +3200,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       });
     }
 
-    const actorIp = extractIpSubnet(c.req.header("cf-connecting-ip")) ?? resolvedCustomerExternalId;
     const result = await couponDO.redeemCoupon({
       code,
       customerExternalId: resolvedCustomerExternalId,
-      actorKey: actorIp,
+      // Wrong guesses count against the person, and against their network when the call comes from the app itself.
+      actorKey: resolvedCustomerExternalId,
+      networkKey: sdkAuth.keyType === "secret" ? null : redeemSubnet,
       mode: "reserve",
       reservationTtlMs: 30 * 60_000,
       nowMs: nowValMs,
@@ -3370,6 +3380,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       console.warn("[journey] could not record code redemption", err instanceof Error ? err.message : String(err));
     }
 
+    // The store may have reported the purchase a moment before the app could send the code.
+    if (resolvedPlatform !== "web" && !existingCus?.paid_invoice_count) {
+      await creditWaitingSales(db, service, ctx, [resolvedCustomerExternalId, appleUuid, clientAppleUuid, googleObfId]);
+    }
+
     await service.getLiveDO(ctx.orgId).broadcastEvent({
       id: createId("evt", now),
       type: "coupon.redeemed",
@@ -3400,9 +3415,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       code: coupon.code,
       discountLabel: coupon.buyer_discount_label,
       buyerDiscountLabel: coupon.buyer_discount_label,
-      mobileOfferingKey: coupon.mobile_offering_key,
-      appleOfferIdentifier: coupon.apple_offer_identifier,
-      googlePlayOfferId: coupon.google_play_offer_id,
+      ...offersForCode(coupon),
       appleAppAccountTokenUuid: appleUuid,
       clientAppleTokenUuid: clientAppleUuid,
       googleObfuscatedAccountId: googleObfId,
@@ -3415,10 +3428,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         googleObfuscatedAccountId: googleObfId,
       },
       rewardPayload: {
-        mobileOfferingKey: coupon.mobile_offering_key,
+        ...offersForCode(coupon),
         stripePromotionCodeId: coupon.stripe_promotion_code_id,
-        appleOfferIdentifier: coupon.apple_offer_identifier,
-        googlePlayOfferId: coupon.google_play_offer_id,
         subscriberAttributes: {
           openfiliate_code: coupon.code,
           openfiliate_cid: customerId,
@@ -4379,7 +4390,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const [coupon, shortLink, clicksRow, refCountRow, bal, defRule, guard] = await Promise.all([
       db
         .prepare(
-          "SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) ORDER BY created_at ASC LIMIT 1",
+          `SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
         )
         .bind(ctx.orgId, aff.id, now)
         .first<{ code: string; buyer_discount_label: string | null }>(),
@@ -5068,12 +5079,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               redeemedCount: cpn.redeemed_count,
               newCustomersOnly: cpn.new_customers_only === 1,
               expiresAt: cpn.expires_at,
-              rewardPayload: {
-                discountLabel: cpn.buyer_discount_label,
-                mobileOfferingKey: cpn.mobile_offering_key,
-                stripePromotionCodeId: cpn.stripe_promotion_code_id,
-                appleOfferIdentifier: cpn.apple_offer_identifier,
-              },
+              rewardPayload: couponRewardPayload(cpn),
             });
             if (cpn.stripe_promotion_code_id && stripeClient) {
               await stripeClient.setPromotionCodeActive(cpn.stripe_promotion_code_id, true).catch(() => {});
@@ -5592,10 +5598,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       maxRedemptions?: number;
       newCustomersOnly?: boolean;
       stripePromotionCodeId?: string;
-      appleOfferIdentifier?: string;
-      mobileOfferingKey?: string;
+      appleOfferIdentifier?: string | null;
+      googlePlayOfferId?: string | null;
+      mobileOfferingKey?: string | null;
       expiresAt?: number;
     };
+    const offerFields = readAppOffers(body);
+    if (offerFields.errors.length > 0) return c.json(validationErrorBody(offerFields.errors), 400);
     const programProblem = await fillBodyProgram(db, ctx, body);
     if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
@@ -5685,7 +5694,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         502,
       );
     }
-    const coupon = await service.createAndSyncCoupon(db, ctx, { ...body, code: normalizedCode });
+    const coupon = await service.createAndSyncCoupon(db, ctx, { ...body, ...offerFields.offers, code: normalizedCode });
     const stripeSync = coupon.stripe_promotion_code_id
       ? "synced"
       : (await service.isStripePromoSyncConfigured(db, ctx.orgId, body.programId))
@@ -5745,7 +5754,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       newCustomersOnly?: boolean;
       expiresAt?: number | null;
       commissionOverrideBps?: number | null;
+      mobileOfferingKey?: string | null;
+      appleOfferIdentifier?: string | null;
+      googlePlayOfferId?: string | null;
     };
+    const { offers, errors: offerErrors } = readAppOffers(body);
+    if (offerErrors.length > 0) return c.json(validationErrorBody(offerErrors), 400);
     let nextStatus: CouponRow["status"] = existing.status;
     if (body.status !== undefined) {
       const normalizedStatus = body.status.trim().toLowerCase();
@@ -5818,11 +5832,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const nextExpires = body.expiresAt !== undefined ? body.expiresAt : existing.expires_at;
     const nextOverrideBps =
       body.commissionOverrideBps !== undefined ? body.commissionOverrideBps : existing.commission_override_bps;
+    const nextOffers = {
+      mobile_offering_key: offers.mobileOfferingKey !== undefined ? offers.mobileOfferingKey : existing.mobile_offering_key,
+      apple_offer_identifier: offers.appleOfferIdentifier !== undefined ? offers.appleOfferIdentifier : existing.apple_offer_identifier,
+      google_play_offer_id: offers.googlePlayOfferId !== undefined ? offers.googlePlayOfferId : existing.google_play_offer_id,
+    };
     await db
       .prepare(
-        "UPDATE coupons SET status = ?, buyer_discount_label = ?, max_redemptions = ?, new_customers_only = ?, expires_at = ?, commission_override_bps = ?, updated_at = ? WHERE id = ?",
+        "UPDATE coupons SET status = ?, buyer_discount_label = ?, max_redemptions = ?, new_customers_only = ?, expires_at = ?, commission_override_bps = ?, mobile_offering_key = ?, apple_offer_identifier = ?, google_play_offer_id = ?, updated_at = ? WHERE id = ?",
       )
-      .bind(nextStatus, nextLabel, nextMax, nextNewOnly, nextExpires, nextOverrideBps, Date.now(), id)
+      .bind(nextStatus, nextLabel, nextMax, nextNewOnly, nextExpires, nextOverrideBps, nextOffers.mobile_offering_key, nextOffers.apple_offer_identifier, nextOffers.google_play_offer_id, Date.now(), id)
       .run();
     await service.getCouponDO(ctx.orgId, existing.program_id, existing.env_mode).upsertCouponQuota({
       code: existing.code,
@@ -5833,12 +5852,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       redeemedCount: existing.redeemed_count,
       newCustomersOnly: nextNewOnly === 1,
       expiresAt: nextExpires,
-      rewardPayload: {
-        discountLabel: nextLabel,
-        mobileOfferingKey: existing.mobile_offering_key,
-        stripePromotionCodeId: existing.stripe_promotion_code_id,
-        appleOfferIdentifier: existing.apple_offer_identifier,
-      },
+      rewardPayload: couponRewardPayload({ ...nextOffers, buyer_discount_label: nextLabel, stripe_promotion_code_id: existing.stripe_promotion_code_id }),
     });
     // Sync active/paused state to Stripe Promotion Codes when connected!
     if (existing.stripe_promotion_code_id && nextStatus !== existing.status) {
@@ -8666,7 +8680,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       normalized = parseAppleAppStoreV2Webhook(json, cfg.defaultStoreFeeBps ?? 1500);
     } else if (provider === "google_play") {
       let enrichedPurchase = allowLocalDevSkip
-        ? (json._enrichedPurchase as Record<string, unknown> | undefined)
+        ? (json._enrichedPurchase as GooglePlayPurchaseDetails | undefined)
         : undefined;
       if (!enrichedPurchase && cfg.packageName && cfg.serviceAccountEmail && cfg.serviceAccountPrivateKeyPem) {
         const msgObj = (json.message as Record<string, unknown> | undefined) ?? {};

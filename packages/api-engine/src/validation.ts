@@ -1,3 +1,4 @@
+import { readAppOffers } from "./app-offers.js";
 import { CURRENCY_EXPONENTS, programBrandingErrors } from "@openfiliate/core";
 export { zonedMidnightUtcMs } from "@openfiliate/core";
 
@@ -60,6 +61,9 @@ export interface ProgramSettingsInput {
   currency?: unknown;
   primaryLandingUrl?: unknown;
   iosAppStoreUrl?: unknown;
+  mobileOfferingKey?: unknown;
+  appleOfferIdentifier?: unknown;
+  googlePlayOfferId?: unknown;
   androidPlayStoreUrl?: unknown;
   cookieWindowDays?: unknown;
   holdWindowDays?: unknown;
@@ -107,6 +111,7 @@ export function validateProgramSettings(body: ProgramSettingsInput, opts: { part
   else checkUrl(errors, "primaryLandingUrl", body.primaryLandingUrl, { nullable: false });
   checkUrl(errors, "iosAppStoreUrl", body.iosAppStoreUrl, { nullable: true });
   checkUrl(errors, "androidPlayStoreUrl", body.androidPlayStoreUrl, { nullable: true });
+  errors.push(...readAppOffers(body).errors);
   checkIntRange(errors, "cookieWindowDays", body.cookieWindowDays, 1, 3650, "days");
   checkIntRange(errors, "holdWindowDays", body.holdWindowDays, 0, 365, "days");
   checkIntRange(errors, "minPayoutMinor", body.minPayoutMinor, 0, 1_000_000_000, "minor units");

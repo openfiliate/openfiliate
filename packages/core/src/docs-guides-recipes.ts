@@ -554,6 +554,7 @@ if (res.valid) {
       ],
       steps: [
         "Add an \"Enter creator code\" field to onboarding or the paywall. When it is submitted, call `POST {{TRACKING_ORIGIN}}/v1/sdk/coupons/redeem` with the publishable key, the code and your app's user id.",
+        "Show the offer the answer names, such as `mobileOfferingKey`. Set that offer once for all partners in the program's settings → **Mobile app**.",
         "Use the same user id with your store or billing service: RevenueCat app user id, Adapty customer user id, StoreKit `appAccountToken` or Google Play `obfuscatedAccountId`.",
         "Connect the [App Store](guide:app-store), [Google Play](guide:google-play), [RevenueCat](guide:revenuecat) or [Adapty](guide:adapty) under **Integrations**. Purchases, renewals and refunds come from there; the app sends no sales.",
       ],
@@ -571,11 +572,12 @@ if (res.valid) {
           lang: "typescript",
           label: "React Native SDK",
           filename: "creator-code.ts",
-          code: `import { OpenFiliateMobile } from "@openfiliate/sdk-mobile";
+          code: `import { Platform } from "react-native";
+import { OpenFiliateMobile } from "@openfiliate/sdk-mobile";
 
 const ofMobile = new OpenFiliateMobile({ endpoint: "{{TRACKING_ORIGIN}}", publishableKey: "{{PUBLISHABLE_KEY}}" });
 
-const res = await ofMobile.redeemCoupon({ code: "MAYA20", appUserId: currentUserId, platform: "ios", appBundleId: "com.yourbrand.app" });
+const res = await ofMobile.redeemCoupon({ code: "MAYA20", appUserId: currentUserId, platform: Platform.OS === "android" ? "android" : "ios" });
 if (!res.valid) throw new Error(res.reason ?? "Invalid code");`,
         },
       ],

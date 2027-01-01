@@ -607,8 +607,6 @@
     "programsListEmpty": "아직 프로그램이 없습니다. 왼쪽에서 프로그램을 만들고 파트너, 링크, 프로모션 코드를 추가하세요.",
     "programCardSummary": "커미션 기준: {{basis}} • 지급 전 {{hold}}일 대기 • 최소 지급액 {{min}}",
     "programSettingsTitle": "{{name}} 설정",
-    "iosUrlLabel": "iOS App Store 링크(선택)",
-    "androidUrlLabel": "Google Play 링크 (선택 사항)",
     "cookieDaysLabel": "클릭이 파트너에게 귀속되는 기간(일)",
     "holdDaysLabel": "커미션 지급 전 대기 일수 (환불 기간)",
     "minPayoutLabel": "최소 지급액 ({{currency}})",
@@ -1877,7 +1875,10 @@
     "signupQuestionReach": "매월 대략 몇 명에게 도달하나요?",
     "signupQuestionPlan": "어떻게 홍보할 계획인가요?",
     "taxW9OnlyUs": "W-9 양식은 미국 파트너 전용입니다. 다른 양식을 선택하거나 국가를 변경하세요.",
-    "taxUsNeedsW9": "미국 파트너는 W-9 양식을 사용해야 합니다."
+    "taxUsNeedsW9": "미국 파트너는 W-9 양식을 사용해야 합니다.",
+    "copyVanityLink": "짧은 링크 복사",
+    "copyVanityLinkAria": "{{code}} 코드의 짧은 링크 복사",
+    "vanityLinkCopied": "짧은 링크를 복사했습니다."
   },
   "docs": {
     "title": "연동 가이드",
@@ -2212,7 +2213,7 @@
     "codeRulesHint": "영문자, 숫자, - 또는 _로 3~24자.",
     "discountLabel": "고객에게 보이는 할인",
     "discountPlaceholder": "예: 20% 할인",
-    "discountHint": "표시용 텍스트예요. 실제 할인은 결제 화면에서 설정하세요.",
+    "discountHint": "표시용 문구입니다. 실제 할인은 결제 화면이나 앱에서 설정하세요.",
     "codeAlreadyHas": "@{{handle}}님에게는 이미 {{codes}}이(가) 있어요. 대부분의 크리에이터는 코드 하나면 충분해요.",
     "newCustomersOnly": "신규 고객만",
     "maxUsesLabel": "사용 횟수 제한",
@@ -2220,8 +2221,6 @@
     "expiresLabel": "만료일",
     "stripeIdLabel": "기존 Stripe 프로모션 코드 ID",
     "stripeIdHint": "Stripe에 이미 코드가 있을 때만 입력하세요. 그렇지 않으면 Stripe가 연결되어 있을 때 자동으로 만들어 드려요.",
-    "appOfferLabel": "인앱 오퍼 키",
-    "appOfferHint": "모바일 앱 전용: 이 코드로 앱에서 열리는 오퍼예요.",
     "createCodeNamed": "{{code}} 만들기",
     "createCode": "프로모션 코드 만들기",
     "codeNoActivePartners": "먼저 파트너를 승인한 다음 코드를 만드세요.",
@@ -3273,7 +3272,12 @@
     "noProblems": "모든 판매가 기록되었습니다.",
     "emptyLive": "아직 실제 이벤트가 없습니다. 테스트 구매는 테스트 모드에 표시됩니다.",
     "filter": "이벤트 필터",
-    "showAll": "전체"
+    "showAll": "전체",
+    "rStoreOffer": "구매자가 여러 파트너가 함께 쓰는 스토어 혜택을 사용했고, 앱에서 파트너 코드를 입력하지 않았습니다.",
+    "rBuyerLive": "테스트 구매인데 구매자가 라이브 모드에서 코드를 입력했습니다. 테스트 빌드에서는 테스트 키를 사용하세요.",
+    "rBuyerTest": "실제 구매인데 구매자가 테스트 모드에서 코드를 입력했습니다. 출시된 앱에는 라이브 키가 필요합니다.",
+    "rCodeLive": "테스트 구매인데 코드가 라이브 모드에만 있습니다. 시험해 보려면 테스트 모드에서 코드를 만드세요.",
+    "rCodeTest": "실제 구매인데 코드가 테스트 모드에만 있습니다. 라이브 모드에서 코드를 만드세요."
   },
   "navDesc": {
     "home": "설정을 마무리하고 확인이 필요한 항목과 프로그램 현황을 봅니다.",
@@ -4008,5 +4012,21 @@
     "approve": "승인",
     "approveSelected": "선택 항목 승인",
     "locked": "지급 중"
+  },
+  "mobileApp": {
+    "title": "모바일 앱",
+    "intro": "App Store나 Google Play에서 판매하는 앱을 위한 설정입니다. 고객이 앱에서 파트너의 코드를 입력하면 앱에서 구매한 내역이 그 파트너의 실적으로 인정됩니다.",
+    "iosLink": "App Store 링크",
+    "androidLink": "Google Play 링크",
+    "linksHint": "스토어가 열리기 전에 방문자에게 파트너 코드를 보여 주는 페이지에서 사용됩니다.",
+    "offerTitle": "파트너 코드를 사용한 고객의 할인",
+    "offerHint": "모든 파트너에게 혜택 하나면 충분합니다. 누구의 실적인지는 코드로 정해집니다. 앱에서 쓰는 항목만 입력하고 나머지는 비워 두세요. 혜택이 없어도 코드는 작동하지만 할인은 없습니다.",
+    "offering": "RevenueCat 또는 Adapty 오퍼링",
+    "offeringHint": "앱에 표시할 오퍼링 또는 플레이스먼트입니다.",
+    "appleOffer": "App Store 혜택",
+    "appleOfferHint": "App Store Connect에 있는 혜택의 참조 이름입니다.",
+    "googleOffer": "Google Play 혜택",
+    "googleOfferHint": "Play Console에 있는 혜택 ID입니다.",
+    "codeOfferHint": "이 파트너의 고객에게 앱에서 다른 할인을 줄 때만 입력하세요. 빈 칸에는 프로그램의 혜택이 적용됩니다."
   }
 }

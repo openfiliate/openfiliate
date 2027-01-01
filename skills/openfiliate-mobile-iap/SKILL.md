@@ -5,7 +5,7 @@ license: ELv2
 compatibility: iOS 15+ (StoreKit 2), Android BillingClient v6+, RevenueCat, Adapty, React Native, Flutter
 metadata:
   author: openfiliate
-  version: "1.3.0"
+  version: "1.4.0"
   docs: "https://docs.openfiliate.com/mobile.md"
 ---
 
@@ -17,8 +17,8 @@ Mobile creators on TikTok, Reels, and YouTube Shorts drive conversions via **spo
 
 1. **In-App Code Entry**: User enters creator code `MAYA20` on your onboarding or paywall screen.
 2. **Atomic Validation & Binding**: App calls `POST https://t.openfiliate.com/v1/sdk/coupons/redeem` with `{ code, appUserId, platform }`.
-   - `CouponCoordinatorDO` atomically checks active status and max-redemption quota in `< 15 ms`.
-   - Returns `mobileOfferingKey` (e.g., `creator_20_off`) so your paywall (RevenueCat, Superwall, StoreKit 2) shows the discounted product immediately, AND binds `appUserId` to the creator.
+   - Checks that the code is active and within its limits, and links `appUserId` to the creator for this purchase and every renewal.
+   - Returns the offer to show: `mobileOfferingKey` (RevenueCat offering or Adapty placement), `appleOfferIdentifier` (App Store offer) and `googlePlayOfferId` (Google Play offer). The code's own offer wins; otherwise it is the program's. All are `null` when the brand gives no in-app discount: show the normal paywall.
 3. **Server-Verified IAP Settlement**:
    - Connect RevenueCat, Adapty, Apple App Store Server Notifications V2 (JWS) or Google Play RTDN under Console → **Integrations**. Each connector gets its own webhook URL (`https://app.openfiliate.com/v1/ingest/<provider>/<token>`); paste it into the store or RevenueCat settings.
    - OpenFiliate deducts **15%** (Small Business Program) or **30%** (standard store fee) + VAT before computing creator commission (when the program's `commissionBasis` is `net_proceeds`, the default; `net_excl_tax` and `gross` keep the store fee in), credits renewals, skips free trials until the paid conversion, and claws back refunds.
@@ -45,6 +45,8 @@ struct RedeemResponse: Decodable {
   let reason: String?      // why redemption failed, when valid == false
   let buyerDiscountLabel: String?
   let mobileOfferingKey: String?
+  let appleOfferIdentifier: String?
+  let appleAppAccountTokenUuid: String? // pass to StoreKit 2 as .appAccountToken
 }
 
 func redeemCreatorCode(_ rawCode: String, appUserId: String) async throws -> RedeemResponse {
@@ -66,6 +68,7 @@ func redeemCreatorCode(_ rawCode: String, appUserId: String) async throws -> Red
 ### React Native / Expo / TypeScript (`@openfiliate/sdk-mobile`)
 ```ts
 import { OpenFiliateMobile } from "@openfiliate/sdk-mobile";
+import { Platform } from "react-native";
 import Purchases from "react-native-purchases";
 
 const ofMobile = new OpenFiliateMobile({
@@ -74,23 +77,25 @@ const ofMobile = new OpenFiliateMobile({
 });
 
 export async function applyCreatorPromoCode(code: string, appUserId: string) {
-  const res = await ofMobile.redeemCode({ code, appUserId, platform: "ios" });
+  const res = await ofMobile.redeemCode({ code, appUserId, platform: Platform.OS === "android" ? "android" : "ios" });
   if (!res.valid) throw new Error(res.reason ?? "Invalid or expired creator code");
 
-  // Forward attribution attributes to RevenueCat as a backup bridge:
-  await Purchases.setAttributes(
-    res.rewardPayload?.subscriberAttributes ?? {
-      openfiliate_code: res.code ?? "",
-      openfiliate_redemption_id: res.redemptionId ?? "",
-    },
-  );
+  // RevenueCat sends these with every webhook, so the sale finds the creator:
+  if (res.rewardPayload?.subscriberAttributes) {
+    await Purchases.setAttributes(res.rewardPayload.subscriberAttributes);
+  }
 
-  return res.rewardPayload?.mobileOfferingKey ?? "default";
+  const offerings = await Purchases.getOfferings();
+  const key = res.mobileOfferingKey; // null when the brand gives no in-app discount
+  return (key ? offerings.all[key] : null) ?? offerings.current;
 }
 ```
 
 ## 3. Critical Guardrails
 
+- **One offer for all creators**: Create ONE store offer and set it on the program (console → program settings → **Mobile app**, or `PATCH https://app.openfiliate.com/v1/programs/{programId}` with `mobileOfferingKey`, `appleOfferIdentifier`, `googlePlayOfferId`). The typed code decides who is credited. Never create one store offer code per creator: Apple allows only a few active offers per subscription and reports the offer's name, not the code.
+- **Where to ask**: a "creator code" field in onboarding before the paywall, on the paywall, and in settings. A purchase made up to one hour before the code was typed is credited too.
+- **Refused codes**: `valid: false` comes with `reason`: `not_found`, `inactive`, `rotated`, `expired`, `max_redemptions_reached`, `customer_not_eligible`, `program_inactive` or `rate_limited` (429). Show a message for each and let people continue without a code.
 - **Consistent `appUserId`**: Pass the exact same `appUserId` to `redeemCode()` and to RevenueCat / StoreKit `appAccountToken` (UUID) / Play `obfuscatedAccountId`.
 - **Signed Identify**: If the program requires signed identify (`GET https://app.openfiliate.com/v1/programs/{programId}/identify-settings` returns `required: true`), add `identitySignature` (hex HMAC-SHA256 of `appUserId` with the identify secret, fetched from your backend) to real redemptions, or they fail with `401 identity_verification_failed`. `dryRun: true` checks need no signature.
 - **Store Fees**: Send the store's cut with each conversion as `storeFeeAmountMinor` (15% under the Small Business Program, otherwise 30%) — or let the Apple/Google ingest webhooks compute it — so commissions use net proceeds after Apple/Google's share.

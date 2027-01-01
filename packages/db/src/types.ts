@@ -8,6 +8,10 @@ export interface ProgramRow {
   primary_landing_url: string;
   ios_app_store_url: string | null;
   android_play_store_url: string | null;
+  /** In-app offers shown for every partner's code that has none of its own. */
+  mobile_offering_key?: string | null;
+  apple_offer_identifier?: string | null;
+  google_play_offer_id?: string | null;
   cookie_window_days: number;
   hold_window_days: number;
   min_payout_minor: number;

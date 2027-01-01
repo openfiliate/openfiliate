@@ -156,7 +156,7 @@ export function BillingEventsCard({
         </p>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table className="of-table" style={{ fontSize: 12.5 }}>
+          <table className="of-table of-table-cards of-table-plain" style={{ fontSize: 12.5 }}>
             <thead>
               <tr>
                 <th scope="col">{t("billingEvents.colTime", undefined, "Received")}</th>
@@ -170,31 +170,41 @@ export function BillingEventsCard({
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{new Date(e.receivedAt).toLocaleString()}</td>
-                  <td>
-                    {provider ? null : `${PROVIDER_NAMES[e.provider] ?? e.provider} · `}
-                    {kindLabel(t, e.kind)}
-                    {e.orderId ? (
-                      <>
-                        {" "}
-                        <code className="of-mono">{e.orderId}</code>
-                      </>
-                    ) : null}
+                  <td data-label={t("billingEvents.colTime", undefined, "Received")} style={{ whiteSpace: "nowrap" }}>
+                    <span className="of-table-cell">{new Date(e.receivedAt).toLocaleString()}</span>
                   </td>
-                  <td>
-                    <span className={`of-badge ${e.outcome === "credited" ? "of-badge-ok" : e.outcome === "refused" || e.outcome === "error" ? "of-badge-err" : ""}`}>
-                      {outcomeLabel(t, e.outcome)}
+                  <td data-label={t("billingEvents.colEvent", undefined, "Event")}>
+                    <span className="of-table-cell">
+                      {provider ? null : `${PROVIDER_NAMES[e.provider] ?? e.provider} · `}
+                      {kindLabel(t, e.kind)}
+                      {e.orderId ? (
+                        <>
+                          {" "}
+                          <code className="of-mono">{e.orderId}</code>
+                        </>
+                      ) : null}
                     </span>
-                    {e.reason && (e.outcome === "refused" || e.outcome === "not_credited" || e.outcome === "error" || e.reason === "no_commission_due") ? (
-                      <span className="of-muted"> {reasonLabel(t, e.reason)}</span>
-                    ) : null}
+                  </td>
+                  <td data-label={t("billingEvents.colResult", undefined, "Result")}>
+                    <span className="of-table-cell">
+                      <span className={`of-badge ${e.outcome === "credited" ? "of-badge-ok" : e.outcome === "refused" || e.outcome === "error" ? "of-badge-err" : ""}`}>
+                        {outcomeLabel(t, e.outcome)}
+                      </span>
+                      {e.reason && (e.outcome === "refused" || e.outcome === "not_credited" || e.outcome === "error" || e.reason === "no_commission_due") ? (
+                        <span className="of-muted" style={{ marginInlineStart: 6 }}>
+                          {reasonLabel(t, e.reason)}
+                        </span>
+                      ) : null}
+                    </span>
                   </td>
                   <td>
-                    {canWrite && e.canReplay ? (
-                      <button type="button" className="of-btn of-btn-sm" disabled={isLocked(`billing-event-replay-${e.id}`)} onClick={() => replay(e.id)}>
-                        {t("billingEvents.replay", undefined, "Process again")}
-                      </button>
-                    ) : null}
+                    <span className="of-table-cell">
+                      {canWrite && e.canReplay ? (
+                        <button type="button" className="of-btn of-btn-sm" disabled={isLocked(`billing-event-replay-${e.id}`)} onClick={() => replay(e.id)}>
+                          {t("billingEvents.replay", undefined, "Process again")}
+                        </button>
+                      ) : null}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -253,6 +263,11 @@ export function reasonLabel(t: T, reason: string | null): string {
   if (reason.startsWith("org_billing_")) return t("billingEvents.rBilling", undefined, "Your OpenFiliate plan is paused. Update billing, then process it again.");
   if (reason === "program_inactive") return t("billingEvents.rProgram", undefined, "The program is paused. Turn it on, then process it again.");
   if (reason === "no_valid_attribution_touchpoint") return t("billingEvents.rNoReferral", undefined, "No active partner link or code was found for this buyer.");
+  if (reason === "store_offer_shared") return t("billingEvents.rStoreOffer", undefined, "The buyer used a store offer that several partners share, and no partner's code was typed in the app.");
+  if (reason === "customer_in_live_mode") return t("billingEvents.rBuyerLive", undefined, "A test purchase, but the buyer typed the code in live mode. Use your test key in test builds.");
+  if (reason === "customer_in_test_mode") return t("billingEvents.rBuyerTest", undefined, "A real purchase, but the buyer typed the code in test mode. The released app needs your live key.");
+  if (reason === "code_in_live_mode") return t("billingEvents.rCodeLive", undefined, "A test purchase, but its code only exists in live mode. Create the code in test mode to try it out.");
+  if (reason === "code_in_test_mode") return t("billingEvents.rCodeTest", undefined, "A real purchase, but its code only exists in test mode. Create the code in live mode.");
   if (reason === "sticky_affiliate_banned_or_inactive") return t("billingEvents.rPartner", undefined, "The partner isn't active.");
   if (reason.startsWith("house_promo_excluded")) return t("billingEvents.rHousePromo", undefined, "Your own promo code was used, and the program doesn't pay on those.");
   if (reason.startsWith("excluded_sku")) return t("billingEvents.rSku", undefined, "This product is excluded from commissions.");

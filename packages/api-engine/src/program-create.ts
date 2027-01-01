@@ -16,6 +16,7 @@ import {
 } from "@openfiliate/core";
 import type { ProgramRow } from "@openfiliate/db";
 import { hasActorPermission, hasApiKeyScope, type AuthenticatedActor } from "./auth.js";
+import { readAppOffers } from "./app-offers.js";
 import type { OpenFiliateService } from "./service.js";
 import { validateProgramSettings, validationErrorBody, type FieldError } from "./validation.js";
 
@@ -43,6 +44,10 @@ export interface CreateProgramInput {
   currency?: string;
   primaryLandingUrl: string;
   iosAppStoreUrl?: string;
+  /** What the app shows a buyer with a partner's code, unless the code has its own (app-offers.ts). */
+  mobileOfferingKey?: string | null;
+  appleOfferIdentifier?: string | null;
+  googlePlayOfferId?: string | null;
   androidPlayStoreUrl?: string;
   cookieWindowDays?: number;
   holdWindowDays?: number;
@@ -338,19 +343,20 @@ export async function createProgram(
     partnerLevels: body.mlmEnabled ? 2 : 1,
   };
 
+  const { offers: appOffers } = readAppOffers(body);
   const now = Date.now();
   const id = createId("prg", now);
   await db
     .prepare(
       `INSERT INTO programs (
          id, org_id, slug, name, status, currency, primary_landing_url,
-         ios_app_store_url, android_play_store_url, cookie_window_days,
+         ios_app_store_url, android_play_store_url, mobile_offering_key, apple_offer_identifier, google_play_offer_id, cookie_window_days,
          hold_window_days, min_payout_minor, auto_approve_affiliates,
          attribution_model, coupon_vs_click_priority, commission_basis,
          allow_house_promo_stacking, mlm_enabled, mlm_tier2_mode, mlm_tier2_rate_bps,
          auto_coupon_template, branding_json, created_at, updated_at, consent_policy,
          one_time_purchase_policy, first_purchase_window_days, refund_clawback_policy, refund_clawback_days, commission_review
-       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -361,6 +367,9 @@ export async function createProgram(
       landingUrl,
       body.iosAppStoreUrl ?? (appStoreOf(landingUrl) === "ios" ? landingUrl : null),
       body.androidPlayStoreUrl ?? (appStoreOf(landingUrl) === "android" ? landingUrl : null),
+      appOffers.mobileOfferingKey ?? null,
+      appOffers.appleOfferIdentifier ?? null,
+      appOffers.googlePlayOfferId ?? null,
       pick(body.cookieWindowDays, tpl?.cookieWindowDays ?? 30),
       pick(body.holdWindowDays, tpl?.holdWindowDays ?? 30),
       minPayoutMinor,

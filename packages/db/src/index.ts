@@ -2,6 +2,7 @@ import { decryptFieldDetailed, isEncryptedV2, summarizePayoutDestination, nullIf
 import { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema } from "./schema.js";
 export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schemaVersion } from "./schema.js";
 export * from "./types.js";
+export { couponRewardPayload } from "./coupon-reward.js";
 export { loadFxRates, refreshFxRates } from "./fx-rates.js";
 export { ledgerIntent, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resumeLedgerIntents, type LedgerIntent, type LedgerPoster } from "./ledger-intents.js";
 export { couponCodeInOtherProgram, generatedCouponCode, otherProgramCodeMessage, type CouponCodeScope } from "./coupon-codes.js";

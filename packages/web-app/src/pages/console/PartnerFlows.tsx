@@ -15,7 +15,7 @@ import {
 } from "@openfiliate/ui";
 import { DataTable, type CsvExportColumn, type DataTableLabels } from "../../components/DataTable";
 import { apiFetch } from "../../lib/auth-client";
-import { partnerShareUrl } from "@openfiliate/ui";
+import { AppOfferFields, appStoreOf, EMPTY_APP_OFFERS, partnerShareUrl, type AppOfferValues } from "@openfiliate/ui";
 import { formatMoney, getBootConfig, shortLinkUrl } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
 import { withoutOneShotSearch } from "../../route-constants";
@@ -261,7 +261,8 @@ export function vanityPromoUrl(programId: string | null | undefined, code: strin
 /** Landing-page link with `?promo=CODE` (empty when the program has no landing page yet). */
 export function autoApplyPromoUrl(landingUrl: string | null | undefined, code: string): string {
   const base = (landingUrl ?? "").trim();
-  if (!base) return "";
+  // An app store ignores `?promo=`: nothing would be applied.
+  if (!base || appStoreOf(base)) return "";
   try {
     const u = new URL(base);
     u.searchParams.set("promo", code);
@@ -1069,7 +1070,7 @@ export function PromoCodeForm({
   const [maxUses, setMaxUses] = useState("");
   const [expiresOn, setExpiresOn] = useState("");
   const [stripeId, setStripeId] = useState("");
-  const [appOfferKey, setAppOfferKey] = useState("");
+  const [appOffers, setAppOffers] = useState<AppOfferValues>(EMPTY_APP_OFFERS);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<string | null>(null);
 
@@ -1115,7 +1116,9 @@ export function PromoCodeForm({
             ...(parsedMax && Number.isInteger(parsedMax) && parsedMax > 0 ? { maxRedemptions: parsedMax } : {}),
             ...(expiresAt && Number.isFinite(expiresAt) ? { expiresAt } : {}),
             ...(stripeId.trim() ? { stripePromotionCodeId: stripeId.trim() } : {}),
-            ...(appOfferKey.trim() ? { mobileOfferingKey: appOfferKey.trim() } : {}),
+            ...(appOffers.offeringKey.trim() ? { mobileOfferingKey: appOffers.offeringKey.trim() } : {}),
+            ...(appOffers.appleOffer.trim() ? { appleOfferIdentifier: appOffers.appleOffer.trim() } : {}),
+            ...(appOffers.googleOffer.trim() ? { googlePlayOfferId: appOffers.googleOffer.trim() } : {}),
           }),
         });
         qc.invalidateQueries({ queryKey: ["coupons"] });
@@ -1181,7 +1184,7 @@ export function PromoCodeForm({
           </span>
         </div>
       )}
-      <div className="ofp-form-row">
+      <div className="ofp-form-row" style={{ alignItems: "start" }}>
         {!fixedPartner && (
           <div className="of-field">
             <label className="of-label" htmlFor={fid("partner")}>
@@ -1250,7 +1253,7 @@ export function PromoCodeForm({
             }}
           />
           <span id={fid("label-hint")} className="ofp-hint">
-            {t("partnerFlows.discountHint", undefined, "Text only. Set up the actual discount in your checkout.")}
+            {t("partnerFlows.discountHint", undefined, "Text only. Set up the actual discount in your checkout or app.")}
           </span>
         </div>
       </div>
@@ -1307,21 +1310,15 @@ export function PromoCodeForm({
               {t("partnerFlows.stripeIdHint", undefined, "Only if the code already exists in Stripe. Otherwise we create it for you when Stripe is connected.")}
             </span>
           </div>
-          <div className="of-field">
-            <label className="of-label" htmlFor={fid("app-offer")}>
-              {t("partnerFlows.appOfferLabel", undefined, "In-app offer key")}
-            </label>
-            <input
-              id={fid("app-offer")}
-              className="of-input of-mono"
-              value={appOfferKey}
-              aria-describedby={fid("app-offer-hint")}
-              onChange={(e) => setAppOfferKey(e.target.value)}
-            />
-            <span id={fid("app-offer-hint")} className="ofp-hint">
-              {t("partnerFlows.appOfferHint", undefined, "Only for mobile apps: the offering your app unlocks for this code.")}
-            </span>
-          </div>
+        </div>
+        <div className="of-stack" style={{ gap: 6 }} role="group" aria-labelledby={fid("app-offers")}>
+          <strong id={fid("app-offers")} style={{ fontSize: 13 }}>
+            {t("mobileApp.title", undefined, "Mobile app")}
+          </strong>
+          <span className="ofp-hint">
+            {t("mobileApp.codeOfferHint", undefined, "Only if this partner's customers get a different discount in your app. Empty fields use the program's offer.")}
+          </span>
+          <AppOfferFields t={t} values={appOffers} onChange={setAppOffers} />
         </div>
       </AdvancedOptions>
       {error && (
@@ -1345,7 +1342,7 @@ export function PromoCodeForm({
 }
 
 /** Sync badges + status for a promo code row. */
-function PromoCodeStatus({ c }: { c: PromoCodeItem }) {
+function PromoCodeStatus({ c, inApp }: { c: PromoCodeItem; inApp: boolean }) {
   const { t } = useI18n();
   return (
     <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -1370,7 +1367,8 @@ function PromoCodeStatus({ c }: { c: PromoCodeItem }) {
           {t("promoCodes.syncShopifyNotCreated", undefined, "Not created in Shopify")}
         </span>
       ) : null}
-      {!c.stripe_promotion_code_id && !c.shopify_discount_id && !c.shopify_sync_error && (
+      {/* An app checks codes with OpenFiliate itself: there is no checkout to create them in. */}
+      {!inApp && !c.stripe_promotion_code_id && !c.shopify_discount_id && !c.shopify_sync_error && (
         <span
           className="of-badge"
           title={t(
@@ -1513,7 +1511,7 @@ export function PromoCodeTable({
     {
       accessorKey: "status",
       header: t("common.status"),
-      cell: (i) => <PromoCodeStatus c={i.row.original} />,
+      cell: (i) => <PromoCodeStatus c={i.row.original} inApp={Boolean(appStoreOf(program.primary_landing_url))} />,
     },
     {
       id: "actions",

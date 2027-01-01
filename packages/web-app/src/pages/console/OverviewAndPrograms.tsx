@@ -61,6 +61,8 @@ import {
   activityTime,
   describeActivity,
   type ActivityEvent,
+  type AppOfferValues,
+  MobileAppFields,
 } from "@openfiliate/ui";
 import { apiFetch, getApiContext } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
@@ -92,6 +94,9 @@ export interface ProgramItem {
   primary_landing_url: string;
   ios_app_store_url?: string | null;
   android_play_store_url?: string | null;
+  mobile_offering_key?: string | null;
+  apple_offer_identifier?: string | null;
+  google_play_offer_id?: string | null;
   attribution_model?: string;
   cookie_window_days: number;
   hold_window_days: number;
@@ -1889,6 +1894,7 @@ type ProgramForm = {
   landingUrl: string;
   iosUrl: string;
   androidUrl: string;
+} & AppOfferValues & {
   attribution: "last_touch" | "first_touch";
   basis: "net_proceeds" | "net_excl_tax" | "gross";
   priority: "coupon_wins" | "click_wins" | "split_50_50";
@@ -1915,6 +1921,9 @@ function programToForm(p: ProgramItem): ProgramForm {
     landingUrl: p.primary_landing_url ?? "",
     iosUrl: p.ios_app_store_url ?? "",
     androidUrl: p.android_play_store_url ?? "",
+    offeringKey: p.mobile_offering_key ?? "",
+    appleOffer: p.apple_offer_identifier ?? "",
+    googleOffer: p.google_play_offer_id ?? "",
     attribution: p.attribution_model === "first_touch" ? "first_touch" : "last_touch",
     basis: p.commission_basis === "gross" ? "gross" : p.commission_basis === "net_excl_tax" ? "net_excl_tax" : "net_proceeds",
     priority:
@@ -1951,7 +1960,7 @@ function programToForm(p: ProgramItem): ProgramForm {
   };
 }
 
-type SectionKey = "basics" | "rules" | "terms" | "advanced";
+type SectionKey = "basics" | "rules" | "terms" | "app" | "advanced";
 const SECTION_FIELDS: Record<SectionKey, Array<keyof ProgramForm>> = {
   basics: ["name", "landingUrl"],
   rules: [
@@ -1966,7 +1975,8 @@ const SECTION_FIELDS: Record<SectionKey, Array<keyof ProgramForm>> = {
     "review",
   ],
   terms: ["terms"],
-  advanced: ["status", "iosUrl", "androidUrl", "attribution", "basis", "priority", "mlmEnabled", "mlmMode", "mlmBps", "churnDays"],
+  app: ["iosUrl", "androidUrl", "offeringKey", "appleOffer", "googleOffer"],
+  advanced: ["status", "attribution", "basis", "priority", "mlmEnabled", "mlmMode", "mlmBps", "churnDays"],
 };
 
 /** The program PATCH body for the given sections (the API merges partial updates). */
@@ -1989,10 +1999,15 @@ function programPatchFor(form: ProgramForm, sections: SectionKey[]): Record<stri
       form.refundPolicy === "within_days" && form.refundDays.trim() !== "" ? Number(form.refundDays) : null;
   }
   if (sections.includes("terms")) body.termsMarkdown = form.terms;
+  if (sections.includes("app")) {
+    body.iosAppStoreUrl = form.iosUrl.trim() ? normalizeHttpUrl(form.iosUrl) : null;
+    body.androidPlayStoreUrl = form.androidUrl.trim() ? normalizeHttpUrl(form.androidUrl) : null;
+    body.mobileOfferingKey = form.offeringKey.trim() || null;
+    body.appleOfferIdentifier = form.appleOffer.trim() || null;
+    body.googlePlayOfferId = form.googleOffer.trim() || null;
+  }
   if (sections.includes("advanced")) {
     body.status = form.status;
-    body.iosAppStoreUrl = form.iosUrl || null;
-    body.androidPlayStoreUrl = form.androidUrl || null;
     body.attributionModel = form.attribution;
     body.commissionBasis = form.basis;
     body.couponVsClickPriority = form.priority;
@@ -2203,7 +2218,7 @@ export function ProgramsTab({
         (reward.capMonths !== rewardBaseline.capMonths || reward.capUnit !== rewardBaseline.capUnit)) ||
       JSON.stringify(commissionLimitsBody(reward.limits, rewardLimitContext(reward))) !==
         JSON.stringify(commissionLimitsBody(rewardBaseline.limits, rewardLimitContext(rewardBaseline))));
-  const dirtySections = (["basics", "rules", "terms", "advanced"] as SectionKey[]).filter(sectionDirty);
+  const dirtySections = (["basics", "rules", "terms", "app", "advanced"] as SectionKey[]).filter(sectionDirty);
   const anyDirty = dirtySections.length > 0 || rewardDirty;
   // Switching to another program, mode or page would drop what was typed: ask first.
   useBlocker({
@@ -3161,6 +3176,30 @@ export function ProgramsTab({
               </div>
             </div>
 
+            <details className="of-hp-section of-hp-disclosure" id="of-prog-app" data-testid="program-app">
+              <summary>
+                {t("mobileApp.title", undefined, "Mobile app")}
+                {sectionDirty("app") ? ` · ${t("programsPage.unsaved", undefined, "unsaved changes")}` : ""}
+              </summary>
+              <div className="of-stack" style={{ gap: 10 }}>
+                <MobileAppFields
+                  t={t}
+                  iosUrl={form.iosUrl}
+                  androidUrl={form.androidUrl}
+                  offers={form}
+                  disabled={!canWritePrograms}
+                  onIosUrl={(v) => setField("iosUrl", v)}
+                  onAndroidUrl={(v) => setField("androidUrl", v)}
+                  onOffers={({ offeringKey, appleOffer, googleOffer }) => {
+                    setField("offeringKey", offeringKey);
+                    setField("appleOffer", appleOffer);
+                    setField("googleOffer", googleOffer);
+                  }}
+                />
+                <div className="of-row" style={{ justifyContent: "flex-end" }}>{sectionSaveButton("app")}</div>
+              </div>
+            </details>
+
             <details className="of-hp-section of-hp-disclosure" id="of-prog-advanced" data-testid="program-advanced">
               <summary>
                 {t("programsPage.secAdvanced", undefined, "Advanced")}
@@ -3183,32 +3222,6 @@ export function ProgramsTab({
                       <option value="paused">{t("ux.statusPaused")}</option>
                       <option value="archived">{t("console.statusArchived", undefined, "Archived")}</option>
                     </select>
-                  </div>
-                  <div className="of-field">
-                    <label className="of-label" htmlFor="of-prog-edit-ios">
-                      {t("console.iosUrlLabel", undefined, "iOS App Store link (optional)")}
-                    </label>
-                    <input
-                      id="of-prog-edit-ios"
-                      className="of-input"
-                      value={form.iosUrl}
-                      disabled={!canWritePrograms}
-                      onChange={(e) => setField("iosUrl", e.target.value)}
-                      placeholder="https://apps.apple.com/…"
-                    />
-                  </div>
-                  <div className="of-field">
-                    <label className="of-label" htmlFor="of-prog-edit-android">
-                      {t("console.androidUrlLabel", undefined, "Google Play link (optional)")}
-                    </label>
-                    <input
-                      id="of-prog-edit-android"
-                      className="of-input"
-                      value={form.androidUrl}
-                      disabled={!canWritePrograms}
-                      onChange={(e) => setField("androidUrl", e.target.value)}
-                      placeholder="https://play.google.com/…"
-                    />
                   </div>
                   <div className="of-field">
                     <label className="of-label" htmlFor="of-prog-edit-attribution">

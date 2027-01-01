@@ -1,5 +1,5 @@
 import { majorToMinorUnits, normalizeCouponCode, timingSafeEqualString } from "@openfiliate/core";
-import { usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
+import { openfiliateClickId, openfiliateId, otherCustomerIds, usdRateFromPrices, type NormalizedBillingEvent } from "./types.js";
 
 export function verifyRevenueCatAuthHeader(
   authHeader: string | null,
@@ -17,7 +17,9 @@ export function verifyRevenueCatAuthHeader(
  * - Strictly isolates `environment === "SANDBOX"` into `envMode = "test"`!
  * - Excludes `is_family_share === true` non-paying Apple Family Sharing seats
  * - Handles `TRANSFER` anonymous -> authenticated `app_user_id` customer aliasing
- * - Reads `$openfiliate_code` subscriber attribute or `offer_code`
+ * - Reads `aliases` and `original_app_user_id`: a code is often typed before the user signs in, and RevenueCat
+ *   sends no event when it joins the two ids
+ * - Reads the `openfiliate_*` subscriber attributes, and `offer_code` as what was redeemed in the store
  * - Tracks $0 `TRIAL` as `trial_started` so creators get Day-0 funnel visibility
  * - Computes exact Apple/Google Store Fee + Tax deductions via `takehome_percentage` & `tax_percentage`
  * - Handles refund clawbacks on `CANCELLATION` with `cancel_reason === "CUSTOMER_SUPPORT"` or negative price!
@@ -67,6 +69,10 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
         : "web";
 
   const appUserId = String(evt.app_user_id ?? evt.original_app_user_id ?? "");
+  const knownCustomerIds = otherCustomerIds(appUserId, [
+    evt.original_app_user_id,
+    ...(Array.isArray(evt.aliases) ? (evt.aliases as unknown[]) : []),
+  ]);
   const attrs = (evt.subscriber_attributes ?? {}) as Record<string, { value?: string } | undefined>;
   const readAttr = (keys: string[]): string | null => {
     for (const key of keys) {
@@ -77,30 +83,32 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
     }
     return null;
   };
-  const rawCode =
-    readAttr([
-      "openfiliate_code",
-      "of_coupon_code",
-      "openfiliate_coupon",
-      "of_code",
-      "$openfiliate_code",
-      "$of_coupon_code",
-      "affiliate_code",
-      "insert_affiliate",
-      "$insert_affiliate",
-    ]) ?? (typeof evt.offer_code === "string" && evt.offer_code.trim() ? evt.offer_code.trim() : null);
-  const couponCode = rawCode ? normalizeCouponCode(rawCode) : null;
-  const rawClickId = readAttr([
-    "openfiliate_click_id",
-    "of_click_id",
-    "of_cid",
-    "_of_clk",
-    "openfiliate_cid",
-    "$openfiliate_click_id",
-    "$of_click_id",
-    "$of_cid",
+  const rawCode = readAttr([
+    "openfiliate_code",
+    "of_coupon_code",
+    "openfiliate_coupon",
+    "of_code",
+    "$openfiliate_code",
+    "$of_coupon_code",
+    "affiliate_code",
+    "insert_affiliate",
+    "$insert_affiliate",
   ]);
-  const clickId = rawClickId?.startsWith("of_clk_") ? rawClickId.slice(3) : rawClickId;
+  const couponCode = rawCode ? normalizeCouponCode(rawCode) : null;
+  // The offer's name for the App Store, the code the buyer typed for Google Play.
+  const storeOfferCode = typeof evt.offer_code === "string" && evt.offer_code.trim() ? evt.offer_code.trim() : null;
+  const clickId = openfiliateClickId([
+    readAttr(["openfiliate_click_id", "of_click_id", "of_cid", "_of_clk", "$openfiliate_click_id", "$of_click_id", "$of_cid"]),
+    readAttr(["openfiliate_cid"]),
+  ]);
+  const evidence = {
+    ...(knownCustomerIds.length > 0
+      ? { knownCustomerIds, anonymousCustomerIds: [appUserId, ...knownCustomerIds].filter((id) => id.startsWith("$RCAnonymousID:")) }
+      : {}),
+    openfiliateCustomerId: openfiliateId("cus", readAttr(["openfiliate_cid"])),
+    openfiliateProgramId: openfiliateId("prg", readAttr(["openfiliate_pid"])),
+  };
+  const storeOffer = { storeOfferCode, appleOfferIdentifier: channel === "ios" ? storeOfferCode : null, googlePlayOfferId: null };
   const referralHandle = readAttr([
     "of_affiliate_handle",
     "openfiliate_partner_id",
@@ -189,7 +197,8 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
         clickId,
         couponCode,
         referralHandle,
-        appleOfferIdentifier: typeof evt.offer_code === "string" ? evt.offer_code : null,
+        ...storeOffer,
+        ...evidence,
         skuCode,
         ...(periodType !== "TRIAL" && priceUnknown ? { isSessionBindOnly: true, amountUnknown: true } : {}),
         timestampMs,
@@ -220,7 +229,8 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
       clickId,
       couponCode,
       referralHandle,
-      appleOfferIdentifier: typeof evt.offer_code === "string" ? evt.offer_code : null,
+      ...storeOffer,
+      ...evidence,
       skuCode,
       currency,
       ...usdRateFromPrices(currency, safeMajorPrice, evt.price),
@@ -270,6 +280,7 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       googleObfuscatedAccountId: channel === "android" ? googleObfuscatedAccountId : null,
       buyerEmail,
+      ...evidence,
       isAutoRenewDisabledOnly: true,
       timestampMs,
     };
@@ -284,6 +295,7 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
       customerExternalId: appUserId,
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       buyerEmail,
+      ...evidence,
       timestampMs,
     };
   }
@@ -297,6 +309,7 @@ export function parseRevenueCatWebhook(payload: Record<string, unknown>): Normal
       customerExternalId: appUserId,
       appleOriginalTransactionId: channel === "ios" ? originalTxId : null,
       buyerEmail,
+      ...evidence,
       timestampMs,
     };
   }

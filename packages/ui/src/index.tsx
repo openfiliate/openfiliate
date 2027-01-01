@@ -264,6 +264,7 @@ export { BarList, ColumnChart, SegmentedBar, Legend, ChartStyles, formatRate, wi
 export { FunnelReport, TrackingHealthCard, HistoryLimitNotice, dimensionLabel } from "./components/AnalyticsPanels.js";
 export { ClickRetentionCard } from "./components/CustomerJourney.js";
 export { ProgramIdentityFields } from "./components/ProgramIdentityFields.js";
+export { AppOfferFields, EMPTY_APP_OFFERS, MobileAppFields, type AppOfferValues } from "./components/MobileAppFields.js";
 // Partner links to app stores: same rules as the server.
 export { appStoreOf, defaultLinkMode, partnerShareUrl, withLinkLabels } from "@openfiliate/core/store-links";
 /** Setting up with an AI agent: the agents, how each connects, and the prompt to paste. */

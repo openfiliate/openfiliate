@@ -542,7 +542,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             customerExternalId: { type: "string", maxLength: 256, description: "App user ID or billing customer ID" },
             appUserId: { type: "string", maxLength: 256, description: "Alias for customerExternalId (mobile app user ID or RevenueCat app_user_id)" },
             programId: { type: "string" },
-            platform: { type: "string", enum: ["ios", "android", "web"], default: "ios" },
+            platform: { type: "string", enum: ["ios", "android", "web"], description: "Left out, it is read from the request's User-Agent." },
             appBundleId: { type: "string", examples: ["com.yourbrand.ios"] },
             dryRun: { type: "boolean", default: false, description: "Check without redeeming (no signature needed)." },
             identitySignature: {
@@ -720,13 +720,14 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           responses: {
             "200": {
               description:
-                "Deterministic StoreKit 2 `appleAppAccountTokenUuid`, Play `googleObfuscatedAccountId`, and offer payload; or `valid: false` with `reason`",
+                "`valid: true` with the offer to show (`mobileOfferingKey`, `appleOfferIdentifier`, `googlePlayOfferId`: the code's own, else the program's), the StoreKit 2 `appleAppAccountTokenUuid` and Play `googleObfuscatedAccountId` to pass to the purchase, and `rewardPayload.subscriberAttributes` to set in RevenueCat or Adapty. Or `valid: false` with `reason`: `not_found`, `inactive`, `rotated`, `expired`, `max_redemptions_reached`, `customer_not_eligible` (already a paying customer, or another partner's), `program_inactive`. A purchase made up to an hour before the code was typed is credited too.",
             },
             "400": { description: "`validation_failed` (missing `code` or customer id) / `reserved_customer_id` (a publishable key sent an id a store connection makes, such as `wc_cus_5`)", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
             "401": {
               description: "`identity_verification_failed`: the program requires `identitySignature` on app/browser redemptions",
               content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } },
             },
+            "429": { description: "`rate_limited`: too many codes tried (10 wrong codes in 10 minutes per customer). Ask the person to try again later." },
           },
         },
       },
@@ -846,6 +847,11 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                     doubleSidedEnabled: { type: "boolean", default: false, description: "Give referred customers a welcome discount. On when a buyer discount is sent." },
                     buyerDiscountPercent: { type: "integer", minimum: 0, maximum: 100 },
                     buyerDiscountLabel: { type: "string", maxLength: 80 },
+                    iosAppStoreUrl: { type: ["string", "null"], format: "uri", description: "Your app in the App Store: where iPhone visitors of a code page go." },
+                    androidPlayStoreUrl: { type: ["string", "null"], format: "uri", description: "Your app on Google Play." },
+                    mobileOfferingKey: { type: ["string", "null"], maxLength: 128, description: "The one in-app offer all partner codes unlock: the RevenueCat offering or Adapty placement your app shows. It never decides who is credited; a code's own offer comes first." },
+                    appleOfferIdentifier: { type: ["string", "null"], maxLength: 128, description: "The App Store offer all partner codes unlock: its reference name in App Store Connect." },
+                    googlePlayOfferId: { type: ["string", "null"], maxLength: 128, description: "The Google Play offer all partner codes unlock: the offer ID in the Play Console." },
                     onboarding: {
                       type: "object",
                       description: "Draft of the partner recruiting page, saved unpublished. `{{brand}}` becomes the program name.",
@@ -1090,8 +1096,9 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                     newCustomersOnly: { type: "boolean" },
                     expiresAt: { type: "integer", description: "Milliseconds since the epoch." },
                     stripePromotionCodeId: { type: "string" },
-                    appleOfferIdentifier: { type: "string" },
-                    mobileOfferingKey: { type: "string" },
+                    mobileOfferingKey: { type: ["string", "null"], maxLength: 128, description: "In-app offer for this code, when it differs from the program's: the RevenueCat offering or Adapty placement your app shows." },
+                    appleOfferIdentifier: { type: ["string", "null"], maxLength: 128, description: "App Store offer for this code: its reference name in App Store Connect." },
+                    googlePlayOfferId: { type: ["string", "null"], maxLength: 128, description: "Google Play offer for this code: the offer ID in the Play Console." },
                   },
                 },
               },

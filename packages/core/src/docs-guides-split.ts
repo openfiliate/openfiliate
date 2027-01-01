@@ -856,7 +856,8 @@ export const PROVIDER_GUIDES = [
         "id": "referral",
         "heading": "Link the buyer to the partner",
         "paragraphs": [
-          "Partners give out codes. In your paywall, redeem the code with the mobile SDK; it returns an `appAccountToken`. Pass that token to StoreKit 2 with the purchase, and Apple returns it in every notification, so the purchase and all renewals are credited to the partner. No IDFA, no ATT prompt, no fingerprinting. See the [Swift](guide:sdk-swift), [React Native](guide:sdk-react-native) and [Flutter](guide:sdk-flutter) SDK articles."
+          "Partners give out codes. In your paywall, redeem the code with the mobile SDK; it returns an `appAccountToken`. Pass that token to StoreKit 2 with the purchase, and Apple returns it in every notification, so the purchase and all renewals are credited to the partner. No IDFA, no ATT prompt, no fingerprinting. See the [Swift](guide:sdk-swift), [React Native](guide:sdk-react-native) and [Flutter](guide:sdk-flutter) SDK articles.",
+          "For the discount, one App Store offer for all partners is enough: see [Set up the discount once](guide:mobile). Apple reports the offer's reference name, never the custom code a buyer typed in the App Store."
         ]
       },
       {
@@ -927,7 +928,8 @@ export const PROVIDER_GUIDES = [
         "steps": [
           "Console → Integrations → **Google Play**: copy the receiving address, and set the secret to `oidc:<service account email>` of the Pub/Sub push subscription below.",
           "In Google Cloud, create a Pub/Sub topic and a **push** subscription to the receiving address with authentication enabled (that service account). In Play Console → Monetization setup, set the topic for real-time developer notifications.",
-          "Each push is verified as a Google-signed token from that service account, for that address. Required: Google's messages carry no price, so OpenFiliate must look up each purchase. Create a service account with Play Developer API access and save it with `POST /v1/connectors`: `{ \"programId\": \"prg_…\", \"provider\": \"google_play\", \"webhookSecret\": \"\", \"config\": { \"packageName\": \"com.yourcompany.app\", \"serviceAccountEmail\": \"…\", \"serviceAccountPrivateKeyPem\": \"…\" } }` (an empty `webhookSecret` keeps the saved one). Without it, no sale or renewal is recorded."
+          "Each push is verified as a Google-signed token from that service account, for that address. Required: Google's messages carry no price, so OpenFiliate must look up each purchase. Create a service account with Play Developer API access and save it with `POST /v1/connectors`: `{ \"programId\": \"prg_…\", \"provider\": \"google_play\", \"webhookSecret\": \"\", \"config\": { \"packageName\": \"com.yourcompany.app\", \"serviceAccountEmail\": \"…\", \"serviceAccountPrivateKeyPem\": \"…\" } }` (an empty `webhookSecret` keeps the saved one). Without it, no sale or renewal is recorded.",
+          "In Play Console → Users and permissions, give that service account **View financial data, orders, and cancellation survey responses**. OpenFiliate then reads each order's exact amount, tax and Google fee. Without it, purchases at an introductory or prorated price have no known amount: the customer is linked to the partner, and you add the sale yourself."
         ]
       },
       {
@@ -999,14 +1001,15 @@ export const PROVIDER_GUIDES = [
         "id": "referral",
         "heading": "Link the buyer to the partner",
         "paragraphs": [
-          "Redeem the partner's code with the mobile SDK; it returns `rewardPayload.subscriberAttributes` (`openfiliate_code`, `openfiliate_pid`, `openfiliate_partner_id`). Set them on the RevenueCat customer before purchase, and they arrive with every webhook:"
+          "Redeem the partner's code with the mobile SDK; it returns `rewardPayload.subscriberAttributes` (`openfiliate_code`, `openfiliate_cid`, `openfiliate_pid`, `openfiliate_partner_id`). Set them on the RevenueCat customer before purchase, and they arrive with every webhook:",
+          "Buyers are matched by every ID RevenueCat sends (`app_user_id`, `original_app_user_id` and `aliases`), so a purchase made before the person signed in still finds its partner."
         ],
         "codeTabs": [
           {
             "lang": "typescript",
             "label": "React Native",
             "filename": "paywall.ts",
-            "code": "const res = await ofMobile.redeemCoupon({ code, appUserId, platform: \"ios\" });\nif (res.valid && res.rewardPayload?.subscriberAttributes) {\n  await Purchases.setAttributes(res.rewardPayload.subscriberAttributes);\n}"
+            "code": "const res = await ofMobile.redeemCoupon({ code, appUserId, platform: Platform.OS === \"android\" ? \"android\" : \"ios\" });\nif (res.valid && res.rewardPayload?.subscriberAttributes) {\n  await Purchases.setAttributes(res.rewardPayload.subscriberAttributes);\n}"
           }
         ]
       },
@@ -1080,7 +1083,7 @@ export const PROVIDER_GUIDES = [
         "id": "referral",
         "heading": "Link the buyer to the partner",
         "paragraphs": [
-          "Redeem the partner's code with the mobile SDK and set the returned attributes (`openfiliate_code`, `openfiliate_partner_id`) as custom attributes on the Adapty profile before purchase."
+          "Redeem the partner's code with the mobile SDK and set the returned `rewardPayload.subscriberAttributes` as custom attributes on the Adapty profile before purchase."
         ]
       },
       {
@@ -1846,7 +1849,7 @@ export const SDK_GUIDES = ([
             "lang": "typescript",
             "label": "React Native",
             "filename": "Paywall.tsx",
-            "code": "import { OpenFiliateMobile } from \"@openfiliate/sdk-mobile\";\n\nconst of = new OpenFiliateMobile({ publishableKey: \"{{PUBLISHABLE_KEY}}\" });\n\nconst res = await of.redeemCoupon({ code, appUserId, platform: \"ios\" });\nif (!res.valid) throw new Error(res.reason ?? \"Invalid code\");\nif (res.rewardPayload?.subscriberAttributes) {\n  await Purchases.setAttributes(res.rewardPayload.subscriberAttributes); // RevenueCat\n}"
+            "code": "import { Platform } from \"react-native\";\nimport { OpenFiliateMobile } from \"@openfiliate/sdk-mobile\";\n\nconst of = new OpenFiliateMobile({ publishableKey: \"{{PUBLISHABLE_KEY}}\" });\n\nconst res = await of.redeemCoupon({ code, appUserId, platform: Platform.OS === \"android\" ? \"android\" : \"ios\" });\nif (!res.valid) throw new Error(res.reason ?? \"Invalid code\");\nif (res.rewardPayload?.subscriberAttributes) {\n  await Purchases.setAttributes(res.rewardPayload.subscriberAttributes); // RevenueCat\n}"
           }
         ]
       },
@@ -1903,7 +1906,7 @@ export const SDK_GUIDES = ([
             "lang": "dart",
             "label": "Dart",
             "filename": "paywall.dart",
-            "code": "import 'package:openfiliate_flutter/openfiliate_flutter.dart';\n\nfinal of = OpenFiliateFlutter(publishableKey: '{{PUBLISHABLE_KEY}}');\nfinal res = await of.redeemCode(code: 'MAYA20', appUserId: currentUserId, platform: 'ios');\nif (res.valid) {\n  // Unlock the partner's offer, then buy through StoreKit / Play Billing or RevenueCat.\n}"
+            "code": "import 'package:openfiliate_flutter/openfiliate_flutter.dart';\n\nfinal of = OpenFiliateFlutter(publishableKey: '{{PUBLISHABLE_KEY}}');\nfinal res = await of.redeemCode(code: 'MAYA20', appUserId: currentUserId);\nif (res.valid) {\n  // Unlock the partner's offer, then buy through StoreKit / Play Billing or RevenueCat.\n}"
           }
         ]
       },
