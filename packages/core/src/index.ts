@@ -52,3 +52,4 @@ export * from "./connector-customer-ids.js";
 export * from "./click-landing-url.js";
 export * from "./shopify-refunds.js";
 export * from "./connector-events.js";
+export * from "./buyer-discount.js";

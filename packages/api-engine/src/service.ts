@@ -102,6 +102,10 @@ import {
   nullIfMissingSchema,
   appStoreOf,
   partnerShareUrl,
+  percentOffFromDiscountLabel,
+  SHOPIFY_CODE_NEEDS_PERCENTAGE_PREFIX,
+  SHOPIFY_CODE_NOT_CREATED_PREFIX,
+  SHOPIFY_DISCOUNT_WAITING_MESSAGE,
 } from "@openfiliate/core";
 import {
   deliverPartnerPostback,
@@ -2797,6 +2801,77 @@ export class OpenFiliateService {
       createdAt: Date.now(),
       data: { reason, ...(couponId ? { couponId } : {}) },
     }).catch(() => {});
+  }
+
+  /**
+   * A program's buyer discount is about to change from `before` to `after`: what its partner codes need.
+   * Codes that use the program's discount (the same label, or none of their own) and that OpenFiliate
+   * manages in Shopify, or is still trying to create there, get the new one. Everything else keeps its
+   * label, because that is what it still gives: codes with a discount of their own, codes in Stripe
+   * (Stripe never changes a promotion code's discount) and codes set up in any other checkout. Nothing
+   * changes when `after` states no percentage: Shopify would keep giving the previous one.
+   *
+   * `statement` is run together with the settings (one batch), so a saved discount never leaves codes
+   * behind: each code is marked as waiting, and the hosting layer's scheduled pass sends whatever the
+   * queue message from `finish` didn't.
+   */
+  async programDiscountChange(
+    db: D1Database,
+    input: { orgId: string; programId: string; before: string; after: string; offeredToBuyers: boolean },
+  ): Promise<{ codes: number; statement: D1PreparedStatement | null; finish: () => Promise<void> }> {
+    const nothing = { codes: 0, statement: null, finish: async () => {} };
+    const { orgId, programId, before, after } = input;
+    if (before === after || percentOffFromDiscountLabel(after) === null) return nothing;
+    const where = `org_id = ? AND program_id = ? AND env_mode = 'live' AND status != 'rotated_leaked' AND COALESCE(is_safelink, 0) = 0
+       AND COALESCE(stripe_promotion_code_id, '') = ''
+       AND (shopify_discount_id LIKE 'gid://shopify/%'
+            OR shopify_sync_error LIKE '${SHOPIFY_CODE_NOT_CREATED_PREFIX}%' OR shopify_sync_error LIKE '${SHOPIFY_CODE_NEEDS_PERCENTAGE_PREFIX}%')
+       AND ((? != '' AND LOWER(TRIM(buyer_discount_label)) = LOWER(?)) OR (? = 1 AND TRIM(COALESCE(buyer_discount_label, '')) = ''))`;
+    const args = [orgId, programId, before, before, input.offeredToBuyers ? 1 : 0];
+    const codes = (await db.prepare(`SELECT * FROM coupons WHERE ${where}`).bind(...args).all<CouponRow>()).results ?? [];
+    if (codes.length === 0) return nothing;
+    const newLabel = (c: CouponRow) => (c.buyer_discount_label?.trim() ? after : c.buyer_discount_label);
+    return {
+      codes: codes.filter((c) => c.shopify_discount_id).length,
+      statement: db
+        .prepare(
+          `UPDATE coupons SET
+             buyer_discount_label = CASE WHEN TRIM(COALESCE(buyer_discount_label, '')) = '' THEN buyer_discount_label ELSE ? END,
+             shopify_sync_error = CASE WHEN shopify_discount_id LIKE 'gid://shopify/%' THEN ? ELSE shopify_sync_error END,
+             shopify_sync_attempts = 0, shopify_sync_next_at = NULL, updated_at = ?
+           WHERE ${where}`,
+        )
+        .bind(after, SHOPIFY_DISCOUNT_WAITING_MESSAGE, Date.now(), ...args),
+      finish: async () => {
+        // What checkout integrations read about a code.
+        const quotas = codes
+          .filter((c) => newLabel(c) !== c.buyer_discount_label)
+          .map((c) => ({
+            code: c.code,
+            couponId: c.id,
+            affiliateId: c.affiliate_id,
+            status: c.status,
+            maxRedemptions: c.max_redemptions,
+            redeemedCount: c.redeemed_count,
+            newCustomersOnly: c.new_customers_only === 1,
+            expiresAt: c.expires_at,
+            rewardPayload: {
+              discountLabel: newLabel(c),
+              mobileOfferingKey: c.mobile_offering_key,
+              stripePromotionCodeId: c.stripe_promotion_code_id,
+              appleOfferIdentifier: c.apple_offer_identifier,
+            },
+          }));
+        for (let i = 0; i < quotas.length; i += 200) {
+          try {
+            await this.getCouponDO(orgId, programId, "live").upsertCouponQuotaBatch(quotas.slice(i, i + 200));
+          } catch (err) {
+            console.error(JSON.stringify({ message: "coupon_quota_label_update_failed", programId, error: err instanceof Error ? err.message : String(err) }));
+          }
+        }
+        await this.requestCouponStoreSync(orgId, programId, "live", "program.discount_changed");
+      },
+    };
   }
 
   /**

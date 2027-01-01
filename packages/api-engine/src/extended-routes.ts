@@ -110,6 +110,8 @@ import {
   appStoreOf,
   defaultLinkMode,
   partnerShareUrl,
+  effectiveBuyerDiscountLabel,
+  resolveBuyerDiscountEdit,
 } from "@openfiliate/core";
 import { isOwnCreativeFileKey, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
@@ -7922,6 +7924,16 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       }
     }
 
+    const buyerDiscount = resolveBuyerDiscountEdit(existing, body);
+    const nextDoubleSided = body.doubleSidedEnabled !== undefined ? (body.doubleSidedEnabled ? 1 : 0) : existing?.double_sided_enabled ?? 1;
+    const discountChange = await service.programDiscountChange(db, {
+      orgId: ctx.orgId,
+      programId,
+      before: existing ? effectiveBuyerDiscountLabel(resolveBuyerDiscountEdit(existing, {})) : "",
+      after: effectiveBuyerDiscountLabel(buyerDiscount),
+      offeredToBuyers: nextDoubleSided === 1,
+    });
+
     const now = Date.now();
     if (body.allowHousePromoStacking !== undefined) {
       await db
@@ -7929,7 +7941,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(body.allowHousePromoStacking ? 1 : 0, now, programId, ctx.orgId)
         .run();
     }
-    await db
+    const saveSettings = db
       .prepare(
         `INSERT INTO program_guardrails
           (program_id, org_id, blocked_referrers_json, blocked_utm_terms_json, double_sided_enabled, buyer_discount_label, buyer_discount_percent, auto_issue_coupon_on_approve, auto_create_short_link, mlm_max_tiers, custom_signup_fields_json, custom_css, s2s_postback_url, default_locale, i18n_overrides_json, updated_at)
@@ -7960,9 +7972,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         body.blockedUtmTerms !== undefined
           ? JSON.stringify(body.blockedUtmTerms)
           : existing?.blocked_utm_terms_json ?? "[]",
-        body.doubleSidedEnabled !== undefined ? (body.doubleSidedEnabled ? 1 : 0) : existing?.double_sided_enabled ?? 1,
-        body.buyerDiscountLabel ?? existing?.buyer_discount_label ?? "20% OFF",
-        body.buyerDiscountPercent ?? existing?.buyer_discount_percent ?? 20,
+        nextDoubleSided,
+        buyerDiscount.label,
+        buyerDiscount.percent,
         body.autoIssueCouponOnApprove !== undefined
           ? (body.autoIssueCouponOnApprove ? 1 : 0)
           : existing?.auto_issue_coupon_on_approve ?? 1,
@@ -7980,8 +7992,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           ? JSON.stringify(body.i18nOverrides)
           : existing?.i18n_overrides_json ?? "{}",
         now,
-      )
-      .run();
+      );
+    // Together, so a saved discount never leaves codes on the previous one.
+    await db.batch(discountChange.statement ? [saveSettings, discountChange.statement] : [saveSettings]);
+    await discountChange.finish();
     if (body.reapplyCooldownDays !== undefined || body.pendingAutoExpireDays !== undefined || body.requireBusinessEmail !== undefined) {
       const reviewRow = await db
         .prepare("SELECT reapply_cooldown_days, pending_auto_expire_days, require_business_email FROM program_guardrails WHERE program_id = ? AND org_id = ?")
@@ -8036,6 +8050,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "console", "program.guardrails_updated", "program", programId, body);
     return c.json({
       data: guardrailsWithoutSecret(await db.prepare("SELECT * FROM program_guardrails WHERE program_id = ?").bind(programId).first<Record<string, unknown>>()),
+      // Partner codes in Shopify now being changed to the new buyer discount.
+      shopifyCodesUpdating: discountChange.codes,
     });
   });
 
