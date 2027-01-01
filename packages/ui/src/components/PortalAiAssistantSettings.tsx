@@ -207,7 +207,7 @@ export function PortalAiAssistantSettings({
             </button>
           </div>
           <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
-            {t("partnerMcp.otherClients", undefined, "Other assistants (Claude Desktop, ChatGPT, Windsurf): add the URL above as a remote MCP server.")}
+            {t("partnerMcp.otherClients", undefined, "Other assistants (Claude Desktop, ChatGPT, Devin): add the URL above as a remote MCP server.")}
           </p>
         </div>
       )}

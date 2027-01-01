@@ -30,6 +30,8 @@ import { listUnreadPartnerMessages, loadMessagePartner, sendBrandMessage, unread
 import { listTrademarkFindings } from "./trademark-routes.js";
 import { parseKeywords } from "./trademark-monitor.js";
 import { createProgram } from "./program-create.js";
+import { loadSetupStatus } from "./setup-status.js";
+import { runTestOrder } from "./test-order.js";
 
 export interface McpJsonRpcRequest {
   jsonrpc: "2.0";
@@ -101,7 +103,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "5. Money Movement: `grant_manual_bonus` is two-step — call with `dryRun: true` (default) to get a preview and `confirmToken`, show it to the user, and only after approval call again with `dryRun: false` and the token (valid 10 minutes).",
   "6. Errors: Failed calls return `isError: true` with `structuredContent.error = { code, message, retryable, nextStep }`. Do what `nextStep` says (e.g. call list_programs for a valid programId); unknown argument names are rejected with the valid list. Retry unchanged only when `retryable` is true.",
   "7. Test vs live mode: every result reflects ONE mode, shown as `envMode` (`test` or `live`). The mode comes from the credential (test keys start `of_sk_test_`, OAuth grants use the console's mode). Test data never pays anyone; say which mode you are in when reporting numbers.",
-  "8. Setting up tracking in a codebase: call `get_integration_status` (or use the `set-up-tracking` prompt, or read `openfiliate://integration-status`). It returns the program's publishable key, the exact snippets to add, what is already working, and the next steps.",
+  "8. Setting up tracking in a codebase: call `get_integration_status` (or use the `set-up-tracking` prompt, or read `openfiliate://integration-status`). It returns the setup steps (done or not), the program's publishable key, the exact snippets to add, what is already working, and the next steps. `run_test_order` then records a test-mode order to prove a commission is earned.",
   "9. Questions about how OpenFiliate works (providers, SDKs, webhooks, payouts, tax): `search_docs` finds the right page; pass `guide` to read it in full.",
   "10. How customers found the brand: `get_customer_journey` shows one customer's path (every partner click, code, sign-up, milestone, sale and refund, with which step earned the commission); `get_conversion_paths` summarizes paths across customers (touches and days to the first sale, common partner sequences, each partner's introducer / closer / assist roles). Roles never change who is paid.",
 ].join("\n");
@@ -121,6 +123,7 @@ export const MUTATING_MCP_TOOLS = new Set([
   "send_partner_message",
   "create_partner_contest",
   "create_program",
+  "run_test_order",
 ]);
 
 /**
@@ -158,6 +161,8 @@ export const MCP_TOOL_REQUIRED_PERMISSION: Record<string, RbacPermission> = {
   create_partner_contest: "affiliates:write",
   // Same as POST /v1/programs.
   create_program: "programs:write",
+  // Same as POST /v1/conversions; adding the test partner also needs affiliates:write (checked when it runs).
+  run_test_order: "conversions:write",
   // Read-only: what the integration-status resource needs; the docs are public (lowest read scope).
   get_integration_status: "programs:read",
   get_customer_journey: "conversions:read",
@@ -1030,7 +1035,7 @@ const MCP_TOOLS = [
     name: "get_integration_status",
     title: "Get Integration Status & Setup Snippets",
     description:
-      "What a codebase needs to track a program, and what already works: the mode (test or live), the program, its publishable key (browser-safe, never a secret key), copy-paste snippets with real values, checks for clicks, orders, payment-provider connection and webhooks in the last 30 days, and the next steps. Without programId it uses the credential's default program.",
+      "What a codebase needs to track a program, and what already works: the setup steps with what to do next for each, the mode (test or live), the program, its publishable key (browser-safe, never a secret key), copy-paste snippets with real values, checks for clicks, orders, payment-provider connection and webhooks in the last 30 days, and the next steps. Without programId it uses the credential's default program.",
     annotations: { ...READ_ANNOTATIONS, title: "Get Integration Status & Setup Snippets" },
     inputSchema: {
       type: "object",
@@ -1046,7 +1051,44 @@ const MCP_TOOLS = [
         checks: { type: "array", items: { type: "object" } },
         snippets: { type: "object" },
         nextSteps: { type: "array", items: { type: "string" } },
+        setup: {
+          type: "object",
+          description: "The same checklist the person sees in the console.",
+          properties: {
+            doneCount: { type: "integer" },
+            totalSteps: { type: "integer" },
+            steps: { type: "array", items: { type: "object", properties: { id: { type: "string" }, done: { type: "boolean" }, next: { type: ["string", "null"] } } } },
+          },
+        },
       },
+    },
+  },
+  {
+    name: "run_test_order",
+    title: "Record a Test Order",
+    description:
+      "Records one order in test mode, credited to a test partner, and returns the commission it earned. Always test mode, even on a live connection: no real money moves and live reports don't change. Uses the program's first active test partner, or adds one called Test Partner (no email is sent). It checks the program and its commission rules, not the tracking script on the site.",
+    annotations: { ...WRITE_ANNOTATIONS, title: "Record a Test Order" },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        programId: { type: "string", description: "Program ID (`prg_…`); defaults to the workspace's first program." },
+        amountMinor: { type: "integer", minimum: 1, maximum: 100_000_000, description: "Order amount in minor units of the program's currency (default 4900)." },
+        referralHandle: { type: "string", maxLength: 64, description: "Handle of the active test partner to credit (optional)." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        envMode: { type: "string", enum: ["test"] },
+        programId: { type: "string" },
+        partner: { type: "object" },
+        order: { type: "object" },
+        commission: { type: ["object", "null"] },
+        next: { type: "string" },
+      },
+      required: ["envMode", "programId", "partner", "order", "commission"],
     },
   },
   {
@@ -1556,7 +1598,13 @@ export async function buildIntegrationStatus(
   if ((connectors?.cnt ?? 0) === 0) {
     nextSteps.push("Record paid orders: either connect the payment provider in the console (Integrations) or call snippets.serverConversion from the server code that runs when an order is paid.");
   }
-  if ((partners?.cnt ?? 0) === 0) nextSteps.push("Add a test partner (console → Partners) and open their referral link to produce a first click.");
+  if ((partners?.cnt ?? 0) === 0) {
+    nextSteps.push(
+      envMode === "test"
+        ? "Call run_test_order: it adds a test partner, records a click and an order, and returns the commission. Then open the site with that partner's link to check the snippet."
+        : "Invite the first partner (console → Partners). To see an order earn a commission first, call run_test_order: it always uses test data.",
+    );
+  }
   if (envMode === "live") nextSteps.push("Try everything in test mode first: switch the console to Test (test keys start of_sk_test_ / of_pk_test_); test data never pays anyone.");
   nextSteps.push(`Verify: read this status again; tracking_clicks_30d and conversions_30d should turn ok.`);
 
@@ -2111,7 +2159,7 @@ export async function handleMcpRequest(
         "2. Find the server code that runs when an order or subscription is paid (payment webhook handler or checkout success). If `payment_provider` is not ok, add `snippets.serverConversion` there, mapping order id, customer id, amount (integer minor units) and currency from the real objects. Read the `_of_clk` / `_of_cpn` cookies from the buyer's request (or carry them through checkout metadata).",
         "3. Add OPENFILIATE_SECRET_KEY and OPENFILIATE_PROGRAM_ID to the server environment (`snippets.env`). Never put the secret key in browser code or commit it.",
         "4. Do not invent other endpoints or fields; for details read " + skill + " and openfiliate://docs/quickstart.",
-        "5. When done, tell the user how to verify: open a partner's referral link, place a test order, then re-read openfiliate://integration-status (checks should turn ok).",
+        "5. When done, record a test order with `run_test_order` (test mode, no real money) and tell the user how to check the site itself: open a partner's referral link, then re-read openfiliate://integration-status (checks should turn ok).",
         "",
         "Integration status (live values from the workspace):",
         "```json",
@@ -2225,7 +2273,7 @@ export async function handleMcpRequest(
           envMode: ctx.envMode === "test" ? "test" : "live",
           programs: rows.results,
           ...(rows.results.length === 0
-            ? { nextStep: "This workspace has no programs yet. Create one in the console (or POST /v1/programs), then call list_programs again." }
+            ? { nextStep: "This workspace has no programs yet. Agree the name, website and commission with the user, then create one (create_program, or in the console)." }
             : {}),
         };
       } else if (toolName === "get_program_metrics") {
@@ -3197,10 +3245,48 @@ export async function handleMcpRequest(
           templateId: (res.body.templateId as string | undefined) ?? null,
           next: "Open the program in the console to review it, publish its recruiting page, and install tracking (read openfiliate://programs/{programId}/integration-status).",
         };
-      } else if (toolName === "get_integration_status") {
-        data = await buildIntegrationStatus(db, ctx, originUrl, args.programId, {
-          canReadConversions: !actor || hasActorPermission(actor, "conversions:read"),
+      } else if (toolName === "run_test_order") {
+        const programId = await resolveDefaultProgramId(db, ctx.orgId, args.programId, ctx.restrictedProgramId);
+        const amount = args.amountMinor === undefined ? undefined : Number(args.amountMinor);
+        if (amount !== undefined && (!Number.isInteger(amount) || amount < 1 || amount > 100_000_000)) {
+          throw new McpToolError("invalid_arguments", "amountMinor must be a whole number of minor units from 1 to 100,000,000. Nothing was changed.");
+        }
+        const res = await runTestOrder(db, service, ctx, {
+          programId,
+          amountMinor: amount,
+          referralHandle: typeof args.referralHandle === "string" ? args.referralHandle : null,
+          origin: originUrl,
+          canCreatePartner: !actor || hasActorPermission(actor, "affiliates:write"),
         });
+        if (!res.ok) throw new McpToolError(res.code === "not_found" ? "not_found" : "tool_error", res.message);
+        data = {
+          envMode: "test",
+          programId: res.programId,
+          partner: res.partner,
+          order: res.order,
+          commission: res.commission,
+          next: "Tell the user the test order and its commission are in the console under Orders, in Test mode. Still to do on the site itself: open it once through a partner's link, so a real click is recorded.",
+        };
+      } else if (toolName === "get_integration_status") {
+        const setup = await loadSetupStatus(db, service, ctx, ctx.restrictedProgramId ?? (typeof args.programId === "string" && args.programId ? args.programId : null));
+        // A new workspace has no program yet: that is the first setup step, not an error.
+        data = setup.programId
+          ? {
+              ...(await buildIntegrationStatus(db, ctx, originUrl, setup.programId, {
+                canReadConversions: !actor || hasActorPermission(actor, "conversions:read"),
+              })),
+              setup,
+            }
+          : {
+              orgId: ctx.orgId,
+              envMode: ctx.envMode === "test" ? "test" : "live",
+              publishableKey: null,
+              checks: [],
+              ready: false,
+              snippets: {},
+              nextSteps: ["Create the program first. Agree its name, website and commission with the user, then use create_program and read this status again."],
+              setup,
+            };
       } else if (toolName === "get_customer_journey") {
         const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
         const programArg = ctx.restrictedProgramId ?? (typeof args.programId === "string" && args.programId ? args.programId : null);

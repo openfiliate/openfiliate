@@ -26,7 +26,7 @@ import { commandHelp, helpJson, MAIN_HELP } from "./help.mjs";
 import { EXIT, makeOutput, reportError, usageError } from "./output.mjs";
 import { VERSION } from "./version.mjs";
 
-const COMMANDS = {
+export const COMMANDS = {
   login,
   logout,
   whoami,

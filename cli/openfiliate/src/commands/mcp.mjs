@@ -14,7 +14,22 @@ import { canPrompt, choose, confirm } from "../common.mjs";
 import { authHeaders, isRedirect, redirectError, refreshAuth, userAgent } from "../http.mjs";
 import { CliError, EXIT, usageError } from "../output.mjs";
 
-export const MCP_CLIENTS = ["claude-code", "claude-desktop", "cursor", "vscode", "windsurf", "codex"];
+export const MCP_CLIENTS = [
+  "claude-code",
+  "claude-desktop",
+  "codex",
+  "cursor",
+  "vscode",
+  "copilot-cli",
+  "antigravity",
+  "devin",
+  "windsurf",
+  "opencode",
+  "cline",
+  "kiro",
+  "zed",
+  "goose",
+];
 
 export function mcpUrl(apiUrl) {
   return `${apiUrl}/v1/mcp`;
@@ -32,9 +47,13 @@ function claudeDesktopPath(io) {
   return path.join(io.homedir, ".config", "Claude", "claude_desktop_config.json");
 }
 
+function copilotConfigPath(io) {
+  return path.join(io.env.COPILOT_HOME || path.join(io.homedir, ".copilot"), "mcp-config.json");
+}
+
 /**
- * The config for one client.
- * @returns {{ client: string, file: string, format: "json"|"toml", key: string[], entry: any, transport: "remote"|"stdio", note?: string, command?: string, deeplink?: string }}
+ * The config for one client. `printOnly`: a file this command shows but never edits.
+ * @returns {{ client: string, file: string, format: "json"|"toml"|"yaml", printOnly?: boolean, key: string[], entry: any, transport: "remote"|"stdio", note?: string, command?: string, deeplink?: string }}
  */
 export function mcpClientConfig(io, client, { apiUrl, profile, bridge, global: isGlobal }) {
   const url = mcpUrl(apiUrl);
@@ -51,7 +70,7 @@ export function mcpClientConfig(io, client, { apiUrl, profile, bridge, global: i
             entry: { type: "http", url },
             transport: "remote",
             command: `claude mcp add --transport http openfiliate ${url}`,
-            note: "Claude Code signs in with OpenFiliate the first time it connects (/mcp).",
+            note: "Sign in with: claude mcp login openfiliate (or /mcp inside Claude Code).",
           };
     case "claude-desktop":
       return {
@@ -74,14 +93,112 @@ export function mcpClientConfig(io, client, { apiUrl, profile, bridge, global: i
         deeplink: `cursor://anysphere.cursor-deeplink/mcp/install?name=openfiliate&config=${encodeURIComponent(Buffer.from(JSON.stringify(bridge ? stdio : { url })).toString("base64"))}`,
       };
     case "vscode":
+      // VS Code reads the portable `.mcp.json` (the same file as Claude Code's project scope) and, for every
+      // project, Copilot's own file. `.vscode/mcp.json` is its deprecated format.
       return {
         client,
-        file: path.join(io.cwd, ".vscode", "mcp.json"),
+        file: isGlobal ? copilotConfigPath(io) : path.join(io.cwd, ".mcp.json"),
         format: "json",
-        key: ["servers", "openfiliate"],
+        key: ["mcpServers", "openfiliate"],
         entry: bridge ? { type: "stdio", ...stdio } : { type: "http", url },
         transport: bridge ? "stdio" : "remote",
-        deeplink: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "openfiliate", ...(bridge ? { type: "stdio", ...stdio } : { type: "http", url }) }))}`,
+        note: bridge ? undefined : "VS Code asks you to trust the server, then to sign in.",
+      };
+    case "copilot-cli":
+      return {
+        client,
+        file: isGlobal ? copilotConfigPath(io) : path.join(io.cwd, ".mcp.json"),
+        format: "json",
+        key: ["mcpServers", "openfiliate"],
+        entry: bridge ? { type: "stdio", ...stdio } : { type: "http", url },
+        transport: bridge ? "stdio" : "remote",
+        command: bridge ? undefined : `copilot mcp add --transport http openfiliate ${url}`,
+        note: bridge ? undefined : "Sign in with /mcp auth openfiliate inside Copilot CLI.",
+      };
+    case "antigravity":
+      // Also the successor of Gemini CLI.
+      return {
+        client,
+        file: isGlobal ? path.join(io.homedir, ".gemini", "config", "mcp_config.json") : path.join(io.cwd, ".agents", "mcp_config.json"),
+        format: "json",
+        key: ["mcpServers", "openfiliate"],
+        entry: bridge ? stdio : { serverUrl: url },
+        transport: bridge ? "stdio" : "remote",
+        command: bridge ? undefined : `agy mcp add --type http openfiliate ${url}`,
+        note: bridge ? undefined : "Sign in with /mcp, then Authenticate.",
+      };
+    case "devin":
+      return {
+        client,
+        file: isGlobal
+          ? io.platform === "win32"
+            ? path.join(io.env.APPDATA || path.join(io.homedir, "AppData", "Roaming"), "devin", "mcp_config.json")
+            : path.join(io.homedir, ".config", "devin", "mcp_config.json")
+          : path.join(io.cwd, ".devin", "mcp_config.json"),
+        format: "json",
+        key: ["mcpServers", "openfiliate"],
+        entry: bridge ? stdio : { url },
+        transport: bridge ? "stdio" : "remote",
+        command: bridge ? undefined : `devin mcp add openfiliate ${url}`,
+        note: bridge ? undefined : "Sign in with: devin mcp login openfiliate",
+      };
+    case "opencode":
+      // opencode.json(c) may hold comments, so it is shown, never rewritten.
+      return {
+        client,
+        file: path.join(io.cwd, "opencode.jsonc"),
+        format: "json",
+        printOnly: true,
+        key: ["mcp", "servers", "openfiliate"],
+        entry: bridge ? { type: "local", command: [stdio.command, ...stdio.args] } : { type: "remote", url },
+        transport: bridge ? "stdio" : "remote",
+        command: bridge ? undefined : `opencode mcp add openfiliate --url ${url}`,
+        note: bridge ? undefined : "Sign in with: opencode mcp auth openfiliate",
+      };
+    case "cline":
+      return {
+        client,
+        file: io.env.CLINE_MCP_SETTINGS_PATH || path.join(io.homedir, ".cline", "data", "settings", "cline_mcp_settings.json"),
+        format: "json",
+        key: ["mcpServers", "openfiliate"],
+        entry: bridge ? stdio : { type: "streamableHttp", url },
+        transport: bridge ? "stdio" : "remote",
+        note: "The editor extension keeps its own file: open it with MCP Servers → Configure → Configure MCP Servers and paste the same entry.",
+      };
+    case "kiro":
+      return {
+        client,
+        file: path.join(isGlobal ? io.homedir : io.cwd, ".kiro", "settings", "mcp.json"),
+        format: "json",
+        key: ["mcpServers", "openfiliate"],
+        entry: bridge ? stdio : { url },
+        transport: bridge ? "stdio" : "remote",
+        note: bridge ? undefined : "Kiro opens the sign-in page when it connects.",
+      };
+    case "zed":
+      // settings.json usually holds comments, so it is shown, never rewritten.
+      return {
+        client,
+        file: path.join(io.homedir, ".config", "zed", "settings.json"),
+        format: "json",
+        printOnly: true,
+        key: ["context_servers", "openfiliate"],
+        entry: bridge ? stdio : { url },
+        transport: bridge ? "stdio" : "remote",
+        note: bridge ? undefined : "Zed asks you to sign in when it connects.",
+      };
+    case "goose":
+      // YAML, so it is shown as a link and a command instead.
+      return {
+        client,
+        file: path.join(io.homedir, ".config", "goose", "config.yaml"),
+        format: "yaml",
+        printOnly: true,
+        key: ["extensions", "openfiliate"],
+        entry: bridge ? stdio : { url },
+        transport: bridge ? "stdio" : "remote",
+        command: bridge ? undefined : `goose session --with-streamable-http-extension "${url}"`,
+        deeplink: bridge ? undefined : `goose://extension?url=${encodeURIComponent(url)}&type=streamable_http&timeout=300&id=openfiliate&name=OpenFiliate&description=${encodeURIComponent("Partner programs: links, codes, orders and payouts")}`,
       };
     case "windsurf":
       return {
@@ -91,6 +208,7 @@ export function mcpClientConfig(io, client, { apiUrl, profile, bridge, global: i
         key: ["mcpServers", "openfiliate"],
         entry: bridge ? stdio : { serverUrl: url },
         transport: bridge ? "stdio" : "remote",
+        note: "Windsurf is now Devin: newer versions read `mcp install --client devin` instead.",
       };
     case "codex":
       return {
@@ -100,8 +218,8 @@ export function mcpClientConfig(io, client, { apiUrl, profile, bridge, global: i
         key: ["mcp_servers", "openfiliate"],
         entry: bridge ? stdio : { url },
         transport: bridge ? "stdio" : "remote",
-        command: bridge ? undefined : "codex mcp login openfiliate",
-        note: bridge ? undefined : "Codex signs in with OpenFiliate when it first connects (or run `codex mcp login openfiliate`).",
+        command: bridge ? undefined : `codex mcp add openfiliate --url ${url}`,
+        note: bridge ? undefined : "Sign in with: codex mcp login openfiliate",
       };
     default:
       throw usageError(`Unknown client "${client}"`, `Use --client ${MCP_CLIENTS.join("|")}`);
@@ -124,11 +242,21 @@ export function detectClients(io) {
   if (has(io.cwd, ".vscode")) found.push("vscode");
   if (has(io.cwd, ".windsurf") || has(io.homedir, ".codeium", "windsurf")) found.push("windsurf");
   if (has(io.cwd, ".codex") || has(io.homedir, ".codex")) found.push("codex");
+  if (has(io.cwd, ".devin")) found.push("devin");
+  if (has(io.cwd, ".kiro")) found.push("kiro");
+  if (has(io.cwd, "opencode.json") || has(io.cwd, "opencode.jsonc") || has(io.cwd, ".opencode")) found.push("opencode");
   return found;
+}
+
+function yamlBlock(cfg) {
+  const head = "extensions:\n  openfiliate:\n    name: OpenFiliate\n    enabled: true\n    timeout: 300\n";
+  if (cfg.entry.url) return `${head}    type: streamable_http\n    uri: ${cfg.entry.url}\n`;
+  return `${head}    type: stdio\n    cmd: ${cfg.entry.command}\n    args: ${JSON.stringify(cfg.entry.args)}\n`;
 }
 
 export function renderSnippet(cfg) {
   if (cfg.format === "toml") return tomlBlock(cfg);
+  if (cfg.format === "yaml") return yamlBlock(cfg);
   const obj = {};
   let cur = obj;
   cfg.key.slice(0, -1).forEach((k) => {
@@ -205,7 +333,7 @@ async function install(c) {
   const cfg = mcpClientConfig(c.io, client, { apiUrl: ctx.apiUrl, profile: ctx.profile, bridge, global: Boolean(c.flags.global) });
   const snippet = renderSnippet(cfg);
   let result = "printed";
-  const shouldWrite = c.flags.write || c.flags.yes || (!c.flags.print && !c.out.json && canPrompt(c) && (await confirm(c, `Add the OpenFiliate MCP server to ${cfg.file}?`, { defaultYes: true })));
+  const shouldWrite = !cfg.printOnly && (c.flags.write || c.flags.yes || (!c.flags.print && !c.out.json && canPrompt(c) && (await confirm(c, `Add the OpenFiliate MCP server to ${cfg.file}?`, { defaultYes: true }))));
   if (shouldWrite && !c.flags.print) result = await writeClientConfig(c, cfg);
   if (c.out.json) {
     c.out.printJson({ client, transport: cfg.transport, file: cfg.file, result, mcpUrl: mcpUrl(ctx.apiUrl), config: cfg.format === "json" ? JSON.parse(snippet) : snippet, command: cfg.command || null, deeplink: cfg.deeplink || null, note: cfg.note || null });

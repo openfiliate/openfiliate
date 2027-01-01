@@ -1,4 +1,4 @@
-# OpenFiliate Remote MCP v2.2.0 — 24-Tool & Resource Matrix
+# OpenFiliate Remote MCP v2.6.0: 29 tools and resources
 
 | Tool Name | RBAC Permission | Annotations | Summary |
 | --- | --- | --- | --- |
@@ -26,5 +26,6 @@
 | `list_trademark_findings` | `programs:read` | `readOnly`, `idempotent` | Ads bidding on the program's brand keywords that lead to a partner, plus monitoring status. |
 | `create_partner_contest` | `affiliates:write` | `write` | Time-boxed contest ranked by sales, revenue or commission; pay prizes with `grant_manual_bonus`. |
 | `create_program` | `programs:write` | `write` | Create a program, optionally from a template (`templateId`: `saas_recurring`, `saas_one_time`, `ecommerce_per_order`, `creator_coupon`, `b2b_bounty`, `two_sided_referral`); fields passed win over the template. Confirm name, site and commission with the user first. |
-| `get_integration_status` | `programs:read` | `readOnly`, `idempotent` | Publishable key, setup snippets with real values, what already works (clicks, orders, provider, webhooks) and next steps for one program. |
+| `run_test_order` | `conversions:write` | `write` | Record an order in test mode and return the commission it earned, whatever mode the connection is in. Uses a test partner, or creates one (needs `affiliates:write`). No real money, no email. |
+| `get_integration_status` | `programs:read` | `readOnly`, `idempotent` | Setup checklist, publishable key, setup snippets with real values, what already works (clicks, orders, provider, webhooks) and next steps for one program. Without a program, the first step is `create_program`. |
 | `search_docs` | `programs:read` | `readOnly`, `idempotent` | Search the docs (best pages with snippets), or pass `guide` to read one page as Markdown. |

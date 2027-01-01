@@ -1530,7 +1530,7 @@ _openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
     title: "AI Assistants: Remote MCP Server, Agent Skills and llms.txt",
     shortTitle: "AI assistants & MCP",
     summary:
-      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (28 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
+      "Connect Claude, Cursor, VS Code, ChatGPT or Codex to your program through the remote MCP server (29 tools, each limited by role), install the agent skills, and point coding agents at the Markdown docs.",
     readingMinutes: 7,
     surfaces: ["cloud", "oss"],
     callouts: [
@@ -1553,7 +1553,8 @@ _openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
           "**Claude Desktop / claude.ai:** **Settings** → **Connectors** → **Add custom connector**, paste `{{API_ORIGIN}}/v1/mcp`, then **Connect** and sign in.",
           "**Claude Code:** run `claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp`, then `/mcp` in Claude Code to sign in.",
           "**Cursor:** add the server below to `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), then choose **Connect** under **Settings** → **MCP**.",
-          "**VS Code:** add the server below to `.vscode/mcp.json`, then choose **Start** above it and sign in.",
+          "**VS Code:** add the server below to `.mcp.json` in your project. VS Code asks you to trust it, then to sign in.",
+          "**Any other agent** (Copilot CLI, Antigravity, Devin, OpenCode, Cline, Kiro, Zed, Goose, ChatGPT, Lovable, Replit, v0): copy its command, link or settings from [openfiliate.com/agents](https://openfiliate.com/agents).",
         ],
         codeTabs: [
           {
@@ -1568,10 +1569,10 @@ _openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
           },
           {
             lang: "json",
-            label: "VS Code (.vscode/mcp.json)",
-            filename: ".vscode/mcp.json",
+            label: "VS Code (.mcp.json)",
+            filename: ".mcp.json",
             code: `{
-  "servers": {
+  "mcpServers": {
     "openfiliate": { "type": "http", "url": "{{API_ORIGIN}}/v1/mcp" }
   }
 }`,
@@ -1588,7 +1589,7 @@ _openfiliate-verify.t.yourbrand.com.    300 IN TXT   "of-verify-..."`,
         id: "cli-skills-plugin",
         heading: "Set it up with the CLI, agent skills or the Claude Code plugin",
         paragraphs: [
-          "`npx @openfiliate/cli@latest mcp install` writes the server into Claude Code, Cursor, VS Code, Windsurf or Codex for you, and `npx @openfiliate/cli@latest skills install` adds the six agent skills (`openfiliate-quickstart`, `openfiliate-cli`, `openfiliate-integrate`, `openfiliate-mobile-iap`, `openfiliate-webhooks-s2s`, `openfiliate-revops-mcp`) to your project. The skills are also listed at `{{DOCS_ORIGIN}}/.well-known/agent-skills/index.json` for any tool that reads that index.",
+          "`npx @openfiliate/cli@latest mcp install` writes the server into Claude Code, Cursor, VS Code, Devin or Codex for you, and `npx @openfiliate/cli@latest skills install` adds the six agent skills (`openfiliate-quickstart`, `openfiliate-cli`, `openfiliate-integrate`, `openfiliate-mobile-iap`, `openfiliate-webhooks-s2s`, `openfiliate-revops-mcp`) to your project. The skills are also listed at `{{DOCS_ORIGIN}}/.well-known/agent-skills/index.json` for any tool that reads that index.",
           "In Claude Code, the OpenFiliate plugin installs the skills and the MCP server together. The step-by-step path, with manual settings for each assistant, is in the [Developer quickstart](guide:developer-quickstart).",
         ],
         codeTabs: [
@@ -1682,7 +1683,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
       },
       {
         id: "all-17-mcp-tools",
-        heading: "The 28 MCP tools",
+        heading: "The 29 MCP tools",
         paragraphs: [
           "Assistants also get read-only resources (`openfiliate://programs`, agent skills at `skill://index.json`) and a program summary card in clients that show MCP apps. Each tool needs one scope:",
         ],
@@ -1706,6 +1707,7 @@ claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp \\
             ["`get_conversion_paths`", "`programs:read`", "How customers reach their first sale."],
             ["`get_integration_status` / `search_docs`", "`programs:read`", "Show setup status, snippets and next steps; search these docs."],
             ["`create_program`", "`programs:write`", "Create a program, optionally from a template (`templateId`: SaaS recurring, SaaS one-time, e-commerce, creator codes, B2B bounty, give/get referrals)."],
+            ["`run_test_order`", "`conversions:write`", "Record an order in test mode and show the commission it earned."],
           ],
         },
       },
@@ -2053,7 +2055,7 @@ pub async fn openfiliate_webhook(headers: HeaderMap, raw_body: Bytes) -> StatusC
             ["`POST /v1/webhooks/:id/rotate-secret`", "`developers:write`", "Rotate a webhook signing secret; the old one keeps working for 24 hours."],
             ["`GET /v1/ledger/entries`", "`ledger:read`", "Inspect immutable double-entry ledger journal lines."],
             ["`POST /v1/payout-batches`", "`payouts:execute`", "Run a payout batch (`dryRun: true` previews it); partners missing a required tax form are held."],
-            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (28 tools, including `search_partners` & `search_conversions`)."],
+            ["`POST /v1/mcp`", "`OAuth 2.1 / of_sk_*`", "Streamable HTTP MCP JSON-RPC 2.0 server (29 tools, including `search_partners` & `search_conversions`)."],
           ],
         },
       },
@@ -2410,7 +2412,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
     "- `npx @openfiliate/cli@latest init`: detect the stack, pick a program, write test keys to the env file and an OpenFiliate block to AGENTS.md (and an `@AGENTS.md` import into an existing CLAUDE.md, which Claude Code needs to read it).",
     "- `npx @openfiliate/cli@latest doctor`: check keys, tracking script, webhooks and test mode; run it before calling an integration done.",
     "- `npx @openfiliate/cli@latest webhooks trigger`: send a signed test event to your webhook endpoint.",
-    `- \`npx @openfiliate/cli@latest mcp install\`: add ${apiOrigin}/v1/mcp to Claude Code, Cursor, VS Code, Windsurf or Codex. By hand in Claude Code: \`claude mcp add --transport http openfiliate ${apiOrigin}/v1/mcp\`, then \`/mcp\` to sign in.`,
+    `- \`npx @openfiliate/cli@latest mcp install\`: add ${apiOrigin}/v1/mcp to Claude Code, Cursor, VS Code, Devin or Codex. By hand in Claude Code: \`claude mcp add --transport http openfiliate ${apiOrigin}/v1/mcp\`, then \`/mcp\` to sign in.`,
     `- \`npx @openfiliate/cli@latest skills install\` (or \`npx skills add ${docsOrigin}\`): install the agent skills below.`,
     "- Claude Code plugin (skills + MCP server): `claude plugin marketplace add openfiliate/openfiliate`, then `claude plugin install openfiliate@openfiliate`.",
     "- Over MCP, the `set-up-tracking` prompt and the `openfiliate://integration-status` resource return a program's publishable key, the snippets to add and what is still missing.",
@@ -2451,7 +2453,7 @@ export function renderLlmsTxt(ctx?: DocInterpolationContext, locale?: string | n
 
 /**
  * Generates `/llms-full.txt` aggregating every documentation guide into one clean Markdown corpus
- * for one-shot ingestion by AI coding agents (Cursor, Claude Code, Antigravity, Windsurf).
+ * for one-shot ingestion by AI coding agents (Cursor, Claude Code, Antigravity, Devin).
  */
 export function renderLlmsFullTxt(ctx?: DocInterpolationContext, locale?: string | null): string {
   const loc = normalizeLocale(locale);

@@ -28,7 +28,7 @@
     "addCursor": "إضافة إلى Cursor",
     "addVsCode": "إضافة إلى VS Code",
     "claudeCode": "Claude Code: شغّل هذا في الطرفية",
-    "otherClients": "مساعدون آخرون (Claude Desktop وChatGPT وWindsurf): أضف العنوان أعلاه كخادم MCP بعيد."
+    "otherClients": "مساعدون آخرون (Claude Desktop وChatGPT وDevin): أضف العنوان أعلاه كخادم MCP بعيد."
   },
   "gapWins": {
     "guardPaidSocial": "يُمنع الشركاء من تشغيل إعلانات مدفوعة على وسائل التواصل الاجتماعي (Meta وTikTok وX وLinkedIn وReddit وSnapchat وPinterest): تُعلَّق هذه الطلبات للمراجعة",
@@ -3482,7 +3482,9 @@
     "copied": "تم النسخ.",
     "copyAria": "نسخ {{item}}",
     "desc": "كل ما تحتاجه لربط الكود أو سطر الأوامر أو وكيل برمجة بالذكاء الاصطناعي بهذه النسخة.",
-    "agentsDescKey": "أنشئ مفتاحًا سريًا أدناه واضبطه باسم OPENFILIATE_SECRET_KEY حيث يعمل وكيلك، ثم أضف الخادم:"
+    "agentsDescKey": "أنشئ مفتاحًا سريًا أدناه واضبطه باسم OPENFILIATE_SECRET_KEY حيث يعمل وكيلك، ثم أضف الخادم:",
+    "promptTitle": "الإعداد مع وكيل الذكاء الاصطناعي",
+    "promptDesc": "الصق هذا الموجّه في وكيل البرمجة لديك. يضيف التتبع إلى مشروعك ويسجّل طلبًا تجريبيًا."
   },
   "platformImport": {
     "title": "الاستيراد من منصة أخرى",

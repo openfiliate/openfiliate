@@ -250,3 +250,5 @@ export { FunnelReport, TrackingHealthCard, HistoryLimitNotice, dimensionLabel } 
 export { ClickRetentionCard } from "./components/CustomerJourney.js";
 // Partner links to app stores: same rules as the server.
 export { appStoreOf, defaultLinkMode, partnerShareUrl, withLinkLabels } from "@openfiliate/core/store-links";
+/** Setting up with an AI agent: the agents, how each connects, and the prompt to paste. */
+export { buildAgentSetupPrompt, buildAgentSetupTargets, type AgentPromptContext, type AgentSetupTarget } from "@openfiliate/core/agent-setup";

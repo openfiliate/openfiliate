@@ -1,8 +1,8 @@
 ---
 name: openfiliate-revops-mcp
-description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.
+description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Devin or Codex to OpenFiliate.
 license: ELv2
-compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex
+compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Devin, Codex
 metadata:
   author: openfiliate
   version: "1.3.0"
@@ -12,7 +12,7 @@ metadata:
 
 # Operate Partner RevOps, Fraud Triage & Payouts via OpenFiliate MCP
 
-Fastest: `npx @openfiliate/cli@latest mcp install` adds the server to Claude Code, Cursor, VS Code, Windsurf or Codex. Or add `https://app.openfiliate.com/v1/mcp` as a remote server yourself (Claude Code: `claude mcp add --transport http openfiliate https://app.openfiliate.com/v1/mcp`, then `/mcp`). Claude Desktop: add the URL under **Settings** → **Connectors** (preferred), or `mcp install --client claude-desktop` for the local bridge. The client signs in with OAuth 2.1 + PKCE (discovered via `https://app.openfiliate.com/.well-known/oauth-protected-resource`): no key is pasted anywhere, and access never exceeds the user's role. Headless jobs may send a scoped `Authorization: Bearer of_sk_*` key from an environment variable instead.
+Fastest: `npx @openfiliate/cli@latest mcp install` adds the server to Claude Code, Cursor, VS Code, Devin or Codex. Or add `https://app.openfiliate.com/v1/mcp` as a remote server yourself (Claude Code: `claude mcp add --transport http openfiliate https://app.openfiliate.com/v1/mcp`, then `/mcp`). Claude Desktop: add the URL under **Settings** → **Connectors** (preferred), or `mcp install --client claude-desktop` for the local bridge. The client signs in with OAuth 2.1 + PKCE (discovered via `https://app.openfiliate.com/.well-known/oauth-protected-resource`): no key is pasted anywhere, and access never exceeds the user's role. Headless jobs may send a scoped `Authorization: Bearer of_sk_*` key from an environment variable instead.
 
 Setting up tracking in a codebase from an MCP client: use the `set-up-tracking` prompt, or read `openfiliate://integration-status` (per program: `openfiliate://programs/{programId}/integration-status`). It returns the publishable key, the exact snippets to add, what already works and the next steps; secrets are never included. Then follow the `openfiliate-quickstart` skill.
 

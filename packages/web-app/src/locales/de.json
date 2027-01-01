@@ -28,7 +28,7 @@
     "addCursor": "Zu Cursor hinzufügen",
     "addVsCode": "Zu VS Code hinzufügen",
     "claudeCode": "Claude Code: im Terminal ausführen",
-    "otherClients": "Andere Assistenten (Claude Desktop, ChatGPT, Windsurf): Füge die URL oben als Remote-MCP-Server hinzu."
+    "otherClients": "Andere Assistenten (Claude Desktop, ChatGPT, Devin): Füge die URL oben als Remote-MCP-Server hinzu."
   },
   "gapWins": {
     "guardPaidSocial": "Partner dürfen keine bezahlten Social-Media-Anzeigen schalten (Meta, TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest): solche Bestellungen zur Prüfung zurückhalten",
@@ -3482,7 +3482,9 @@
     "copied": "Kopiert.",
     "copyAria": "{{item}} kopieren",
     "desc": "Alles, was du brauchst, um deinen Code, die CLI oder einen KI-Coding-Agenten mit dieser Instanz zu verbinden.",
-    "agentsDescKey": "Erstelle unten einen geheimen Schlüssel, setze ihn als OPENFILIATE_SECRET_KEY dort, wo dein Agent läuft, und füge dann den Server hinzu:"
+    "agentsDescKey": "Erstelle unten einen geheimen Schlüssel, setze ihn als OPENFILIATE_SECRET_KEY dort, wo dein Agent läuft, und füge dann den Server hinzu:",
+    "promptTitle": "Mit deinem KI-Agenten einrichten",
+    "promptDesc": "Füge diesen Prompt in deinen Coding-Agenten ein. Er baut das Tracking in dein Projekt ein und erfasst eine Testbestellung."
   },
   "platformImport": {
     "title": "Von einer anderen Plattform importieren",

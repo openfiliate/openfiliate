@@ -50,7 +50,7 @@ async function create(c) {
       return EXIT.OK;
     }
   }
-  const apiUrl = normalizeApiUrl(c.flags.url || CLOUD_API_URL);
+  const apiUrl = normalizeApiUrl(c.flags.url || c.io.env.OPENFILIATE_API_URL || CLOUD_API_URL);
   const body = { source: "openfiliate-cli", ...(c.flags.name ? { name: String(c.flags.name) } : {}) };
   const res = await request(c.io, { apiUrl, auth: null }, "POST", "/control/sandboxes", { noAuth: true, body, allowError: true });
   if (res.status === 404) throw usageError("This server has no sandboxes", "Sandboxes are an OpenFiliate Cloud feature. Self-hosted: openfiliate login --api-key -");
@@ -87,7 +87,7 @@ async function create(c) {
   if (c.out.json) c.out.printJson(result);
   else {
     c.out.info(`Created a test sandbox (profile "${name}", now the current profile). The secret key is saved, never printed.`);
-    c.out.data(`Publishable key: ${sb.testPublishableKey}`);
+    c.out.data(`Publishable key: ${sb.testPublishableKey} (for the whole workspace; each program you create gets its own, which init uses)`);
     c.out.data(`Claim link:      ${sb.claimUrl}`);
     c.out.info(
       `Unclaimed it sends no email and serves no public links, and is erased on ${new Date(sb.expiresAt).toISOString().slice(0, 10)}. ` +

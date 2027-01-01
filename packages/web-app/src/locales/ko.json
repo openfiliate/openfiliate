@@ -28,7 +28,7 @@
     "addCursor": "Cursor에 추가",
     "addVsCode": "VS Code에 추가",
     "claudeCode": "Claude Code: 터미널에서 실행하세요",
-    "otherClients": "기타 어시스턴트(Claude Desktop, ChatGPT, Windsurf): 위 URL을 원격 MCP 서버로 추가하세요."
+    "otherClients": "기타 어시스턴트(Claude Desktop, ChatGPT, Devin): 위 URL을 원격 MCP 서버로 추가하세요."
   },
   "gapWins": {
     "guardPaidSocial": "파트너의 유료 소셜 광고(Meta, TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest)를 금지하고 해당 주문은 검토 대기로 보류",
@@ -3482,7 +3482,9 @@
     "copied": "복사했습니다.",
     "copyAria": "{{item}} 복사",
     "desc": "코드, CLI 또는 AI 코딩 에이전트를 이 인스턴스에 연결하는 데 필요한 모든 것입니다.",
-    "agentsDescKey": "아래에서 비밀 키를 만들어 에이전트가 실행되는 곳에 OPENFILIATE_SECRET_KEY로 설정한 뒤 서버를 추가하세요:"
+    "agentsDescKey": "아래에서 비밀 키를 만들어 에이전트가 실행되는 곳에 OPENFILIATE_SECRET_KEY로 설정한 뒤 서버를 추가하세요:",
+    "promptTitle": "AI 에이전트로 설정하기",
+    "promptDesc": "이 프롬프트를 코딩 에이전트에 붙여 넣으세요. 프로젝트에 추적을 추가하고 테스트 주문을 기록합니다."
   },
   "platformImport": {
     "title": "다른 플랫폼에서 가져오기",

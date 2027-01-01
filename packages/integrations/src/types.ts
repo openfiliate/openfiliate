@@ -105,6 +105,8 @@ export type NormalizedBillingEvent =
       amountUnknown?: boolean;
       refundCurrency?: string;
       isCumulativeRefund?: boolean;
+      /** What the order still comes to for the customer now (gross, in the sale's currency): see `processRefund`. */
+      keptGrossMinor?: number;
       isNetOfTax?: boolean;
       isDispute?: boolean;
       fullRefund: boolean;

@@ -8,15 +8,29 @@ import path from "node:path";
 import { configPermissions, configPath, keyMode, profileOriginMismatchError, resolveContext } from "../config.mjs";
 import { request, rowsOf } from "../http.mjs";
 import { sleep } from "../common.mjs";
-import { detectFrameworks, envPlan, FRAMEWORKS, parseEnvFile, webhookPath } from "../frameworks.mjs";
+import { detectFrameworks, detectPaymentProviders, envPlan, FRAMEWORKS, parseEnvFile, saleFunction, webhookPath } from "../frameworks.mjs";
 import { CliError, EXIT, usageError } from "../output.mjs";
 
 const SCAN_SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", ".nuxt", ".svelte-kit", ".output", "vendor", ".venv", "venv", "__pycache__", "coverage", ".turbo"]);
 const SCAN_EXT = /\.(html?|tsx?|jsx?|mjs|vue|svelte|astro|erb|php|liquid|hbs|njk|jinja2?)$/;
 const TRACKER_RE = /\/of\.js\b|OpenFiliateScript|OpenFiliateAnalytics|createOpenFiliateClient|@openfiliate\/sdk-web/;
 
+/** A call that sends a sale: the helper `init` writes, an SDK, or the API itself. */
+const SALE_RE = /\b(?:recordConversion|record_conversion|RecordConversion|trackSale|track_sale|TrackSale)\s*\(|\/v1\/conversions\b/;
+const SALE_EXT = /\.(tsx?|jsx?|mjs|cjs|vue|svelte|astro|py|rb|php|go|java|kt|cs|rs|ex|exs)$/;
+/** Files `init` writes itself: they define the call, so finding it there proves nothing. */
+const HELPER_RE = /(?:^|[\\/])(?:openfiliate(?:_client)?\.(?:tsx?|jsx?|mjs|py|rb|go)|OpenFiliate\.php)$/;
+
 /** Looks for the tracking script (of.js or the web SDK) in the project's source files. */
-export function findTrackingScript(dir, { maxFiles = 3000, maxDepth = 6 } = {}) {
+export const findTrackingScript = (dir, limits) => findInSource(dir, TRACKER_RE, SCAN_EXT, limits);
+
+/** Looks for the place where the project sends its sales (not the helper that only defines the call). */
+export const findSaleCode = (dir, limits) => findInSource(dir, SALE_RE, SALE_EXT, limits, HELPER_RE);
+
+/** Drops whole-line comments, so a note about the call isn't taken for the call. */
+const withoutComments = (text) => text.replace(/^[ \t]*(?:#|\/\/|\/?\*|<!--).*$/gm, "");
+
+function findInSource(dir, pattern, extensions, { maxFiles = 3000, maxDepth = 6 } = {}, skip = null) {
   let seen = 0;
   const walk = (d, depth) => {
     if (depth > maxDepth || seen > maxFiles) return null;
@@ -31,12 +45,12 @@ export function findTrackingScript(dir, { maxFiles = 3000, maxDepth = 6 } = {}) 
         if (SCAN_SKIP.has(e.name) || (e.name.startsWith(".") && e.name !== ".")) continue;
         const hit = walk(path.join(d, e.name), depth + 1);
         if (hit) return hit;
-      } else if (SCAN_EXT.test(e.name)) {
+      } else if (extensions.test(e.name) && !(skip && skip.test(e.name))) {
         if (++seen > maxFiles) return null;
         const p = path.join(d, e.name);
         try {
           if (fs.statSync(p).size > 512 * 1024) continue;
-          if (TRACKER_RE.test(fs.readFileSync(p, "utf8"))) return path.relative(dir, p);
+          if (pattern.test(withoutComments(fs.readFileSync(p, "utf8")))) return path.relative(dir, p);
         } catch {
           // unreadable
         }
@@ -71,6 +85,7 @@ export async function doctor(c) {
     add("Profile", "fail", err.message, err.hint);
   }
   let authed = false;
+  let hasEndpoint = false;
   let programs = [];
   if (ctx) {
     if (!ctx.auth && ctx.authBlockedBy) {
@@ -113,6 +128,7 @@ export async function doctor(c) {
       const paused = hooks.filter((h) => h.status === "paused_failing");
       if (paused.length) add("Webhooks", "warn", `${paused.length} endpoint(s) paused after failures`, `openfiliate webhooks resume ${paused[0].id}`);
       else if (active.length) {
+        hasEndpoint = true;
         add("Webhooks", "ok", `${active.length} ${ctx.mode} endpoint(s)`);
         try {
           const recent = rowsOf((await request(io, ctx, "GET", "/v1/webhooks/deliveries", { query: { limit: 20 } })).body);
@@ -151,6 +167,7 @@ export async function doctor(c) {
   }
 
   // Local project
+  let codeMissing = false;
   const detected = detectFrameworks(io.cwd);
   if (detected.length) {
     const fw = detected[0];
@@ -168,10 +185,27 @@ export async function doctor(c) {
     const missing = plan.filter((v) => !v.optional && (!vars[v.name] || /REPLACE_ME/.test(vars[v.name])));
     if (missing.length) add(`Project env (${fw.name})`, "warn", `missing ${missing.map((m) => m.name).join(", ")}`, "openfiliate init --yes");
     else add(`Project env (${fw.name})`, "ok", plan.map((v) => v.name).join(", ") || "nothing needed");
-    if (def.client) {
-      const where = findTrackingScript(io.cwd);
-      if (where) add("Tracking script", "ok", `found in ${where}`);
-      else add("Tracking script", "warn", "of.js / web SDK not found in this project", "Add the tracker shown by `openfiliate init` to every page (or `openfiliate init --write`).");
+    if (hasEndpoint && def.lang && !vars.OPENFILIATE_WEBHOOK_SECRET) {
+      add("Webhook secret", "warn", "OPENFILIATE_WEBHOOK_SECRET is not set here", "Make a new one and save it: openfiliate webhooks rotate-secret <id> --write-env");
+    }
+    if (/REPLACE_ME/.test(vars.OPENFILIATE_WEBHOOK_SECRET || "")) {
+      add("Webhook secret", "fail", "OPENFILIATE_WEBHOOK_SECRET still holds the example value, which anyone could sign events with", "Remove the line, or set it: openfiliate webhooks create --url https://<host>/<path> --write-env");
+    }
+    const where = findTrackingScript(io.cwd);
+    if (where) add("Tracking script", "ok", `found in ${where} (check on the page itself that data-key holds a key)`);
+    else {
+      codeMissing = true;
+      add("Tracking script", "warn", "not found in this project", "Add the tag `openfiliate init` prints to every page. If the website is another project, add it there.");
+    }
+    if (def.lang) {
+      const sale = findSaleCode(io.cwd);
+      const providers = detectPaymentProviders(io.cwd);
+      if (sale) add("Sales", "ok", `call found in ${sale} (an order placed through the app proves it works)`);
+      else if (providers.length) add("Sales", "ok", `no sales sent from this code; ${providers.map((x) => x.name).join(", ")} reports them once connected (console → Integrations)`);
+      else {
+        codeMissing = true;
+        add("Sales", "warn", "nothing here sends a sale yet", `Call ${saleFunction(fw.id)} once an order is paid, or connect your payment provider in the console (Integrations).`);
+      }
     }
     const sk = vars.OPENFILIATE_SECRET_KEY;
     if (sk && def.publicEnv && vars[def.publicEnv] && /^of_sk_/.test(vars[def.publicEnv])) {
@@ -182,7 +216,7 @@ export async function doctor(c) {
 
   const failed = checks.filter((x) => x.status === "fail").length;
   const warned = checks.filter((x) => x.status === "warn").length;
-  if (out.json) out.printJson({ ok: failed === 0, failed, warnings: warned, checks });
+  if (out.json) out.printJson({ ok: failed === 0, codeFound: !codeMissing, failed, warnings: warned, checks });
   else {
     const p = out.paint;
     for (const x of checks) {
@@ -191,9 +225,19 @@ export async function doctor(c) {
       if (x.hint && x.status !== "ok") out.data(`  ${p.dim("→")} ${x.hint}`);
     }
     out.data("");
-    out.data(failed ? p.red(`${failed} problem(s), ${warned} warning(s).`) : warned ? p.yellow(`All required checks passed, ${warned} warning(s).`) : p.green("All checks passed."));
+    out.data(failed ? p.red(`${failed} problem(s), ${warned} warning(s).`) : codeMissing ? p.yellow(`Your account is ready, but this project isn't finished: see the ${warned} warning(s) above.`) : warned ? p.yellow(`All required checks passed, ${warned} warning(s).`) : p.green("All checks passed."));
   }
   return failed ? EXIT.CHECK_FAILED : EXIT.OK;
+}
+
+/** 980, "USD" → "$9.80"; the plain number when the currency is unknown. */
+function money(minor, currency) {
+  try {
+    const f = new Intl.NumberFormat("en-US", { style: "currency", currency });
+    return f.format(Number(minor) / 10 ** f.resolvedOptions().maximumFractionDigits);
+  } catch {
+    return `${minor} ${currency || ""}`.trim();
+  }
 }
 
 /** `openfiliate test conversion` — click → conversion round trip in test mode. */
@@ -321,6 +365,9 @@ export async function testCommand(c) {
   } catch (err) {
     return fail("Conversion", err);
   }
+  const earned = commission ? Number(commission.amount_minor ?? commission.amountMinor ?? 0) : 0;
+  if (earned > 0) step("Commission", true, `${money(earned, commission.currency || conversion.base_currency || program.currency)} for ${handle}`);
+  else step("Commission", false, "none: no commission rule covers this sale (see Program → Commission in the console)");
   if (out.json) out.printJson({ ok: true, programId: program.id, partnerId: partner.id, clickId, conversionId: conversion.id, orderId, commission, steps });
   else out.success(`Round trip works: click ${clickId} → conversion ${conversion.id} credited to ${handle} (test mode).`);
   return EXIT.OK;

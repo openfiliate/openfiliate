@@ -111,6 +111,20 @@ export function detectFrameworks(dir) {
   return found;
 }
 
+/** What the helper `init` writes calls the function that sends a sale. */
+export const saleFunction = (frameworkId) => ({ python: "record_conversion", ruby: "record_conversion", go: "RecordConversion" })[(FRAMEWORKS[frameworkId] || {}).lang] || "recordConversion";
+
+/** How to load the env file, for frameworks that don't do it themselves; null for those that do. */
+export function envLoadingHint(frameworkId, envFile) {
+  const fw = FRAMEWORKS[frameworkId];
+  if (!fw) return null;
+  if (["express", "fastify", "hono", "koa", "nestjs", "node"].includes(frameworkId)) return `Node doesn't read ${envFile} by itself: start the app with \`node --env-file=${envFile} …\` (Node 20.6 or newer) or load it with dotenv, unless it already does.`;
+  if (fw.lang === "python") return `${fw.name} doesn't read ${envFile} by itself: load it when the app starts, for example with python-dotenv's load_dotenv(), unless it already does.`;
+  if (fw.lang === "ruby") return `Rails doesn't read ${envFile} by itself: add the dotenv-rails gem, unless the app already loads it.`;
+  if (frameworkId === "php" || fw.lang === "go") return `${fw.name} doesn't read ${envFile} by itself: load it when the app starts, unless it already does.`;
+  return null;
+}
+
 /** Where `init` puts the webhook route for this framework. */
 export const webhookPath = (serverFramework) => (serverFramework === "nextjs" ? "/api/openfiliate/webhook" : "/webhooks/openfiliate");
 
@@ -124,7 +138,9 @@ export function envPlan(frameworkId, { publishableKey, secretKey, programId, web
     if (!fw.client) vars.push({ name: "OPENFILIATE_PUBLISHABLE_KEY", value: publishableKey || "of_pk_test_REPLACE_ME", optional: true, note: "Publishable key for the script tag (safe in the browser)" });
     vars.push({ name: "OPENFILIATE_SECRET_KEY", value: secretKey || "of_sk_test_REPLACE_ME", note: "Secret key: server only, never in client code" });
     vars.push({ name: "OPENFILIATE_PROGRAM_ID", value: programId || "prg_REPLACE_ME", note: "Program the conversions belong to" });
-    vars.push({ name: "OPENFILIATE_WEBHOOK_SECRET", value: webhookSecret || "whsec_REPLACE_ME", note: "Signing secret of your webhook endpoint" });
+    // Only once there is an endpoint: a made-up value would be a secret everyone knows, and the webhook
+    // helper would accept events signed with it.
+    if (webhookSecret) vars.push({ name: "OPENFILIATE_WEBHOOK_SECRET", value: webhookSecret, note: "Signing secret of your webhook endpoint" });
     if (!isCloud) vars.push({ name: "OPENFILIATE_API_URL", value: apiUrl, note: "Your self-hosted OpenFiliate URL" });
   }
   return vars;
@@ -132,6 +148,11 @@ export function envPlan(frameworkId, { publishableKey, secretKey, programId, web
 
 function trackerSrc({ trackingUrl }) {
   return `${trackingUrl}/of.js`;
+}
+
+/** The plain tag, for a server framework whose templates init can't name. */
+export function serverRenderedSnippet(opts) {
+  return { ...clientSnippet("html", opts), title: "Tracker (if this project serves web pages: add to the <head> of every page)" };
 }
 
 /** Browser snippet. */
@@ -168,25 +189,15 @@ export function OpenFiliateScript() {
     };
   }
   const key = fw.publicEnv ? `YOUR_${fw.publicEnv}` : "of_pk_test_YOUR_KEY";
-  const keyExpr =
-    frameworkId === "django"
-      ? "{{ OPENFILIATE_PUBLISHABLE_KEY }}"
-      : frameworkId === "flask"
-        ? "{{ config.OPENFILIATE_PUBLISHABLE_KEY }}"
-        : frameworkId === "rails"
-          ? "<%= ENV['OPENFILIATE_PUBLISHABLE_KEY'] %>"
-          : frameworkId === "laravel"
-            ? "{{ env('OPENFILIATE_PUBLISHABLE_KEY') }}"
-            : frameworkId === "php"
-              ? "<?= htmlspecialchars(getenv('OPENFILIATE_PUBLISHABLE_KEY')) ?>"
-              : opts.publishableKey || key;
+  // The key itself, never a template variable: Flask, Django, plain PHP and a cached Laravel config all render a
+  // missing variable as an empty key, which stops tracking without an error. Publishable keys are safe in pages.
   return {
     title: "Tracker (add to the <head> of every page)",
     file: null,
     code: `<script
   async
   src="${src}"
-  data-key="${keyExpr}"${endpointAttr}
+  data-key="${opts.publishableKey || key}"${endpointAttr}
 ></script>
 `,
   };
@@ -205,9 +216,28 @@ export function readClickId(cookieHeader${ts ? ": string | null" : ""})${ts ? ":
   return null;
 }
 
+/** The partner's promo code the tracker stored, if the visitor came with one. */
+export function readCouponCode(cookieHeader${ts ? ": string | null" : ""})${ts ? ": string | null" : ""} {
+  for (const part of (cookieHeader || "").split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === "_of_cpn") return decodeURIComponent(rest.join("="));
+  }
+  return null;
+}
+
 /**
- * Record a sale from your server. Amounts are integer minor units (4900 = $49.00).
- * Use your billing event id as externalEventId so retries never double-count.
+ * Record a sale from your server, once it is paid. Amounts are integer minor units (4900 = $49.00).
+ * Gross is what the buyer paid; taxAmountMinor is the part of it that is tax.
+ * Use your order or billing event id as externalEventId so retries never double-count.
+ * customerExternalId is your own user id; for a guest, something stable such as a hash of the email address.
+ *
+ * A payment provider's callback carries no visitor cookies: read the click id and code when checkout
+ * starts, save them on the order, and pass them here.
+ *
+ *   await recordConversion({
+ *     externalEventId: order.id, externalOrderId: order.id, customerExternalId: user.id,
+ *     grossAmountMinor: 4900, currency: "USD", clickId: order.clickId, couponCode: order.couponCode,
+ *   });
  */
 export async function recordConversion(input${ts
   ? `: {
@@ -215,6 +245,7 @@ export async function recordConversion(input${ts
   externalOrderId: string;
   customerExternalId: string;
   grossAmountMinor: number;
+  taxAmountMinor?: number;
   currency: string;
   clickId?: string | null;
   couponCode?: string | null;
@@ -302,32 +333,46 @@ import hmac
 import json
 import os
 import time
+import urllib.error
 import urllib.request
-
-API_URL = os.environ.get("OPENFILIATE_API_URL", "${apiUrl}")
 
 
 def record_conversion(external_event_id, external_order_id, customer_external_id,
-                      gross_amount_minor, currency, click_id=None, coupon_code=None, event_kind="initial"):
-    """Amounts are integer minor units (4900 = $49.00). external_event_id makes retries safe."""
+                      gross_amount_minor, currency, click_id=None, coupon_code=None, event_kind="initial",
+                      tax_amount_minor=0):
+    """Record a sale from your server, once it is paid.
+
+    Amounts are integer minor units (4900 = $49.00): gross is what the buyer paid, tax the part of it that is tax.
+    Use your order id as external_event_id, so retries never double-count. customer_external_id is your own user
+    id; for a guest, use something stable such as a hash of the email address.
+
+    A payment callback carries no visitor cookies: read _of_clk (click_id) and _of_cpn (coupon_code) when checkout
+    starts, save them on the order, and pass them here.
+    """
+    api_url = os.environ.get("OPENFILIATE_API_URL", "${apiUrl}")
     body = json.dumps({
         "programId": os.environ["OPENFILIATE_PROGRAM_ID"],
         "externalEventId": external_event_id,
         "externalOrderId": external_order_id,
         "customerExternalId": customer_external_id,
         "grossAmountMinor": gross_amount_minor,
+        "taxAmountMinor": tax_amount_minor,
         "currency": currency,
         "clickId": click_id,
         "couponCode": coupon_code,
         "eventKind": event_kind,
     }).encode()
-    req = urllib.request.Request(f"{API_URL}/v1/conversions", data=body, method="POST", headers={
+    req = urllib.request.Request(f"{api_url}/v1/conversions", data=body, method="POST", headers={
         "Authorization": f"Bearer {os.environ['OPENFILIATE_SECRET_KEY']}",
         "Content-Type": "application/json",
         "Idempotency-Key": external_event_id,
     })
-    with urllib.request.urlopen(req, timeout=15) as res:
-        return json.load(res)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as res:
+            return json.load(res)
+    except urllib.error.HTTPError as err:
+        # The body says what went wrong and what to do next.
+        raise RuntimeError(f"OpenFiliate {err.code}: {err.read().decode(errors='replace')}") from err
 
 
 def verify_openfiliate_webhook(raw_body: bytes, header: str, secret: str = None, tolerance_sec: int = 300) -> bool:

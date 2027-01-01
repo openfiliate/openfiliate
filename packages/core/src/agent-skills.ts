@@ -159,7 +159,7 @@ Per-framework placement (Next.js, React/Vite, Express, Workers, Django/Flask, Ra
     name: "openfiliate-cli",
     title: "Use the openfiliate CLI",
     description:
-      "Command reference for the openfiliate CLI (npx @openfiliate/cli@latest): login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Windsurf or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.",
+      "Command reference for the openfiliate CLI (npx @openfiliate/cli@latest): login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Devin or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.",
     version: "1.1.0",
     compatibility: "Node.js >= 18 (npx); macOS, Linux, Windows",
     tags: ["cli", "mcp", "doctor", "webhooks", "skills"],
@@ -168,7 +168,7 @@ Per-framework placement (Next.js, React/Vite, Express, Workers, Django/Flask, Ra
       const selfHosted = c.apiOrigin !== CLOUD_API_ORIGIN;
       return `---
 name: openfiliate-cli
-description: Command reference for the openfiliate CLI (npx @openfiliate/cli@latest) - login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Windsurf or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.
+description: Command reference for the openfiliate CLI (npx @openfiliate/cli@latest) - login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Devin or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.
 license: ELv2
 compatibility: Node.js >= 18 (npx); macOS, Linux, Windows
 metadata:
@@ -564,18 +564,18 @@ Program-wide network postback: \`PUT ${c.apiOrigin}/v1/programs/{programId}/guar
     name: "openfiliate-revops-mcp",
     title: "Operate Partner RevOps, Fraud Triage & Payouts via OpenFiliate MCP",
     description:
-      "Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.",
+      "Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Devin or Codex to OpenFiliate.",
     version: "1.3.0",
-    compatibility: "Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex",
+    compatibility: "Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Devin, Codex",
     tags: ["mcp", "revops", "fraud", "ledger", "payouts", "oauth2"],
     renderSkillMarkdown: (rawCtx) => {
       const c = resolveCtx(rawCtx);
       const selfHosted = c.apiOrigin !== CLOUD_API_ORIGIN;
       return `---
 name: openfiliate-revops-mcp
-description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Windsurf or Codex to OpenFiliate.
+description: Operate affiliate and creator programs through the OpenFiliate remote MCP server (/v1/mcp) or REST API - program metrics, partner and conversion search, fraud holds, leaked promo codes, creator deliverables, partner messages and contests, ledger audits and payout previews, with human confirmation before anything changes. Use when running partner operations from an AI assistant or connecting Claude, Cursor, VS Code, Devin or Codex to OpenFiliate.
 license: ELv2
-compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Windsurf, Codex
+compatibility: Streamable HTTP MCP (2026-07-28 stateless; 2025-11-25 / 2025-06-18 / 2025-03-26 via initialize), Claude, Cursor, VS Code, Devin, Codex
 metadata:
   author: openfiliate
   version: "1.3.0"
@@ -588,7 +588,7 @@ metadata:
 ${
   selfHosted
     ? `Self-hosted instances have no OAuth sign-in. Preferred: \`npx @openfiliate/cli@latest login --url ${c.apiOrigin} --api-key -\`, then \`npx @openfiliate/cli@latest mcp install --client <client>\`, which adds the local stdio bridge (\`openfiliate mcp stdio\`) so no key is written into a client config file. Fallback: point the client at \`${c.apiOrigin}/v1/mcp\` with \`Authorization: Bearer <key>\` read from an environment variable. Start with a **test** key that has only read scopes.`
-    : `Fastest: \`npx @openfiliate/cli@latest mcp install\` adds the server to Claude Code, Cursor, VS Code, Windsurf or Codex. Or add \`${c.apiOrigin}/v1/mcp\` as a remote server yourself (Claude Code: \`claude mcp add --transport http openfiliate ${c.apiOrigin}/v1/mcp\`, then \`/mcp\`). Claude Desktop: add the URL under **Settings** → **Connectors** (preferred), or \`mcp install --client claude-desktop\` for the local bridge. The client signs in with OAuth 2.1 + PKCE (discovered via \`${c.apiOrigin}/.well-known/oauth-protected-resource\`): no key is pasted anywhere, and access never exceeds the user's role. Headless jobs may send a scoped \`Authorization: Bearer of_sk_*\` key from an environment variable instead.`
+    : `Fastest: \`npx @openfiliate/cli@latest mcp install\` adds the server to Claude Code, Cursor, VS Code, Devin or Codex. Or add \`${c.apiOrigin}/v1/mcp\` as a remote server yourself (Claude Code: \`claude mcp add --transport http openfiliate ${c.apiOrigin}/v1/mcp\`, then \`/mcp\`). Claude Desktop: add the URL under **Settings** → **Connectors** (preferred), or \`mcp install --client claude-desktop\` for the local bridge. The client signs in with OAuth 2.1 + PKCE (discovered via \`${c.apiOrigin}/.well-known/oauth-protected-resource\`): no key is pasted anywhere, and access never exceeds the user's role. Headless jobs may send a scoped \`Authorization: Bearer of_sk_*\` key from an environment variable instead.`
 }
 
 Setting up tracking in a codebase from an MCP client: use the \`set-up-tracking\` prompt, or read \`openfiliate://integration-status\` (per program: \`openfiliate://programs/{programId}/integration-status\`). It returns the publishable key, the exact snippets to add, what already works and the next steps; secrets are never included. Then follow the \`openfiliate-quickstart\` skill.
@@ -665,7 +665,7 @@ export async function buildAgentSkillsDiscoveryIndex(
 }
 
 /** MCP server versions: the same in `initialize`, `server/discover`, result `_meta` and the server cards. */
-export const OPENFILIATE_MCP_SERVER_VERSION = "2.5.0";
+export const OPENFILIATE_MCP_SERVER_VERSION = "2.6.0";
 export const OPENFILIATE_PARTNER_MCP_SERVER_VERSION = "1.1.0";
 /** Every MCP protocol revision the servers answer (newest first): 2026-07-28 statelessly, older ones after `initialize`. */
 export const OPENFILIATE_MCP_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;

@@ -13,7 +13,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
   title: "Developer Quickstart: CLI, AI Agents and MCP",
   shortTitle: "Developer quickstart",
   summary:
-    "The five-minute path for developers and AI coding agents: sign in with the openfiliate CLI, set up the project, record a test sale, go live, and connect Claude, Cursor, VS Code, Windsurf or Codex through MCP and agent skills.",
+    "The five-minute path for developers and AI coding agents: sign in with the openfiliate CLI, set up the project, record a test sale, go live, and connect Claude, Cursor, VS Code, Devin or Codex through MCP and agent skills.",
   readingMinutes: 5,
   surfaces: ["cloud", "oss"],
   callouts: [
@@ -29,7 +29,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
       heading: "Before you start",
       paragraphs: [
         "You need Node.js 18 or newer for the CLI, and a workspace on OpenFiliate Cloud. Everything below runs in [test mode](guide:test-mode) until the last step, so nothing you try pays anyone. Self-hosting? Sign in with `--url` and your instance's address plus a test key (`--api-key -`), because self-hosted instances have no OAuth sign-in; the other commands work the same (see [Migration & self-hosting](guide:migration)).",
-        "Using an AI coding agent? Give it this page (`{{DOCS_ORIGIN}}/developer-quickstart.md`) or install the agent skills first (see below): the `openfiliate-quickstart` skill walks the agent through the same steps.",
+        "Using an AI agent? Paste the prompt from [openfiliate.com/agents](https://openfiliate.com/agents) and it follows these steps for you. In a coding agent you can also install the agent skills first (see below): the `openfiliate-quickstart` skill covers the same path.",
         "No account yet? Run `npx @openfiliate/cli@latest sandbox create` instead of step 1. It makes a test workspace with its own keys and prints a link to keep it; without that it is erased after 7 days. Then create a program with `npx @openfiliate/cli@latest api POST /v1/programs -d '{\"name\":\"My shop\",\"primaryLandingUrl\":\"https://example.com\"}'`, add a partner with `npx @openfiliate/cli@latest partners create --name \"Maya\" --handle maya --email maya@example.com --auto-approve`, and go on with step 2.",
       ],
     },
@@ -59,7 +59,7 @@ export const DEVELOPER_QUICKSTART_GUIDE = {
       ],
       bullets: [
         "**Test keys** in your env file: the publishable key under the name your framework exposes to the browser (for example `NEXT_PUBLIC_OPENFILIATE_KEY`), plus `OPENFILIATE_SECRET_KEY` and `OPENFILIATE_PROGRAM_ID` for the server only. Make sure the file is in `.gitignore`.",
-        "**An OpenFiliate block in `AGENTS.md`** so Codex, Cursor, Copilot, Windsurf and Claude Code follow the same rules: test mode first, secret keys only on the server, minor units, an `Idempotency-Key` on every sale, and signed webhooks. If the project has a `CLAUDE.md`, `init` also adds an `@AGENTS.md` line to it, because Claude Code reads `AGENTS.md` only through that import.",
+        "**An OpenFiliate block in `AGENTS.md`** so Codex, Cursor, Copilot, Devin and Claude Code follow the same rules: test mode first, secret keys only on the server, minor units, an `Idempotency-Key` on every sale, and signed webhooks. If the project has a `CLAUDE.md`, `init` also adds an `@AGENTS.md` line to it, because Claude Code reads `AGENTS.md` only through that import.",
         "**Next steps for your stack**: where the tracking script goes, and whether your payment provider records sales for you (Stripe, Paddle, Lemon Squeezy, Polar, Shopify, WooCommerce, RevenueCat, Adapty, App Store and Google Play do) or your server sends them.",
       ],
       codeTabs: [
@@ -137,9 +137,9 @@ npx @openfiliate/cli@latest doctor   # checks sign-in, keys, tracking script and
           ["Claude Code", "Run `claude mcp add --transport http openfiliate {{API_ORIGIN}}/v1/mcp`, then `/mcp` to sign in."],
           ["Claude Desktop / claude.ai", "**Settings** → **Connectors** → **Add custom connector**, paste `{{API_ORIGIN}}/v1/mcp` (preferred). Alternatively, `npx @openfiliate/cli@latest mcp install --client claude-desktop` adds a local bridge to `claude_desktop_config.json`."],
           ["Cursor", "Add the server to `~/.cursor/mcp.json` (example below), then **Connect** under **Settings** → **MCP**."],
-          ["VS Code (Copilot)", "Add the server to `.vscode/mcp.json` (example below), then choose **Start**."],
-          ["Windsurf", "Add the server to `~/.codeium/windsurf/mcp_config.json` with `serverUrl` set to the URL above."],
+          ["VS Code (Copilot)", "Add the server to `.mcp.json` in the project (example below). VS Code asks you to trust it, then to sign in."],
           ["Codex", "Add `[mcp_servers.openfiliate]` with `url` set to the URL above in `~/.codex/config.toml`."],
+          ["Any other agent", "Copy the command, link or settings for your agent from [openfiliate.com/agents](https://openfiliate.com/agents)."],
         ],
       },
       codeTabs: [
@@ -161,10 +161,10 @@ npx @openfiliate/cli@latest doctor   # checks sign-in, keys, tracking script and
         },
         {
           lang: "json",
-          label: "VS Code (.vscode/mcp.json)",
-          filename: ".vscode/mcp.json",
+          label: "VS Code (.mcp.json)",
+          filename: ".mcp.json",
           code: `{
-  "servers": {
+  "mcpServers": {
     "openfiliate": { "type": "http", "url": "{{API_ORIGIN}}/v1/mcp" }
   }
 }`,

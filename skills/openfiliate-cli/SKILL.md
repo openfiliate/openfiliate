@@ -1,6 +1,6 @@
 ---
 name: openfiliate-cli
-description: Command reference for the openfiliate CLI (npx @openfiliate/cli@latest) - login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Windsurf or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.
+description: Command reference for the openfiliate CLI (npx @openfiliate/cli@latest) - login (browser OAuth), init (scaffold keys, tracking and AGENTS.md notes), doctor (verify an integration), test conversion, mcp install (add the OpenFiliate MCP server to Claude Code, Claude Desktop, Cursor, VS Code, Devin or Codex), skills install, and webhooks create/trigger/listen (signed test events). Use when running or scripting openfiliate commands, connecting an AI client to OpenFiliate, or checking an OpenFiliate setup.
 license: ELv2
 compatibility: Node.js >= 18 (npx); macOS, Linux, Windows
 metadata:

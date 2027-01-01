@@ -20,6 +20,10 @@
       "types": "./src/store-links.ts",
       "import": "./src/store-links.ts"
     },
+    "./agent-setup": {
+      "types": "./src/agent-setup.ts",
+      "import": "./src/agent-setup.ts"
+    },
     "./docs": {
       "types": "./src/docs-catalog.ts",
       "import": "./src/docs-catalog.ts"

@@ -6062,6 +6062,12 @@ export class OpenFiliateService {
       isNetOfTax?: boolean;
       isDispute?: boolean;
       fullRefund?: boolean;
+      /**
+       * What the order still comes to for the customer after every refund and edit so far (gross, in the sale's
+       * own currency), when the store can tell. All refunds together never take off more than the difference:
+       * a store may report a removed item and the money returned for it as two refunds.
+       */
+      keptGrossMinor?: number;
       reason?: string;
       idempotencyKey?: string;
       /** When the refund reached us, if it is applied later (it was waiting for its sale). Default: now. */
@@ -6125,6 +6131,13 @@ export class OpenFiliateService {
       }
       return amt;
     };
+    /** The most all refunds together can take off this sale, or null when the store didn't say what was kept. */
+    const refundCeiling = (c: ConversionRow): number | null => {
+      if (input.keptGrossMinor === undefined || input.fullRefund || input.isDispute || c.gross_amount_minor <= 0) return null;
+      let kept = Math.max(0, Math.round(input.keptGrossMinor));
+      if (c.original_currency !== c.base_currency) kept = convertCurrencyMinor(kept, c.original_currency, c.base_currency, c.fx_rate_micros);
+      return Math.max(0, c.net_basis_amount_minor - Math.round((kept * c.net_basis_amount_minor) / c.gross_amount_minor));
+    };
 
     // Retry safety for incremental refunds. The completion record is written at the very end, so a
     // failure after the cumulative amount was raised used to make the provider's retry add the
@@ -6149,11 +6162,14 @@ export class OpenFiliateService {
       const normalizedRefundMinor =
         computeNormalizedRefund(conv) +
         (input.isCumulativeRefund && input.cumulativeExcludesDisputes ? await this.disputedMinorInRefundTotal(db, ctx.orgId, conv) : 0);
-      const freshTarget = input.fullRefund
+      const reportedTarget = input.fullRefund
         ? conv.net_basis_amount_minor
         : input.isCumulativeRefund
           ? Math.min(conv.net_basis_amount_minor, Math.max(conv.refunded_amount_minor, normalizedRefundMinor))
           : Math.min(conv.net_basis_amount_minor, conv.refunded_amount_minor + normalizedRefundMinor);
+      const ceiling = refundCeiling(conv);
+      // A difference of a unit or two is rounding, not a refund counted twice.
+      const freshTarget = ceiling !== null && reportedTarget - ceiling > 2 ? Math.max(conv.refunded_amount_minor, ceiling) : reportedTarget;
       if (intentKey && pinnedTargetMinor === null) {
         // First attempt: record the target before touching the conversion.
         const intentInsert = await db
@@ -8242,6 +8258,7 @@ export class OpenFiliateService {
         isDispute: event.isDispute,
         isOriginalCurrency: true,
         fullRefund: event.fullRefund,
+        keptGrossMinor: event.keptGrossMinor,
         reason: event.reason,
         idempotencyKey: `${event.isDispute ? "wh_dispute" : "wh_refund"}:${event.externalEventId}`,
       });

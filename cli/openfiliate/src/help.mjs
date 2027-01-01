@@ -309,7 +309,7 @@ Usage
   openfiliate mcp stdio          stdio ↔ remote MCP bridge using your stored login
 
 install writes (after asking, or with --write/--yes) or prints the client's config for the remote server
-(<api>/v1/mcp, OAuth) and shows Cursor / VS Code one-click install links. Without --client it uses the
+(<api>/v1/mcp, OAuth) and shows the client's own command or install link when it has one. Without --client it uses the
 client it finds in the project (.mcp.json/.claude, .cursor, .vscode, …) or asks. Claude Desktop's config
 file only takes local servers, so it gets the stdio bridge, as do profiles that sign in with an API key
 or a self-hosted URL (keys are never written into client config files).

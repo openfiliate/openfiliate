@@ -28,7 +28,7 @@
     "addCursor": "Añadir a Cursor",
     "addVsCode": "Añadir a VS Code",
     "claudeCode": "Claude Code: ejecuta esto en una terminal",
-    "otherClients": "Otros asistentes (Claude Desktop, ChatGPT, Windsurf): añade la URL de arriba como servidor MCP remoto."
+    "otherClients": "Otros asistentes (Claude Desktop, ChatGPT, Devin): añade la URL de arriba como servidor MCP remoto."
   },
   "gapWins": {
     "guardPaidSocial": "Los socios no pueden publicar anuncios pagados en redes sociales (Meta, TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest): retener esos pedidos para revisión",
@@ -3482,7 +3482,9 @@
     "copied": "Copiado.",
     "copyAria": "Copiar {{item}}",
     "desc": "Todo lo que necesitas para conectar tu código, la CLI o un agente de programación con IA a esta instancia.",
-    "agentsDescKey": "Crea una clave secreta abajo, defínela como OPENFILIATE_SECRET_KEY donde se ejecuta tu agente y luego añade el servidor:"
+    "agentsDescKey": "Crea una clave secreta abajo, defínela como OPENFILIATE_SECRET_KEY donde se ejecuta tu agente y luego añade el servidor:",
+    "promptTitle": "Configúralo con tu agente de IA",
+    "promptDesc": "Pega este prompt en tu agente de programación. Añade el seguimiento a tu proyecto y registra un pedido de prueba."
   },
   "platformImport": {
     "title": "Importar desde otra plataforma",

@@ -226,7 +226,7 @@ describe("MCP tools map to real permissions", () => {
       rotate_leaked_coupon: ["POST", "/v1/coupons/x/rotate"],
     };
     for (const [tool, [m, p]] of Object.entries(rest)) expect(`${tool}: ${MCP_TOOL_REQUIRED_PERMISSION[tool]}`).toBe(`${tool}: ${resolveRequiredPermission(m, p)}`);
-    expect(tools.length).toBe(28);
+    expect(tools.length).toBe(29);
     // The server card (SEP-2127) describes identity and transport only; tools are listed at runtime.
     const card = buildMcpServerCardJson() as Record<string, any>;
     expect(card).toMatchObject({ name: "com.openfiliate/openfiliate", version: MCP_SERVER_INFO.version });
@@ -245,6 +245,69 @@ describe("MCP tools map to real permissions", () => {
     expect((PLAYGROUND_ENDPOINT_PRESETS.find((p) => p.id === "mcp-tools-list")!.simulatedResponse.body.result as { toolsCount: number }).toolsCount).toBe(tools.length);
     const spec = buildOpenFiliateOpenApiSpec() as unknown as Spec;
     expect(spec.paths["/v1/mcp"]!.post!.summary).toContain(`(${tools.length} tools)`);
+  });
+
+  it("lets an agent with only MCP finish setup: no program → program → a test order that earns, on a live connection", async () => {
+    const { call, db, signingSecret } = await buildEnv();
+    const now = Date.now();
+    for (const [id, role] of [["adm_setup_owner", "owner"], ["adm_setup_viewer", "viewer"]]) {
+      await db
+        .prepare("INSERT INTO admin_users (id, org_id, email, password_hash, full_name, role, session_version, created_at) VALUES (?, 'org_default', ?, 'hash', 'X', ?, 1, ?)")
+        .bind(id, `${id}@acme.io`, role, now)
+        .run();
+    }
+    const headers = async (sub: string, role: string) => ({
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await signPayloadToken({ sub, orgId: "org_default", role, scope: "merchant_session", ver: 1, iat: now, exp: now + 3600_000 }, signingSecret)}`,
+    });
+    const H = await headers("adm_setup_owner", "owner");
+    const V = await headers("adm_setup_viewer", "viewer");
+    const mcp = async (name: string, args: Record<string, unknown> = {}, h = H) => {
+      const r = await call("/v1/mcp", { method: "POST", headers: h, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+      return { status: r.status, json: (await r.json()) as { result?: { isError?: boolean; structuredContent?: any }; error?: unknown } };
+    };
+    const steps = (r: Awaited<ReturnType<typeof mcp>>) =>
+      Object.fromEntries((r.json.result!.structuredContent.setup.steps as Array<{ id: string; done: boolean }>).map((s) => [s.id, s.done]));
+    await db.prepare("DELETE FROM programs WHERE org_id = 'org_default'").run();
+
+    // An empty workspace is a starting point, not an error.
+    const empty = await mcp("get_integration_status");
+    expect(empty.json.result?.isError).toBeFalsy();
+    expect(empty.json.result?.structuredContent).toMatchObject({ ready: false, setup: { doneCount: 0, steps: [{ id: "create_program", done: false }] } });
+
+    const prog = await mcp("create_program", { name: "Agent made", primaryLandingUrl: "https://acme.io", currency: "EUR", defaultRateBps: 2000 });
+    const programId = prog.json.result!.structuredContent.id as string;
+    expect(steps(await mcp("get_integration_status"))).toMatchObject({ create_program: true, test_conversion: false });
+
+    // The connection is live; the order, the partner and the commission are test data only.
+    const order = await mcp("run_test_order", { amountMinor: 10_000 });
+    expect(order.json.result?.isError, JSON.stringify(order.json)).toBeFalsy();
+    expect(order.json.result?.structuredContent).toMatchObject({
+      envMode: "test",
+      programId,
+      partner: { handle: "test-partner", created: true },
+      order: { amountMinor: 10_000, currency: "EUR" },
+      commission: { amountMinor: 2000, currency: "EUR" },
+    });
+    for (const table of ["affiliates", "conversions", "commissions"]) {
+      const row = await db.prepare(`SELECT COUNT(*) AS n, SUM(env_mode = 'live') AS live FROM ${table} WHERE program_id = ?`).bind(programId).first<{ n: number; live: number }>();
+      expect(row, table).toEqual({ n: 1, live: 0 });
+    }
+    // The checklist's test step is done; the live-only steps are not.
+    expect(steps(await mcp("get_integration_status"))).toMatchObject({ test_conversion: true, first_partner: false, first_live_sale: false });
+
+    // Again: the same partner, one more order. A paused test partner stays paused and another is added.
+    expect((await mcp("run_test_order")).json.result?.structuredContent.partner).toMatchObject({ handle: "test-partner", created: false });
+    await db.prepare("UPDATE affiliates SET status = 'paused' WHERE program_id = ?").bind(programId).run();
+    expect((await mcp("run_test_order")).json.result?.structuredContent.partner.handle).toMatch(/^test-partner-[0-9a-f]{6}$/);
+
+    // Refusals change nothing.
+    const before = await db.prepare("SELECT COUNT(*) AS n FROM conversions").first<{ n: number }>();
+    expect((await mcp("run_test_order", { referralHandle: "nobody" })).json.result?.structuredContent.error.code).toBe("not_found");
+    expect((await mcp("run_test_order", { amountMinor: 0 })).json.result?.isError).toBe(true);
+    const viewer = await mcp("run_test_order", {}, V);
+    expect(viewer.status === 403 || viewer.json.error || viewer.json.result?.isError).toBeTruthy();
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM conversions").first<{ n: number }>()).toEqual(before);
   });
 
   it("runs the new brand tools end to end and keeps them from a read-only member", async () => {

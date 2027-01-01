@@ -26,7 +26,7 @@ Package `@openfiliate/cli`, command `openfiliate` (`npm install -g @openfiliate/
 | `api [METHOD] <path>` | Authenticated raw request (`-d`, `-F key=value`, `-q`, `-H`, `--include`). |
 | `test conversion` | Test-mode click (publishable key) → conversion (server) → checks the partner was credited. |
 | `doctor` | Credential, mode, program, keys, webhooks + latest delivery, setup checklist, project env, tracking script. |
-| `mcp install [--client claude-code\|claude-desktop\|cursor\|vscode\|windsurf\|codex]`, `mcp stdio`, `mcp url` | Writes/prints client config for `https://app.openfiliate.com/v1/mcp` (OAuth); Cursor/VS Code install links; stdio bridge for Claude Desktop, API-key profiles and self-hosted. |
+| `mcp install [--client claude-code\|codex\|cursor\|vscode\|copilot-cli\|antigravity\|devin\|opencode\|cline\|kiro\|zed\|goose\|claude-desktop]`, `mcp stdio`, `mcp url` | Writes/prints client config for `https://app.openfiliate.com/v1/mcp` (OAuth); Cursor/VS Code install links; stdio bridge for Claude Desktop, API-key profiles and self-hosted. |
 | `skills list\|install` | Copies the agent skills into `.claude/skills` or `.agents/skills`. |
 | `docs <words>`, `docs read <page>` | Search the docs and read pages as Markdown. No sign-in needed. |
 | `open`, `completion bash\|zsh\|fish`, `update` | Misc. `update` only prints. |

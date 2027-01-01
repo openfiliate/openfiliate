@@ -20,7 +20,10 @@ import {
   parseEnvFile,
   readAgentsTemplate,
   renderAgentsBlock,
+  envLoadingHint,
+  saleFunction,
   serverFiles,
+  serverRenderedSnippet,
   upsertAgentsBlock,
   claudeMdImportsAgents,
   addAgentsImport,
@@ -163,7 +166,7 @@ export async function init(c) {
   if (clientFw && serverFw && clientFw !== serverFw && FRAMEWORKS[clientFw].publicEnv && !envVars.some((v) => v.name === FRAMEWORKS[clientFw].publicEnv)) {
     envVars.unshift({ name: FRAMEWORKS[clientFw].publicEnv, value: publishableKey || "of_pk_test_REPLACE_ME", public: true, note: "Publishable key (safe in the browser)" });
   }
-  const client = clientFw ? clientSnippet(clientFw, opts) : null;
+  const client = clientFw ? clientSnippet(clientFw, opts) : serverRenderedSnippet(opts);
   const server = serverFw ? serverFiles(serverFw, dir, opts) : [];
   // Existing values are kept; placeholders left by an earlier run may be filled in.
   const toAdd = envVars.filter((v) => existingEnv[v.name] === undefined || (!isReal(existingEnv[v.name]) && isReal(v.value)));
@@ -347,18 +350,20 @@ export async function init(c) {
   }
 
   const hookPath = webhookPath(serverFw);
+  const envHint = serverFw ? envLoadingHint(serverFw, envFileName) : null;
   const next = [
     ...(signedIn && !programId
       ? ['First, create or choose a program: the files hold the placeholder prg_REPLACE_ME until then. openfiliate programs create --name "My program" --site-url https://example.com, then run init again (or openfiliate programs use <id>).']
       : []),
-    ...(clientFw === "nextjs" ? ["Render <OpenFiliateScript /> in app/layout.tsx."] : clientFw ? ["Add the tracker tag to every page."] : []),
+    ...(clientFw === "nextjs" ? ["Render <OpenFiliateScript /> in app/layout.tsx."] : ["Add the tracker tag to every page (if the website is another project, add it there). It holds your test key: replace it with the live one when you go live."]),
     ...providers.map(
       (pr) => `${pr.name} detected: connect it in the console (Integrations → ${pr.name}) so OpenFiliate records sales, renewals and refunds for you — then do not also send those sales from your server.`,
     ),
     ...(serverFw && !providers.length
-      ? ["Pass the click id (cookie _of_clk, or window.OpenFiliate.getClickId()) into checkout, then call recordConversion after payment."]
+      ? [`Read the click id (cookie _of_clk) and promo code (_of_cpn) when checkout starts, save them on the order, then call ${saleFunction(serverFw)} once it is paid.`]
       : []),
-    `Register your webhook URL: openfiliate webhooks create --url https://<your-host>${hookPath} --write-env`,
+    ...(envHint ? [envHint] : []),
+    `Only if you want events sent to your server: openfiliate webhooks create --url https://<your-host>${hookPath} --write-env`,
     `Test it locally: openfiliate webhooks trigger conversion.created --forward-to http://localhost:3000${hookPath}`,
     "Check the whole flow: openfiliate test conversion  ·  openfiliate doctor",
   ];

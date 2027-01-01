@@ -28,7 +28,7 @@
     "addCursor": "新增至 Cursor",
     "addVsCode": "新增至 VS Code",
     "claudeCode": "Claude Code：在終端機中執行",
-    "otherClients": "其他助理（Claude Desktop、ChatGPT、Windsurf）：將上方網址新增為遠端 MCP 伺服器。"
+    "otherClients": "其他助理（Claude Desktop、ChatGPT、Devin）：將上方網址新增為遠端 MCP 伺服器。"
   },
   "gapWins": {
     "guardPaidSocial": "禁止合作夥伴投放付費社群廣告（Meta、TikTok、X、LinkedIn、Reddit、Snapchat、Pinterest）：此類訂單暫停待審核",
@@ -3482,7 +3482,9 @@
     "copied": "已複製。",
     "copyAria": "複製{{item}}",
     "desc": "將你的程式碼、CLI 或 AI 程式設計助理連接到此執行個體所需的一切。",
-    "agentsDescKey": "在下方建立一把私密金鑰，在執行助理的環境中設定為 OPENFILIATE_SECRET_KEY，然後加入伺服器："
+    "agentsDescKey": "在下方建立一把私密金鑰，在執行助理的環境中設定為 OPENFILIATE_SECRET_KEY，然後加入伺服器：",
+    "promptTitle": "用你的 AI 代理程式來設定",
+    "promptDesc": "將此提示詞貼到你的程式開發代理程式中。它會在你的專案中加入追蹤，並記錄一筆測試訂單。"
   },
   "platformImport": {
     "title": "從其他平台匯入",

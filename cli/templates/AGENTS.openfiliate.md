@@ -23,7 +23,8 @@ Rules for coding agents:
   `next_step` says, and retry unchanged only when `retryable` is true (all codes: {{DOCS_URL}}/errors.md). Calls made with an OAuth token send `X-OpenFiliate-Env: test` until going live.
 
 Check your work:
-- `npx @openfiliate/cli@latest doctor` must pass before you call the integration done.
+- `npx @openfiliate/cli@latest doctor` must pass, but it only finds the code; it can't tell that it works. Before you
+  call the integration done, place a test order through the app itself and find its commission in `commissions list`.
 - `npx @openfiliate/cli@latest webhooks trigger` sends a signed test event to the webhook endpoint.
 - Agent skills: `npx @openfiliate/cli@latest skills install` (openfiliate-quickstart, openfiliate-integrate,
   openfiliate-webhooks-s2s, openfiliate-mobile-iap, openfiliate-revops-mcp, openfiliate-cli).

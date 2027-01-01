@@ -28,7 +28,7 @@
     "addCursor": "Add to Cursor",
     "addVsCode": "Add to VS Code",
     "claudeCode": "Claude Code: run this in a terminal",
-    "otherClients": "Other assistants (Claude Desktop, ChatGPT, Windsurf): add the URL above as a remote MCP server."
+    "otherClients": "Other assistants (Claude Desktop, ChatGPT, Devin): add the URL above as a remote MCP server."
   },
   "gapWins": {
     "guardPaidSocial": "Partners may not run paid social ads (Meta, TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest): hold those orders for review",
@@ -3482,7 +3482,9 @@
     "copied": "Copied.",
     "copyAria": "Copy {{item}}",
     "desc": "Everything you need to connect your code, the CLI or an AI coding agent to this instance.",
-    "agentsDescKey": "Create a secret key below and set it as OPENFILIATE_SECRET_KEY where your agent runs, then add the server:"
+    "agentsDescKey": "Create a secret key below and set it as OPENFILIATE_SECRET_KEY where your agent runs, then add the server:",
+    "promptTitle": "Set up with your AI agent",
+    "promptDesc": "Paste this prompt into your coding agent. It adds tracking to your project and records a test order."
   },
   "platformImport": {
     "title": "Import from another platform",

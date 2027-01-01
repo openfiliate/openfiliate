@@ -28,7 +28,7 @@
     "addCursor": "Ajouter à Cursor",
     "addVsCode": "Ajouter à VS Code",
     "claudeCode": "Claude Code : exécutez ceci dans un terminal",
-    "otherClients": "Autres assistants (Claude Desktop, ChatGPT, Windsurf) : ajoutez l'URL ci-dessus comme serveur MCP distant."
+    "otherClients": "Autres assistants (Claude Desktop, ChatGPT, Devin) : ajoutez l'URL ci-dessus comme serveur MCP distant."
   },
   "gapWins": {
     "guardPaidSocial": "Les partenaires ne peuvent pas diffuser de publicités payantes sur les réseaux sociaux (Meta, TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest) : mettre ces commandes en attente de vérification",
@@ -3482,7 +3482,9 @@
     "copied": "Copié.",
     "copyAria": "Copier {{item}}",
     "desc": "Tout ce qu'il faut pour connecter votre code, la CLI ou un agent de code IA à cette instance.",
-    "agentsDescKey": "Créez une clé secrète ci-dessous, définissez-la comme OPENFILIATE_SECRET_KEY là où tourne votre agent, puis ajoutez le serveur :"
+    "agentsDescKey": "Créez une clé secrète ci-dessous, définissez-la comme OPENFILIATE_SECRET_KEY là où tourne votre agent, puis ajoutez le serveur :",
+    "promptTitle": "Configurer avec votre agent IA",
+    "promptDesc": "Collez ce prompt dans votre agent de code. Il ajoute le suivi à votre projet et enregistre une commande test."
   },
   "platformImport": {
     "title": "Importer depuis une autre plateforme",

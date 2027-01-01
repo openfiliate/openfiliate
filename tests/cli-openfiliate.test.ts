@@ -16,7 +16,7 @@ import { parseArgs, parseFields } from "../cli/openfiliate/src/args.mjs";
 import { loadConfig, saveConfig, configPath } from "../cli/openfiliate/src/config.mjs";
 import { buildAuthorizeUrl, createPkcePair, createState, startLoopback, statesMatch } from "../cli/openfiliate/src/oauth.mjs";
 import { buildEnvelope, deliveryHeaders, signatureHeader, standardWebhookHeaders, verifySignatureHeader } from "../cli/openfiliate/src/webhook-sign.mjs";
-import { detectFrameworks, serverFiles } from "../cli/openfiliate/src/frameworks.mjs";
+import { clientSnippet, detectFrameworks, envLoadingHint, FRAMEWORKS, saleFunction, serverFiles, serverRenderedSnippet } from "../cli/openfiliate/src/frameworks.mjs";
 import { createBridge, mcpClientConfig } from "../cli/openfiliate/src/commands/mcp.mjs";
 import { completionScript } from "../cli/openfiliate/src/commands/misc.mjs";
 import { verifyStandardWebhookHeaders, verifyWebhookHeader } from "../packages/core/src/crypto.js";
@@ -578,6 +578,8 @@ describe("init: framework detection and snippets", () => {
     expect(mod.verifyOpenFiliateWebhook(raw, signatureHeader(raw, secret, Math.floor(Date.now() / 1000)), secret)).toBe(true);
     expect(mod.verifyOpenFiliateWebhook(raw, signatureHeader(raw, "whsec_wrong", Math.floor(Date.now() / 1000)), secret)).toBe(false);
     expect(mod.readClickId("a=1; _of_clk=clk_123")).toBe("clk_123");
+    expect(mod.readCouponCode("_of_clk=clk_123; _of_cpn=MAYA%2010")).toBe("MAYA 10");
+    expect(mod.readCouponCode(null)).toBeNull();
   });
 
   it("non-TTY without --yes prints the plan and leaves .env alone; --yes --write adds only missing entries and never overwrites files", async () => {
@@ -592,7 +594,9 @@ describe("init: framework detection and snippets", () => {
     expect(await run(["init", "--yes", "--write", "--json"], b.io)).toBe(0);
     const plan = JSON.parse(b.out.stdout);
     expect(plan.framework).toBe("nextjs");
-    expect(plan.written.env).toEqual(expect.arrayContaining(["NEXT_PUBLIC_OPENFILIATE_KEY", "OPENFILIATE_SECRET_KEY", "OPENFILIATE_WEBHOOK_SECRET"]));
+    expect(plan.written.env).toEqual(expect.arrayContaining(["NEXT_PUBLIC_OPENFILIATE_KEY", "OPENFILIATE_SECRET_KEY"]));
+    // Regression: a made-up webhook secret was written here, and the helper would accept events signed with it.
+    expect(fs.readFileSync(path.join(dir, ".env.local"), "utf8")).not.toContain("WEBHOOK_SECRET");
     expect(plan.written.env).not.toContain("OPENFILIATE_PROGRAM_ID");
     const env = fs.readFileSync(path.join(dir, ".env.local"), "utf8");
     expect(env.match(/OPENFILIATE_PROGRAM_ID=/g)).toHaveLength(1);
@@ -849,7 +853,7 @@ describe("doctor and test conversion", () => {
         }
         if (url.pathname === "/v1/conversions") {
           conversionBody = JSON.parse(String(init.body));
-          return json({ attributed: true, conversion: { id: "cnv_1", affiliate_id: "aff_1" }, commissions: [{ id: "com_1", amount_minor: 980 }] }, 201);
+          return json({ attributed: true, conversion: { id: "cnv_1", affiliate_id: "aff_1" }, commissions: [{ id: "com_1", amount_minor: 980, currency: "EUR" }] }, 201);
         }
       },
     });
@@ -857,6 +861,7 @@ describe("doctor and test conversion", () => {
     expect(clickAuth).toBe(`Bearer ${PK_TEST}`);
     expect(conversionBody).toMatchObject({ programId: "prg_1", clickId: "clk_1", currency: "EUR", grossAmountMinor: 4900 });
     expect(JSON.parse(out.stdout)).toMatchObject({ ok: true, clickId: "clk_1", conversionId: "cnv_1", commission: { id: "com_1" } });
+    expect(JSON.parse(out.stdout).steps).toContainEqual({ name: "Commission", ok: true, detail: "€9.80 for ana" });
   });
 
   it("test conversion refuses live mode and reports a mis-credited sale with exit 6", async () => {
@@ -912,12 +917,36 @@ describe("MCP", () => {
     const cfgParam = new URL(cur.deeplink!).searchParams.get("config")!;
     expect(JSON.parse(Buffer.from(cfgParam, "base64").toString())).toEqual({ url: `${API}/v1/mcp` });
     const v = mcpClientConfig(io, "vscode", { apiUrl: API, profile: "default", bridge: false });
-    expect(JSON.parse(decodeURIComponent(v.deeplink!.replace("vscode:mcp/install?", "")))).toEqual({ name: "openfiliate", type: "http", url: `${API}/v1/mcp` });
+    // The portable file (VS Code no longer recommends `.vscode/mcp.json`).
+    expect(v.file).toBe(path.join(tmp, ".mcp.json"));
+    expect(v.key).toEqual(["mcpServers", "openfiliate"]);
     expect(v.entry).toEqual({ type: "http", url: `${API}/v1/mcp` });
     const cc = mcpClientConfig(io, "claude-code", { apiUrl: API, profile: "default", bridge: false });
     expect(cc.command).toBe(`claude mcp add --transport http openfiliate ${API}/v1/mcp`);
     const ws = mcpClientConfig(io, "windsurf", { apiUrl: API, profile: "default", bridge: false });
     expect(ws.entry).toEqual({ serverUrl: `${API}/v1/mcp` });
+  });
+
+  it("installs for every agent: writes JSON files, and only shows settings that hold the user's own comments", async () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "agents-"));
+    const files: Record<string, [string, unknown]> = {
+      antigravity: [path.join(dir, ".agents", "mcp_config.json"), { mcpServers: { openfiliate: { serverUrl: `${API}/v1/mcp` } } }],
+      devin: [path.join(dir, ".devin", "mcp_config.json"), { mcpServers: { openfiliate: { url: `${API}/v1/mcp` } } }],
+      kiro: [path.join(dir, ".kiro", "settings", "mcp.json"), { mcpServers: { openfiliate: { url: `${API}/v1/mcp` } } }],
+      "copilot-cli": [path.join(dir, ".mcp.json"), { mcpServers: { openfiliate: { type: "http", url: `${API}/v1/mcp` } } }],
+    };
+    for (const [client, [file, body]] of Object.entries(files)) {
+      const { io } = makeIo({ cwd: dir });
+      expect(await run(["mcp", "install", "--client", client, "--write"], io), client).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, "utf8")), client).toEqual(body);
+    }
+    for (const client of ["opencode", "zed", "goose"]) {
+      const { io, out } = makeIo({ cwd: dir });
+      const before = fs.readdirSync(dir).sort();
+      expect(await run(["mcp", "install", "--client", client, "--write"], io), client).toBe(0);
+      expect(out.stdout + out.stderr, client).toContain(`${API}/v1/mcp`);
+      expect(fs.readdirSync(dir).sort(), client).toEqual(before);
+    }
   });
 
   it("uses the stdio bridge for Codex, Claude Desktop and API-key profiles, without writing keys into config", async () => {
@@ -1106,7 +1135,57 @@ describe("docs parity: commands the quickstart and skill use", () => {
     fs.writeFileSync(path.join(dir, "index.html"), `<html><head><script async src="https://t.openfiliate.com/of.js" data-key="${PK_TEST}"></script></head></html>`);
     const b = makeIo({ cwd: dir });
     await run(["doctor", "--json"], b.io);
-    expect(JSON.parse(b.out.stdout).checks.find((x: { name: string }) => x.name === "Tracking script")).toMatchObject({ status: "ok", detail: "found in index.html" });
+    expect(JSON.parse(b.out.stdout).checks.find((x: { name: string }) => x.name === "Tracking script")).toMatchObject({ status: "ok", detail: expect.stringContaining("found in index.html") });
+  });
+
+  // Regression: these printed a template variable the framework leaves empty, so pages had `data-key=""`.
+  it("prints the key itself in the tag for frameworks that render their own pages", async () => {
+    for (const id of ["flask", "django", "rails", "laravel", "php", "express", "fastapi", "go"]) {
+      const code = (FRAMEWORKS[id as keyof typeof FRAMEWORKS].client ? clientSnippet(id, { apiUrl: API, isCloud: true, trackingUrl: "https://t.openfiliate.com", publishableKey: PK_TEST })! : serverRenderedSnippet({ apiUrl: API, isCloud: true, trackingUrl: "https://t.openfiliate.com", publishableKey: PK_TEST })).code;
+      expect(code, id).toContain(`data-key="${PK_TEST}"`);
+    }
+    expect(envLoadingHint("flask", ".env")).toContain("python-dotenv");
+    expect(envLoadingHint("nextjs", ".env.local")).toBeNull();
+    expect(saleFunction("flask")).toBe("record_conversion");
+  });
+
+  // Regression: `init` printed no tag for server frameworks, and `doctor` gave an untouched project the all-clear.
+  it("a server-only project gets the tag from init, and doctor says what its code still lacks", async () => {
+    seedProfile({ apiUrl: API, mode: "test", programId: "prg_1", auth: { type: "api_key", key: SK_TEST } });
+    const dir = fs.mkdtempSync(path.join(tmp, "srv-"));
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ type: "module", dependencies: { express: "5" } }));
+    const api = (url: URL) => {
+      if (url.pathname === "/v1/programs") return json({ data: [{ id: "prg_1", name: "Acme", status: "active" }] });
+      if (url.pathname === "/v1/publishable-key") return json({ data: { publishableKey: PK_TEST } });
+      if (url.pathname === "/v1/webhooks") return json({ data: [] });
+      if (url.pathname === "/v1/setup-status") return json({ data: { steps: [{ id: "a", done: true }] } });
+      if (url.pathname === "/v1/api-keys") return json({ keyId: "key_n", key: SK_TEST }, 201);
+    };
+    const i = makeIo({ cwd: dir, fetch: api });
+    expect(await run(["init", "--yes", "--write", "--json"], i.io)).toBe(0);
+    const plan = JSON.parse(i.out.stdout);
+    expect(plan.files[0]).toMatchObject({ file: null, code: expect.stringContaining(`data-key="${PK_TEST}"`) });
+    expect(plan.nextSteps.join("\n")).toContain("--env-file=.env");
+
+    const check = async () => {
+      const d = makeIo({ cwd: dir, fetch: api });
+      expect(await run(["doctor"], d.io)).toBe(0);
+      return d.out.stdout;
+    };
+    const before = await check();
+    expect(before).toContain("this project isn't finished");
+    expect(before).toContain("nothing here sends a sale yet"); // the helper init wrote doesn't count
+    fs.writeFileSync(path.join(dir, "server.js"), 'const tag = `<script src="https://t.openfiliate.com/of.js"></script>`;\nawait recordConversion({});\n');
+    const after = await check();
+    fs.writeFileSync(path.join(dir, "server.js"), 'const tag = `<script src="https://t.openfiliate.com/of.js"></script>`;\n// TODO: await recordConversion({});\n');
+    expect(await check()).toContain("nothing here sends a sale yet");
+    expect(after).toContain("call found in server.js");
+    expect(after).not.toContain("isn't finished");
+
+    fs.appendFileSync(path.join(dir, ".env"), "OPENFILIATE_WEBHOOK_SECRET=whsec_REPLACE_ME\n");
+    const d = makeIo({ cwd: dir, fetch: api });
+    expect(await run(["doctor", "--json"], d.io)).toBe(6);
+    expect(JSON.parse(d.out.stdout).checks).toContainEqual(expect.objectContaining({ name: "Webhook secret", status: "fail" }));
   });
 });
 
@@ -1319,6 +1398,20 @@ describe("sandbox", () => {
     const cfg = readCfg();
     expect(cfg.currentProfile).toBe("sandbox");
     expect(cfg.profiles.sandbox).toMatchObject({ mode: "test", auth: { type: "api_key", key: SK }, sandbox: { orgId: "org_sb" } });
+  });
+
+  // Regression: the variable was ignored here only, so a sandbox meant for a local server was made on the live one.
+  it("creates the sandbox on the server OPENFILIATE_API_URL names", async () => {
+    const hosts: string[] = [];
+    const { io } = makeIo({
+      env: { OPENFILIATE_API_URL: "http://localhost:5199" },
+      fetch: async (url) => {
+        hosts.push(url.origin);
+        return created();
+      },
+    });
+    expect(await run(["sandbox", "create", "--json"], io)).toBe(0);
+    expect(hosts).toEqual(["http://localhost:5199"]);
   });
 
   it("reuses an unclaimed sandbox instead of making another, and reports a claimed one", async () => {

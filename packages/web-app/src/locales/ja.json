@@ -28,7 +28,7 @@
     "addCursor": "Cursor に追加",
     "addVsCode": "VS Code に追加",
     "claudeCode": "Claude Code: ターミナルで次を実行",
-    "otherClients": "その他のアシスタント（Claude Desktop、ChatGPT、Windsurf）: 上の URL をリモート MCP サーバーとして追加してください。"
+    "otherClients": "その他のアシスタント（Claude Desktop、ChatGPT、Devin）: 上の URL をリモート MCP サーバーとして追加してください。"
   },
   "gapWins": {
     "guardPaidSocial": "パートナーによる有料ソーシャル広告（Meta、TikTok、X、LinkedIn、Reddit、Snapchat、Pinterest）を禁止し、該当する注文を確認待ちにする",
@@ -3482,7 +3482,9 @@
     "copied": "コピーしました。",
     "copyAria": "{{item}} をコピー",
     "desc": "コード、CLI、AI コーディングエージェントをこのインスタンスに接続するために必要なものがすべて揃っています。",
-    "agentsDescKey": "下でシークレットキーを作成し、エージェントが動く環境に OPENFILIATE_SECRET_KEY として設定してから、サーバーを追加してください："
+    "agentsDescKey": "下でシークレットキーを作成し、エージェントが動く環境に OPENFILIATE_SECRET_KEY として設定してから、サーバーを追加してください：",
+    "promptTitle": "AI エージェントで設定する",
+    "promptDesc": "このプロンプトをコーディングエージェントに貼り付けてください。プロジェクトにトラッキングを追加し、テスト注文を記録します。"
   },
   "platformImport": {
     "title": "他のプラットフォームからインポート",

@@ -1,5 +1,6 @@
 import React from "react";
 import { Bot, Code2, Copy, ExternalLink, Terminal } from "lucide-react";
+import { buildAgentSetupPrompt } from "@openfiliate/ui";
 import { useI18n } from "../../lib/i18n";
 import { useCopyText, type ConsoleNotify } from "./ConsoleShared";
 
@@ -84,6 +85,16 @@ export function DeveloperQuickstartCard({ envMode, notify }: { envMode: string; 
           <Terminal size={13} aria-hidden /> {t("devQuickstart.cliTitle", undefined, "Command line")}
         </h4>
         <CopyRow value={buildSelfHostCliLogin(origin)} label={t("devQuickstart.cliTitle", undefined, "Command line")} copy={copy} />
+      </div>
+
+      <div className="of-stack" style={{ gap: 6 }}>
+        <h4 style={{ margin: 0, fontSize: 13 }}>
+          <Bot size={13} aria-hidden /> {t("devQuickstart.promptTitle", undefined, "Set up with your AI agent")}
+        </h4>
+        <p className="ofs-desc" style={{ margin: 0 }}>
+          {t("devQuickstart.promptDesc", undefined, "Paste this prompt into your coding agent. It adds tracking to your project and records a test order.")}
+        </p>
+        <CopyRow value={buildAgentSetupPrompt("code", { apiOrigin: origin })} label={t("devQuickstart.promptTitle", undefined, "Set up with your AI agent")} copy={copy} />
       </div>
 
       <div className="of-stack" style={{ gap: 6 }}>
