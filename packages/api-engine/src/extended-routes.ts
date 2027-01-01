@@ -19,7 +19,7 @@ import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavaila
 import { tenantContextForOrg } from "./tenant-context.js";
 import { publicDefaultRule } from "./public-terms.js";
 import { allowEmailAgain, recordEmailOptOut, renderEmailOptOutPage } from "./email-optouts.js";
-import { fillBodyProgram, portalJoinUrl, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
+import { fillBodyProgram, fillProgramFromKey, portalJoinUrl, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
 import {
   isEdgeRequest,
   parseLandingPage,
@@ -3710,6 +3710,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       actionType: "send_email" | "provision_coupon" | "fire_webhook" | "move_group" | "slack_notify";
       actionConfig: Record<string, unknown>;
     };
+    fillProgramFromKey(ctx, body);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -3863,6 +3864,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       sendEmailCopy?: boolean;
       targetGroupIds?: string[];
     };
+    fillProgramFromKey(ctx, body);
     {
       const annErrors: Array<{ field: string; message: string }> = [];
       if (typeof body.programId !== "string" || !body.programId.trim()) annErrors.push({ field: "programId", message: "programId is required" });
@@ -9425,6 +9427,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       dimensions?: string;
       contentTemplate?: string;
     };
+    fillProgramFromKey(ctx, body);
     // Required fields, named, instead of a crash on the missing file data.
     {
       const missing: Array<{ field: string; message: string }> = [];
@@ -13178,6 +13181,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       displayName?: string;
       stripeCustomerId?: string;
     };
+    fillProgramFromKey(ctx, body);
     const embedNameProblem = merchantPartnerDisplayNameError(body.displayName);
     if (embedNameProblem) {
       return c.json({ error: { code: "validation_failed", message: embedNameProblem, field: "displayName" } }, 400);

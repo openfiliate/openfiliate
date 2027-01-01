@@ -143,6 +143,25 @@ function validateCreateExtras(body: CreateProgramInput): FieldError[] {
   return errors;
 }
 
+/** "Südwind Bücher" -> "sudwind-bucher": how a program is named in links, Slack commands and the CLI. */
+export function shortNameFrom(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/ß/g, "ss")
+    .replace(/æ/g, "ae")
+    .replace(/œ/g, "oe")
+    .replace(/ø/g, "o")
+    .replace(/ł/g, "l")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+}
+
 /**
  * Creates a program with its default partner group, default commission rule and publishable keys.
  * With `templateId`, the template fills every setting the request leaves out (commission, cookie and
@@ -220,16 +239,14 @@ export async function createProgram(
   if (!programName) {
     return { ok: false, status: 400, body: { error: { code: "invalid_request", message: "Program name is required" } } };
   }
-  const programSlug = String(body.slug || programName)
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
-    .replace(/-+$/g, "");
+  const askedSlug = typeof body.slug === "string" ? body.slug.trim() : "";
+  let programSlug = shortNameFrom(askedSlug || programName);
   if (!programSlug) {
-    return { ok: false, status: 400, body: { error: { code: "invalid_request", message: "Program slug must contain letters or numbers" } } };
+    if (askedSlug) {
+      return { ok: false, status: 400, body: { error: { code: "invalid_request", message: "Program slug must contain letters or numbers" } } };
+    }
+    // A name without Latin letters or digits ("北风茶").
+    programSlug = "program";
   }
   const payoutSource = body.copyPayoutSetupFrom
     ? await db
@@ -252,12 +269,16 @@ export async function createProgram(
   if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(landingUrl)) {
     return { ok: false, status: 400, body: { error: { code: "invalid_request", message: "Primary landing URL must be a full http(s):// URL" } } };
   }
-  const slugTaken = await db
-    .prepare("SELECT id FROM programs WHERE org_id = ? AND slug = ? LIMIT 1")
-    .bind(ctx.orgId, programSlug)
-    .first<{ id: string }>();
-  if (slugTaken) {
-    return { ok: false, status: 409, body: { error: { code: "slug_taken", message: `A program with the slug "${programSlug}" already exists` } } };
+  const withSlug = (slug: string) =>
+    db.prepare("SELECT name FROM programs WHERE org_id = ? AND slug = ? LIMIT 1").bind(ctx.orgId, slug).first<{ name: string }>();
+  const clash = await withSlug(programSlug);
+  if (clash) {
+    // The same name again is most likely a retry, not a second brand.
+    if (askedSlug || clash.name.trim().toLowerCase() === programName.toLowerCase()) {
+      return { ok: false, status: 409, body: { error: { code: "slug_taken", message: `A program with the slug "${programSlug}" already exists` } } };
+    }
+    // Nobody chose this short name: two different names that shorten to the same text ("北风茶", "南风咖啡").
+    programSlug = `${programSlug.slice(0, 41).replace(/-+$/g, "")}-${crypto.randomUUID().slice(0, 6)}`;
   }
 
   if (body.mlmEnabled) {

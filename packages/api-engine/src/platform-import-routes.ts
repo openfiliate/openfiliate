@@ -63,7 +63,7 @@ export function registerPlatformImportRoutes(
     if (!isPlatformImportSource(source)) errors.push({ field: "source", message: `Choose the platform to import from: ${PLATFORM_IMPORT_SOURCES.join(", ")}.` });
     const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
     if (apiKey.length < 8 || apiKey.length > 512 || !/^[\x21-\x7e]+$/.test(apiKey)) errors.push({ field: "apiKey", message: "Paste the API key from the other platform (8–512 characters, no spaces)." });
-    const programId = typeof body?.programId === "string" ? body.programId.trim() : "";
+    const programId = (typeof body?.programId === "string" ? body.programId.trim() : "") || ctx.restrictedProgramId || "";
     if (!programId) errors.push({ field: "programId", message: "Choose the program to import into." });
     const accountId = typeof body?.accountId === "string" ? body.accountId.trim() : "";
     if (isPlatformImportSource(source) && PLATFORM_IMPORT_CONNECTORS[source].needsAccountId && !/^[A-Za-z0-9_-]{1,64}$/.test(accountId)) {

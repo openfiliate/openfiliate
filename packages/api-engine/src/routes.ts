@@ -240,7 +240,7 @@ import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
 import { loadReportPrograms, reportCurrency } from "./analytics-store.js";
 import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug } from "./short-slugs.js";
 import { loadSetupStatus } from "./setup-status.js";
-import { fillBodyProgram, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
+import { fillBodyProgram, fillProgramFromKey, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
 
 export interface GatewayDomainRouteContext {
   domainProgramId?: string | null;
@@ -4620,6 +4620,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       payoutMethodType?: "stripe_connect" | "wise" | "paypal" | "wire" | "manual";
       autoApprove?: boolean;
     };
+    fillProgramFromKey(ctx, body);
     const createAffErrors: Array<{ field: string; message: string }> = [];
     if (typeof body?.programId !== "string" || !body.programId.trim()) createAffErrors.push({ field: "programId", message: "programId is required (get it from GET /v1/programs)." });
     if (typeof body?.email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) createAffErrors.push({ field: "email", message: "email must be the partner's email address." });
@@ -6227,7 +6228,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       stripeCustomerId?: string | null;
       buyerEmail?: string | null;
     };
-    if (ctx.restrictedProgramId && !body.programId) body.programId = ctx.restrictedProgramId;
+    fillProgramFromKey(ctx, body);
     const mergeErrors = (["programId", "fromExternalId", "toExternalId"] as const)
       .filter((f) => typeof body?.[f] !== "string" || !body[f].trim())
       .map((f) => ({ field: f, message: `${f} is required (a non-empty string).` }));
@@ -6445,7 +6446,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       /** When the customer paid, for a sale reported later: Unix milliseconds or an ISO 8601 date. */
       paidAt?: number | string | null;
     };
-    if (body && !body.programId && ctx.restrictedProgramId) body.programId = ctx.restrictedProgramId;
+    fillProgramFromKey(ctx, body);
     // Required identifiers: a missing one used to crash the handler (500 internal_error) instead of
     // saying which field to send.
     {
@@ -6858,6 +6859,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       affiliateIds?: unknown;
       excludeAffiliateIds?: unknown;
     };
+    fillProgramFromKey(ctx, body);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -7852,6 +7854,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   app.post("/v1/affiliates/:id/write-off-clawback", async (c) => {
     const { ctx, db, service } = await initRequest(c.req.raw);
     const body = (await c.req.json()) as { programId: string; reason?: string; force?: boolean };
+    fillProgramFromKey(ctx, body);
     try {
       const res = await service.writeOffNegativeBalance(
         db,
@@ -8814,6 +8817,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       /** Preview only: report what would be created, skipped or flagged. Nothing is written. */
       dryRun?: boolean;
     };
+    fillProgramFromKey(ctx, body);
     if (!body || typeof body.programId !== "string" || !body.programId) {
       return c.json(validationErrorBody([{ field: "programId", message: "Choose the program to import partners into." }]), 400);
     }
@@ -9115,6 +9119,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       contentTemplate?: string;
       dimensions?: string;
     };
+    fillProgramFromKey(ctx, body);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }

@@ -78,6 +78,15 @@ export async function resolveProgramRef(
 }
 
 /**
+ * A key or token limited to one program always means that one. For calls where the program is required:
+ * everybody else has to name it, so that adding a second program can't change where their data goes.
+ */
+export function fillProgramFromKey(ctx: { restrictedProgramId?: string | null }, body: unknown): void {
+  const b = body as { programId?: unknown } | null | undefined;
+  if (b && typeof b === "object" && ctx.restrictedProgramId && !cleanRef(b.programId)) b.programId = ctx.restrictedProgramId;
+}
+
+/**
  * The program of a write that doesn't name one: the key's own program, or the workspace's only one. Sets
  * `body.programId` and returns null, or returns what to answer when none or several fit.
  */

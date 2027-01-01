@@ -20,7 +20,7 @@ export const BRANDS_GUIDE: DocGuideEntry = {
       id: "program-or-workspace",
       heading: "Add a program or a workspace?",
       paragraphs: [
-        "Add a **program** for each website, app or brand of your company. Programs share one team, one plan and one bill, and you switch between them at the top of the sidebar. Add a **workspace** only for a separate company with its own team and bill. One sign-in can belong to several workspaces.",
+        "Add a **program** for each website, app or brand of your company. Programs share one team, one plan and one bill, and you switch between them at the top of the console. Add a **workspace** only for a separate company with its own team and bill. One sign-in can belong to several workspaces.",
         "Free includes 1 program and Growth 3; Scale and Enterprise have no limit. Archived programs don't count.",
       ],
     },
@@ -28,7 +28,7 @@ export const BRANDS_GUIDE: DocGuideEntry = {
       id: "separate-and-shared",
       heading: "What is separate and what is shared",
       paragraphs: [
-        "Partners see only the program they joined: its name, logo and support email, never your workspace or your other brands.",
+        "Partners see only the program they joined: its name, logo and support email, not your other brands. Two things can still show the connection: the workspace's short name in `partners.openfiliate.com` addresses, and the same address opened without a program, which lists them all. A [custom domain](guide:domains) for each program avoids both.",
       ],
       table: {
         headers: ["Belongs to", "What"],
@@ -46,9 +46,9 @@ export const BRANDS_GUIDE: DocGuideEntry = {
     {
       id: "add-a-program",
       heading: "Add another website",
-      paragraphs: ["Everything you set up now is for the program chosen at the top of the sidebar."],
+      paragraphs: ["Everything you set up now is for the program chosen at the top of the console."],
       steps: [
-        "Open the list at the top of the sidebar and choose **Add a program for another website or app**. Under **Paying partners**, **Same as** another program copies its payout account, schedule and tax form rule.",
+        "Open the list at the top of the console and choose **Add a program for another website or app**. Under **Paying partners**, **Same as** another program copies its payout account, schedule and tax form rule.",
         "Install the tracking code on the new website with the new program's own publishable key (see [Start here](guide:quickstart)). With another program's key, that program's partners would be credited. **Reports** warns you when clicks land on another program's website.",
         "**Integrations**: connect the website's store. A Shopify, WooCommerce, Webflow or Framer site belongs to one program.",
         "**Brand**: add the logo and the support email partners see.",
@@ -66,7 +66,7 @@ export const BRANDS_GUIDE: DocGuideEntry = {
       id: "name-the-program",
       heading: "Name the program in the API, CLI and chat",
       paragraphs: [
-        "With one program you never have to name it. With several, a request that changes something and doesn't say which program it is for is refused with `program_required`, so nothing lands in the wrong brand.",
+        "With several programs, OpenFiliate doesn't guess: a request that changes something is refused when nothing in it says which program it is for, so nothing lands in the wrong brand. Name the program from the start, even while you have only one, and adding another later changes nothing.",
       ],
       bullets: [
         "**API**: send `programId`. `GET /v1/programs` lists your programs. A secret key limited to one program needs no `programId`.",
