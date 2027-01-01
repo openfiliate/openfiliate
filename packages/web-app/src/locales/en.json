@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "If an order is refunded after its commission was paid, the amount is taken from your next payouts.",
     "ruleChargeback": "Chargebacks (payments the buyer disputes with their bank) always take the commission back.",
     "ruleReviewFirstSale": "The brand approves each new customer's first sale before its commission counts.",
-    "ruleReviewAll": "The brand approves every sale before its commission counts."
+    "ruleReviewAll": "The brand approves every sale before its commission counts.",
+    "verifyEmailSignInAgain": "Email address confirmed. To keep your account safe, sign in with an emailed link or set a new password.",
+    "supportContact": "Questions about {{program}}? Write to",
+    "chooseAccountTitle": "Which program do you want to open?",
+    "chooseAccountHint": "You're a partner of several programs with this email. Each one has its own account.",
+    "chooseProgramTitle": "Choose a partner program",
+    "chooseProgramHint": "Several brands use this page. Choose the one you work with or want to join.",
+    "openingProgram": "Opening {{program}}…"
   },
   "docs": {
     "title": "Integration Guides",

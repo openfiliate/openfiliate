@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "如果订单在佣金支付后退款，该金额会从你之后的付款中扣除。",
     "ruleChargeback": "拒付（买家向银行发起争议的付款）始终会追回佣金。",
     "ruleReviewFirstSale": "品牌方审核通过每位新客户的首笔销售后，佣金才会计入。",
-    "ruleReviewAll": "品牌方审核通过每一笔销售后，佣金才会计入。"
+    "ruleReviewAll": "品牌方审核通过每一笔销售后，佣金才会计入。",
+    "verifyEmailSignInAgain": "邮箱地址已确认。为保障账户安全，请通过邮件中的链接登录，或设置新密码。",
+    "supportContact": "对 {{program}} 有疑问？请写信至",
+    "chooseAccountTitle": "要打开哪个计划？",
+    "chooseAccountHint": "你用这个邮箱加入了多个计划，每个计划都有各自的账户。",
+    "chooseProgramTitle": "选择合作伙伴计划",
+    "chooseProgramHint": "多个品牌共用此页面。请选择你合作的或想加入的品牌。",
+    "openingProgram": "正在打开 {{program}}…"
   },
   "docs": {
     "title": "集成开发指南",

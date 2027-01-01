@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "Si une commande est remboursée après le versement de sa commission, le montant est déduit de vos prochains paiements.",
     "ruleChargeback": "Les rétrofacturations (paiements contestés par l’acheteur auprès de sa banque) reprennent toujours la commission.",
     "ruleReviewFirstSale": "La marque valide la première vente de chaque nouveau client avant que la commission compte.",
-    "ruleReviewAll": "La marque valide chaque vente avant que la commission compte."
+    "ruleReviewAll": "La marque valide chaque vente avant que la commission compte.",
+    "verifyEmailSignInAgain": "Adresse e-mail confirmée. Pour protéger votre compte, connectez-vous avec un lien reçu par e-mail ou définissez un nouveau mot de passe.",
+    "supportContact": "Des questions sur {{program}} ? Écrivez à",
+    "chooseAccountTitle": "Quel programme voulez-vous ouvrir ?",
+    "chooseAccountHint": "Avec cet e-mail, vous êtes partenaire de plusieurs programmes. Chacun a son propre compte.",
+    "chooseProgramTitle": "Choisissez un programme partenaire",
+    "chooseProgramHint": "Plusieurs marques utilisent cette page. Choisissez celle avec laquelle vous travaillez ou que vous voulez rejoindre.",
+    "openingProgram": "Ouverture de {{program}}…"
   },
   "docs": {
     "title": "Guides d'Intégration",

@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "Se um pedido for reembolsado depois que a comissão foi paga, o valor é descontado dos seus próximos pagamentos.",
     "ruleChargeback": "Chargebacks (pagamentos que o comprador contesta no banco) sempre estornam a comissão.",
     "ruleReviewFirstSale": "A marca aprova a primeira venda de cada cliente novo antes que a comissão conte.",
-    "ruleReviewAll": "A marca aprova cada venda antes que a comissão conte."
+    "ruleReviewAll": "A marca aprova cada venda antes que a comissão conte.",
+    "verifyEmailSignInAgain": "Endereço de e-mail confirmado. Para proteger sua conta, entre com um link enviado por e-mail ou defina uma nova senha.",
+    "supportContact": "Dúvidas sobre {{program}}? Escreva para",
+    "chooseAccountTitle": "Qual programa você quer abrir?",
+    "chooseAccountHint": "Com este e-mail, você é parceiro de vários programas. Cada um tem a própria conta.",
+    "chooseProgramTitle": "Escolha um programa de parceiros",
+    "chooseProgramHint": "Várias marcas usam esta página. Escolha aquela com que você trabalha ou da qual quer participar.",
+    "openingProgram": "Abrindo {{program}}…"
   },
   "docs": {
     "title": "Guias de Integração",

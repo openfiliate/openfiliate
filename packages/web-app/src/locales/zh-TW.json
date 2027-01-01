@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "若訂單在佣金支付後退款，該金額會從您之後的撥款中扣除。",
     "ruleChargeback": "爭議款（買家向銀行提出爭議的付款）一律追回佣金。",
     "ruleReviewFirstSale": "品牌核准每位新客戶的首筆銷售後，佣金才會計入。",
-    "ruleReviewAll": "品牌核准每一筆銷售後，佣金才會計入。"
+    "ruleReviewAll": "品牌核准每一筆銷售後，佣金才會計入。",
+    "verifyEmailSignInAgain": "電子郵件地址已確認。為保障帳戶安全，請透過郵件中的連結登入，或設定新密碼。",
+    "supportContact": "對 {{program}} 有疑問？請寫信至",
+    "chooseAccountTitle": "要開啟哪個計畫？",
+    "chooseAccountHint": "你用這個電子郵件加入了多個計畫，每個計畫都有各自的帳戶。",
+    "chooseProgramTitle": "選擇合作夥伴計畫",
+    "chooseProgramHint": "多個品牌共用此頁面。請選擇你合作的或想加入的品牌。",
+    "openingProgram": "正在開啟 {{program}}…"
   },
   "docs": {
     "title": "整合開發指南",

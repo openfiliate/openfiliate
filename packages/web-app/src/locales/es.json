@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "Si un pedido se reembolsa después de pagarse su comisión, el importe se descuenta de tus próximos pagos.",
     "ruleChargeback": "Los contracargos (pagos que el comprador disputa con su banco) siempre recuperan la comisión.",
     "ruleReviewFirstSale": "La marca aprueba la primera venta de cada cliente nuevo antes de que cuente la comisión.",
-    "ruleReviewAll": "La marca aprueba cada venta antes de que cuente la comisión."
+    "ruleReviewAll": "La marca aprueba cada venta antes de que cuente la comisión.",
+    "verifyEmailSignInAgain": "Dirección de correo confirmada. Para proteger tu cuenta, inicia sesión con un enlace enviado por correo o crea una contraseña nueva.",
+    "supportContact": "¿Tienes preguntas sobre {{program}}? Escribe a",
+    "chooseAccountTitle": "¿Qué programa quieres abrir?",
+    "chooseAccountHint": "Con este correo eres socio de varios programas. Cada uno tiene su propia cuenta.",
+    "chooseProgramTitle": "Elige un programa de socios",
+    "chooseProgramHint": "Varias marcas usan esta página. Elige aquella con la que trabajas o a la que quieres unirte.",
+    "openingProgram": "Abriendo {{program}}…"
   },
   "docs": {
     "title": "Guías de Integración",

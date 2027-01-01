@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "커미션이 지급된 뒤 주문이 환불되면 그 금액은 다음 지급액에서 차감됩니다.",
     "ruleChargeback": "지불 거절(구매자가 은행에 이의를 제기한 결제)은 항상 커미션을 회수합니다.",
     "ruleReviewFirstSale": "브랜드가 새 고객의 첫 판매를 승인해야 커미션이 인정됩니다.",
-    "ruleReviewAll": "브랜드가 모든 판매를 승인해야 커미션이 인정됩니다."
+    "ruleReviewAll": "브랜드가 모든 판매를 승인해야 커미션이 인정됩니다.",
+    "verifyEmailSignInAgain": "이메일 주소가 확인되었습니다. 계정을 안전하게 지키려면 이메일로 받은 링크로 로그인하거나 새 비밀번호를 설정하세요.",
+    "supportContact": "{{program}} 문의:",
+    "chooseAccountTitle": "어떤 프로그램을 열까요?",
+    "chooseAccountHint": "이 이메일로 여러 프로그램의 파트너로 등록되어 있습니다. 프로그램마다 계정이 따로 있습니다.",
+    "chooseProgramTitle": "파트너 프로그램 선택",
+    "chooseProgramHint": "여러 브랜드가 이 페이지를 함께 사용합니다. 함께 일하고 있거나 참여하려는 브랜드를 선택하세요.",
+    "openingProgram": "{{program}} 여는 중…"
   },
   "docs": {
     "title": "연동 가이드",

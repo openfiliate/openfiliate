@@ -1832,7 +1832,14 @@
     "ruleRefundAfterPaid": "Wird eine Bestellung erstattet, nachdem ihre Provision ausgezahlt wurde, wird der Betrag mit deinen nächsten Auszahlungen verrechnet.",
     "ruleChargeback": "Rückbuchungen (Zahlungen, die der Käufer bei seiner Bank anficht) holen die Provision immer zurück.",
     "ruleReviewFirstSale": "Die Marke gibt den ersten Verkauf jedes neuen Kunden frei, bevor die Provision zählt.",
-    "ruleReviewAll": "Die Marke gibt jeden Verkauf frei, bevor die Provision zählt."
+    "ruleReviewAll": "Die Marke gibt jeden Verkauf frei, bevor die Provision zählt.",
+    "verifyEmailSignInAgain": "E-Mail-Adresse bestätigt. Damit dein Konto sicher bleibt, melde dich über einen Link per E-Mail an oder lege ein neues Passwort fest.",
+    "supportContact": "Fragen zu {{program}}? Schreib an",
+    "chooseAccountTitle": "Welches Programm möchtest du öffnen?",
+    "chooseAccountHint": "Du bist mit dieser E-Mail-Adresse Partner mehrerer Programme. Jedes hat ein eigenes Konto.",
+    "chooseProgramTitle": "Wähle ein Partnerprogramm",
+    "chooseProgramHint": "Mehrere Marken nutzen diese Seite. Wähle die Marke, mit der du zusammenarbeitest oder der du beitreten möchtest.",
+    "openingProgram": "{{program}} wird geöffnet …"
   },
   "docs": {
     "title": "Integrationsleitfäden",
