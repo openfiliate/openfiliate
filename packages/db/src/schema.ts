@@ -852,6 +852,17 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, email, category)
   )`,
+  // The same for one program only (opted_out 1), or the partner's exception to the workspace-wide
+  // opt-out above for that program (0). The program's row wins. See api-engine/src/email-optouts.ts.
+  `CREATE TABLE IF NOT EXISTS email_program_optouts (
+    org_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    category TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    opted_out INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, email, category, program_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS milestone_bonus_awards (
     id TEXT PRIMARY KEY,
     org_id TEXT NOT NULL,
@@ -1649,7 +1660,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2026-12-30.2";
+export const DATA_PLANE_SCHEMA_REVISION = "2027-01-01.1";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**

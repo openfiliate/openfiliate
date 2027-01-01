@@ -20,7 +20,7 @@ afterEach(() => {
 
 async function shop(program: J = {}) {
   const e = await boot();
-  const prg = await e.mkProgram("Shop", program);
+  const prg = await e.mkProgram("Shop", { autoIssueCouponOnApprove: true, buyerDiscountPercent: 20, ...program });
   const [honest, evil] = [await e.partner(prg, "honest"), await e.partner(prg, "evil")];
   const now = Date.now();
   for (const [id, aff] of [["clk_honest", honest], ["clk_evil", evil]] as const) {

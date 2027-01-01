@@ -79,7 +79,7 @@ describe("round 7 through the API", () => {
       json(await signPayloadToken({ sub, orgId: "org_default", role, scope: "merchant_session", ver: 1, iat: now, exp: now + 3600_000 }, signingSecret));
     owner = await session("adm_r7_owner", "owner");
     developer = await session("adm_r7_dev", "developer");
-    const res = await call("/v1/programs", { headers: owner, body: { name: "R7", primaryLandingUrl: "https://r7.example.com" } });
+    const res = await call("/v1/programs", { headers: owner, body: { name: "R7", primaryLandingUrl: "https://r7.example.com", autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 } });
     program = ((await res.json()) as { data: { id: string } }).data.id;
   }, 60_000);
 

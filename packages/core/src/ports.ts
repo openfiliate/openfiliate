@@ -50,8 +50,11 @@ export interface TenantContextPort {
 export interface DomainProvisionResult {
   hostname: string;
   cfCustomHostnameId: string | null;
+  /** "active" = the domain reaches us and its certificate is issued. */
   status: "pending" | "active" | "failed";
   sslStatus: string;
+  /** Whether the domain reaches us, whatever the state of its certificate (for example while it is renewed). */
+  hostnameActive?: boolean;
   cnameTarget: string;
   txtVerification?: { name: string; value: string };
   caaDiagnostic?: string | null;
@@ -70,6 +73,11 @@ export interface DomainProvisionerPort {
 
 export interface TransactionalEmailMessage {
   orgId: string;
+  /**
+   * The program (brand) the email is about. Partner emails always name it: the host picks the sender
+   * address by it, and the partner's opt-outs are kept per program.
+   */
+  programId?: string | null;
   template: string;
   to: string;
   fromName: string;

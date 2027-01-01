@@ -519,7 +519,8 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             sub5: { type: "string", maxLength: 128 },
             isLegacyTap: { type: "boolean", default: false },
             previousClickId: { type: ["string", "null"], description: "The click this browser had before (of.js sends it): links the visitor's clicks into one conversion path. Never changes which click is credited." },
-            userAgent: { type: ["string", "null"], description: "Server-forwarded clicks only: the visitor's user agent, reduced to a device class and OS (never stored)." },
+            userAgent: { type: ["string", "null"], description: "Clicks sent by a server (secret key): the visitor's user agent, reduced to a device class and OS (never stored). With a secret key the request's own `User-Agent` header is ignored." },
+            visitorCountry: { type: ["string", "null"], examples: ["DE"], description: "Clicks sent by a server (secret key): the visitor's country, ISO 3166-1 alpha-2. Stored as the click's country, and decides `consentRequired`. Without it the click has no country: your server's own is never used. Ignored with a publishable key." },
           },
         },
         CouponValidateRequest: {
@@ -529,6 +530,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             code: { type: "string", examples: ["MAYA20"] },
             landingUrl: { type: "string", format: "uri", description: "Stored without its query, except campaign tags (`utm_*`) and ad click ids." },
             referrer: { type: ["string", "null"] },
+            visitorCountry: { type: ["string", "null"], examples: ["DE"], description: "Codes checked by a server (secret key): the visitor's country, ISO 3166-1 alpha-2. Stored on the click this records, and decides `consentRequired`. Ignored with a publishable key." },
           },
         },
         CouponRedeemRequest: {
@@ -622,8 +624,13 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
               description: "Apple App Store / Google Play 15%–30% fee deducted prior to commission calculation",
             },
             currency: { type: "string", minLength: 3, maxLength: 3, default: "USD", examples: ["USD", "EUR", "JPY"] },
-            countryCode: { type: "string", minLength: 2, maxLength: 2, examples: ["US", "DE", "JP"] },
+            countryCode: { type: "string", minLength: 2, maxLength: 2, examples: ["US", "DE", "JP"], description: "The buyer's country, for commission rules by country. Without it the country of the credited click counts; if that is unknown too, no country rule applies. The country your server calls from is never used." },
             eventKind: { type: "string", enum: ["initial", "renewal", "upgrade", "downgrade", "one_time", "lead"] },
+            paidAt: {
+              type: ["integer", "string", "null"],
+              description:
+                "When the buyer paid, if you report the sale later: Unix milliseconds or an ISO 8601 date, in the past and at most 365 days ago. The click window, the code's expiry and a commission limit in days are checked against this time. The refund wait still starts when the sale is recorded. Secret keys only.",
+            },
           },
         },
         ConversionResult: {
@@ -676,6 +683,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           },
           responses: {
             "200": { description: "Click recorded and cookie window returned" },
+            "400": { description: "`program_required`: several programs have this handle and neither `programId` nor the page's site says which one", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
             "401": {
               description: "Invalid publishable key",
               content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } },
@@ -758,6 +766,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           security: [{ PublishableKey: [] }],
           responses: {
             "201": { description: "Ephemeral single-use code minted" },
+            "400": { description: "`program_required`: several programs have this handle; send `programId`" },
             "403": { description: "Blocked coupon-aggregator referrer domain or bot User-Agent" },
           },
         },
@@ -818,11 +827,23 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
                     },
                     defaultCalcType: { type: "string", enum: ["percentage", "flat"], description: "Default commission: a percentage of the sale (default) or a flat amount per sale." },
                     defaultFlatAmountMinor: { type: "integer", description: "Flat default commission in minor units of the program currency." },
-                    maxRecurringPayments: { type: ["integer", "null"], description: "With `recurring_capped`: how many payments earn commission." },
-                    payoutScheduleFrequency: { type: "string", enum: ["manual", "weekly", "monthly_1st", "instant_on_request"] },
-                    autoIssueCouponOnApprove: { type: "boolean", description: "Give each approved partner their own promo code." },
+                    maxRecurringDays: {
+                      type: ["integer", "null"],
+                      minimum: 1,
+                      maximum: 3650,
+                      description:
+                        "With `recurring_capped`: how many days after the customer's first payment commission is paid, whatever the billing period. 12 months = 350 (the twelfth monthly payment counts, a second yearly one doesn't).",
+                    },
+                    maxRecurringPayments: { type: ["integer", "null"], minimum: 1, maximum: 1200, description: "With `recurring_capped`: how many payments earn commission. Send this, `maxRecurringDays`, or both (whichever comes first)." },
+                    payoutScheduleFrequency: { type: "string", enum: ["manual", "weekly", "monthly_1st", "instant_on_request"], description: "Every value except `manual` needs `payouts:execute`." },
+                    copyPayoutSetupFrom: {
+                      type: "string",
+                      description:
+                        "Id of another program of this workspace (`prg_…`) to copy the payout setup from: payout mode, saved provider accounts, schedule, tax form rule and, in the same currency, the payout threshold. Fields sent in the request win. Needs `payouts:execute`.",
+                    },
+                    autoIssueCouponOnApprove: { type: "boolean", default: false, description: "Give each approved partner their own promo code." },
                     autoCouponTemplate: { type: "string", description: "Promo code pattern, `{HANDLE}` = partner handle." },
-                    doubleSidedEnabled: { type: "boolean", description: "Show referred customers a welcome discount." },
+                    doubleSidedEnabled: { type: "boolean", default: false, description: "Give referred customers a welcome discount. On when a buyer discount is sent." },
                     buyerDiscountPercent: { type: "integer", minimum: 0, maximum: 100 },
                     buyerDiscountLabel: { type: "string", maxLength: 80 },
                     onboarding: {
@@ -838,9 +859,9 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           },
           parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string" }, description: "Repeat-safe creation; the same key with a different body is refused (422 `idempotency_key_reused`)." }],
           responses: {
-            "201": { description: "Program created" },
+            "201": { description: "Program created. `features` names what is switched on: a buyer discount, automatic promo codes, a second partner level. Each is off unless the request or its template asks for it." },
             "400": { description: "`validation_failed` / `invalid_request` (missing name or landing URL)", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
-            "403": { description: "`forbidden_program_scope` (program-scoped key) / `plan_quota_exceeded` / `mlm_not_in_plan`" },
+            "403": { description: "`forbidden_program_scope` (program-scoped key) / `plan_quota_exceeded` / `mlm_not_in_plan` / `insufficient_api_key_scope` (a payout schedule needs `payouts:execute`)" },
             "409": { description: "`slug_taken`" },
           },
         },
@@ -908,7 +929,11 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           description: "Steps: create_program, install_tracking, test_conversion, first_partner, billing_and_payouts, first_live_sale. Each has `done` and a plain-language `next`. Partners and sales count in live mode only; a connected app store or subscription service, or a live sale, also completes install_tracking.",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["programs:read"] }],
           parameters: [{ name: "programId", in: "query", required: false, schema: { type: "string" } }],
-          responses: { "200": { description: "`{ data: { programId, steps[], doneCount, totalSteps } }`" } },
+          responses: {
+            "200": { description: "`{ data: { programId, steps[], doneCount, totalSteps } }`" },
+            "400": { description: "`program_required`: the workspace runs several programs; `programs` lists them" },
+            "404": { description: "`program_not_found`" },
+          },
         },
       },
       "/v1/programs/{id}/groups/{groupId}": {
@@ -1053,9 +1078,9 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
               "application/json": {
                 schema: {
                   type: "object",
-                  required: ["programId", "affiliateId", "code"],
+                  required: ["affiliateId", "code"],
                   properties: {
-                    programId: { type: "string" },
+                    programId: { type: "string", description: "Required when the workspace runs several programs; a key limited to one program can leave it out." },
                     affiliateId: { type: "string" },
                     code: { type: "string", examples: ["MAYA20"] },
                     buyerDiscountLabel: { type: "string", description: "Display text only; the discount itself comes from the program or the synced provider code." },

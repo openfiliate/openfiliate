@@ -202,7 +202,7 @@ describe("Round 40: passwordless partner sign-in (email me a sign-in link)", () 
   });
 
   it("sends the same answer for unknown and known emails, emails a fragment link, and never stores the raw token", async () => {
-    const { requestLink, join, outbox, sq, tokenFrom } = await setup();
+    const { requestLink, join, outbox, sq, tokenFrom, programId } = await setup();
     await join("mia@creator.test");
     const unknown = await requestLink("nobody@creator.test");
     const known = await requestLink("MIA@creator.test");
@@ -219,7 +219,7 @@ describe("Round 40: passwordless partner sign-in (email me a sign-in link)", () 
     expect(outbox[0]!.subject).toBe("Your R40 Program sign-in link");
     const token = tokenFrom(outbox[0]!);
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(outbox[0]!.text).toContain("https://aff.acme.io/portal#magic_token=");
+    expect(outbox[0]!.text).toContain(`https://aff.acme.io/portal?program=${programId}#magic_token=`);
     expect(outbox[0]!.text).not.toContain("?magic_token");
 
     const stored = sq.prepare("SELECT token_hash, expires_at, created_at, purpose FROM auth_magic_links").all() as J[];
@@ -352,12 +352,12 @@ describe("Round 40: passwordless partner sign-in (email me a sign-in link)", () 
   });
 
   it("drops unsafe return paths and rate-limits per address (silently) and per network (429)", async () => {
-    const { requestLink, consume, join, outbox, tokenFrom } = await setup();
+    const { requestLink, consume, join, outbox, tokenFrom, programId } = await setup();
     await join("ray@creator.test");
     await requestLink("ray@creator.test", { returnTo: "//evil.example/steal" });
     const signed = (await (await consume(tokenFrom(outbox[0]!))).json()) as J;
     expect(signed.returnTo).toBeNull();
-    expect(outbox[0]!.text).toContain("https://aff.acme.io/portal#magic_token=");
+    expect(outbox[0]!.text).toContain(`https://aff.acme.io/portal?program=${programId}#magic_token=`);
 
     outbox.length = 0;
     for (let i = 0; i < 7; i++) {

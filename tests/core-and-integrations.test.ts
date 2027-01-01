@@ -2235,6 +2235,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "Round 3 SaaS",
         slug: "round3-saas",
         primaryLandingUrl: "https://round3.example.com",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "USD",
         defaultRateBps: 2000,
         holdWindowDays: 0,
@@ -2697,6 +2698,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "Round 4 SaaS",
         slug: "round4-saas",
         primaryLandingUrl: "https://round4.example.com",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "USD",
         defaultRateBps: 2000,
         holdWindowDays: 0,
@@ -3199,6 +3201,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "Tokyo SaaS JPY",
         slug: "tokyo-jpy",
         primaryLandingUrl: "https://tokyo.example.jp",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "JPY",
         defaultRateBps: 2000,
         holdWindowDays: 0,
@@ -3652,6 +3655,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "R6 Program One",
         slug: "r6-prog-1",
         primaryLandingUrl: "https://r6.example.com",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "USD",
         defaultRateBps: 2000,
         holdWindowDays: 0,
@@ -3667,6 +3671,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "R6 Program Two",
         slug: "r6-prog-2",
         primaryLandingUrl: "https://r6-two.example.com",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "USD",
         defaultRateBps: 2500,
       }),
@@ -3690,7 +3695,8 @@ describe("OpenFiliate Integrations & SDKs", () => {
     expect(joinARes.status).toBe(201);
     const nora = (await joinARes.json()) as { affiliateId: string; token: string };
 
-    // Unauthenticated attacker trying to join Program 2 under Nora's email with a DIFFERENT password MUST fail with 401!
+    // Someone else joining Program 2 under Nora's email learns nothing about her account in Program 1 (the answer is the
+    // one an unknown address gets), and their new account can't reach hers.
     const hijackAttempt = await app.request("http://localhost/portal/api/join", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3702,7 +3708,16 @@ describe("OpenFiliate Integrations & SDKs", () => {
         preferredHandle: "nora2",
       }),
     });
-    expect(hijackAttempt.status).toBe(409);
+    expect(hijackAttempt.status).toBe(201);
+    const hijack = (await hijackAttempt.json()) as { affiliateId: string; token?: string };
+    expect(JSON.stringify(hijack)).not.toContain(nora.affiliateId);
+    const hijackSwitch = await app.request("http://localhost/portal/api/switch-program", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${hijack.token}` },
+      body: JSON.stringify({ affiliateId: nora.affiliateId }),
+    });
+    expect(hijackSwitch.status).toBe(403);
+    await memDb.prepare("DELETE FROM affiliates WHERE id = ?").bind(hijack.affiliateId).run();
 
     // Merchant enrolls Nora in Program 2 (same org), AND a separate Org B has a colliding `nora@creator.io` partner
     const aff2SameOrgRes = await app.request("http://localhost/v1/affiliates", {
@@ -4269,6 +4284,7 @@ describe("OpenFiliate Integrations & SDKs", () => {
         name: "Berlin SaaS EUR",
         slug: "berlin-eur",
         primaryLandingUrl: "https://berlin.example.de",
+        autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
         currency: "EUR",
         defaultRateBps: 2000,
         holdWindowDays: 0,

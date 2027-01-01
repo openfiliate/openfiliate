@@ -38,7 +38,6 @@
     "tplSettingsTitle": "模板设置：创建计划前可以修改任何内容",
     "tplDuration": "佣金计算范围",
     "tplDurLifetime": "客户持续付款期间的每一笔付款",
-    "tplDurCapped": "仅前几笔付款",
     "tplDurOnce": "仅首笔付款",
     "tplDurMonths": "付款笔数",
     "tplCookie": "点击有效期（天）",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "移除此自定义域名？其上的链接、门户或追踪将立即停止工作。",
     "disconnectIntegration": "断开此集成？同步将立即停止。",
     "unbanReason": "此合作伙伴因欺诈被封禁。为什么要解除封禁？（将记录在审计日志中）",
-    "settleOpenRequestsAmount": "现在支付全部 {{count}} 笔待处理申请，共 {{amount}}？款项会打到每位合作伙伴的收款账户，发出后无法撤回。"
+    "settleOpenRequestsAmount": "现在支付全部 {{count}} 笔待处理申请，共 {{amount}}？款项会打到每位合作伙伴的收款账户，发出后无法撤回。",
+    "pauseProgram": "暂停 {{program}}？其合作伙伴会收到邮件，在您重新启用之前，新的点击和客户不会计入。已赚取的佣金仍会支付。",
+    "archiveProgram": "归档 {{program}}？其合作伙伴会收到计划已关闭的邮件，链接和优惠码不再计入新客户。已赚取的佣金仍会支付。"
   },
   "table": {
     "filterPlaceholder": "筛选行…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "取消对 {{email}} 的邀请",
     "cancelInvite": "取消邀请",
     "partnersEmptyTitle": "添加你的第一位合作伙伴",
-    "partnersEmptyBody": "粘贴对方的邮箱，我们会发送邀请。每位合作伙伴都会获得推荐链接、优惠码和专属门户。",
+    "partnersEmptyBody": "粘贴对方的邮箱，我们会发送邀请。每位合作伙伴都会获得推荐链接和专属门户。",
     "emptySignupHint": "合作伙伴也可以自行申请：",
     "copySignupLinkLower": "复制你的注册链接",
     "filterByStatus": "按状态筛选",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "个月",
     "capUnitPayments": "次付款",
     "capPaymentsAria": "付款次数",
+    "exactDays": "{{text}}（{{count}} 天）",
+    "exactDaysHelp": "已保存为 {{count}} 天。只要你不更改月数，就会保持不变。",
     "ruleRecurPayments": "前 {{payments}} 次付款",
     "rulePaymentsShort": "{{payments}} 次付款",
     "reviewLabel": "审核佣金",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "最近 30 天没有收到已连接支付服务商的事件。",
     "health_sales_not_recorded_warn": "支付服务商发来的部分事件未被记录（{{value}}）。请在连接该服务商的页面查看“最近事件”列表，解决显示的原因，然后重新处理。",
     "healthNoData": "暂时没有可检查的内容。收到点击、注册和销售后，这里会显示结果。",
-    "healthWaiting": "暂无数据。"
+    "healthWaiting": "暂无数据。",
+    "health_clicks_on_other_sites_title": "点击到达此计划的网站",
+    "health_clicks_on_other_sites_ok": "所有点击都到达了此计划自己的网站。",
+    "health_clicks_on_other_sites_info": "{{value}} 的点击到达了未在您任何计划中设置的网站。",
+    "health_clicks_on_other_sites_warn": "{{value}} 的点击到达了其他网站，其中包括您另一个计划的网站。请检查每个网站是否使用了各自计划的跟踪代码。"
   },
   "reviewReasons": {
     "manual_review": "等待你审核（计划设置）",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "点击后几秒内就购买（可能是 Cookie 填充）",
     "paid_search_brand_bidding": "合作伙伴在搜索广告中竞价你的品牌词",
     "paid_social_ad_click": "来自你的条款禁止的付费社交广告",
-    "shared_payout_destination": "与其他合作伙伴共用收款账户"
+    "shared_payout_destination": "与其他合作伙伴共用收款账户",
+    "banned_in_another_program": "您已在另一个计划中封禁此合作伙伴"
+  },
+  "brandPage": {
+    "logo": "徽标地址（可选）",
+    "logoHint": "您网站上的正方形图片，以 https:// 开头。未设置时，合作伙伴会看到名称缩写。",
+    "supportEmail": "合作伙伴支持邮箱（可选）",
+    "supportEmailHint": "显示在此计划的合作伙伴门户中。"
   }
 }

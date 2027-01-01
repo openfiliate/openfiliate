@@ -52,6 +52,9 @@ customer's, and each sale records the click it was credited to.
 - Erasing a customer (`DELETE /v1/customers/{id}/gdpr-erase`) removes their milestones, their saved path and the click
   record on their sales, and strips landing pages, campaign tags, country and device from their clicks; the clicks
   stay as counts in partner reports.
+- Erasing one click (`POST` or `DELETE /v1/clicks/{id}/gdpr-erase` with a secret key, for a visitor who never became a
+  customer) does the same for that click and for every copy of its details on sales, customers and fraud flags. It is
+  safe to repeat, and limited to the key's program and mode.
 
 ### Traffic channels, funnel and tracking health
 
@@ -103,9 +106,12 @@ for hosted checkouts, SaaS sign-ups, your own billing, single-page apps and Next
 promo codes without links, mobile apps, server-only and B2B sales, EU consent, journeys and webhooks, with code you can
 copy. Point every example at your instance's address instead of `app.openfiliate.com`.
 
+Sales and clicks your server sends never take the server's own country: a sale has the country of `countryCode`, else of
+its click, and a click the one of `visitorCountry`. Commission rules for countries go by it.
+
 The server SDK's `withTrackingCookie` middleware takes `visitorCountry` (read from Cloudflare's `request.cf` on
 Workers) and `consentGiven`: for programs that ask EU and UK visitors first, it sets no cookie for those visitors until
-they accept. With the middleware in place, load the script with `data-param="none"` so the visit isn't recorded twice.
+they accept, nor while `of_c=1` (added by partner links for those visitors) is in the address. With the middleware in place, load the script with `data-param="none"` so the visit isn't recorded twice.
 
 Server SDKs take a secret key and a base URL:
 

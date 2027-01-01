@@ -182,7 +182,7 @@ describe("GET /v1/whoami", () => {
     const { call, mintKey, programId, program2Id } = await buildEnv();
     const sk = await mintKey({ keyType: "secret", envMode: "test" });
     expect(sk.startsWith("of_sk_test_")).toBe(true);
-    const pk = await mintKey({ keyType: "publishable", envMode: "test", programId });
+    await mintKey({ keyType: "publishable", envMode: "test", programId });
     const r = await call("/v1/whoami", { headers: bearer(sk) });
     expect(r.status).toBe(200);
     expect(r.headers.get("Cache-Control")).toBe("no-store");
@@ -191,8 +191,9 @@ describe("GET /v1/whoami", () => {
       org: { id: "org_default" },
       mode: "test",
       credential: { type: "secret_key", mode: "test", programId: null, scopes: ["*"] },
-      defaultProgramId: programId,
-      publishableKey: pk,
+      // Two programs: neither is "the default", and no one brand's browser key is handed out as the workspace's.
+      defaultProgramId: null,
+      publishableKey: null,
       links: { api: "https://aff.acme.io/v1", mcp: "https://aff.acme.io/v1/mcp", openapi: "https://aff.acme.io/openapi.json" },
     });
     expect(r.json.programs.map((p: J) => p.id)).toEqual([programId, program2Id]);
@@ -280,7 +281,7 @@ describe("MCP onboarding surface", () => {
 
     // A test key gets the test-mode browser key, never the live one.
     const testKey = await mintKey({ keyType: "secret", envMode: "test" });
-    const t = await call("/v1/mcp", { method: "POST", headers: bearer(testKey), body: rpc("prompts/get", { name: "set-up-tracking", arguments: {} }) });
+    const t = await call("/v1/mcp", { method: "POST", headers: bearer(testKey), body: rpc("prompts/get", { name: "set-up-tracking", arguments: { programId } }) });
     const ttext = t.json.result.messages[0].content.text as string;
     expect(ttext).toContain("Mode: TEST");
     expect(ttext).toMatch(/data-key=\\"of_pk_test_/);

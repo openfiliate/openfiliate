@@ -36,6 +36,8 @@ const event = await of.webhooks.verifyAndParse(
 - Use a secret key (`of_sk_...`) only on your server. Keys starting with `of_sk_test_` record test data.
 - Amounts are in minor units: `4900` is $49.00.
 - Send the same idempotency key again to retry safely: the sale is recorded once.
+- Country commission rules use `countryCode` on the sale, else the country of its click. Your server's own country is never used.
+- `withTrackingCookie` sets no cookie for visitors who must be asked first (`of_c=1` in the address, or the API says so) until you pass `consentGiven: true`.
 - Verify webhooks against the raw request body, before any JSON parsing.
 - Self-hosting? Set the base URL to your own instance.
 

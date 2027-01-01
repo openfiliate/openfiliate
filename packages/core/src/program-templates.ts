@@ -7,6 +7,7 @@
  * Copy may contain `{{brand}}`, replaced by the program name when the program is created.
  */
 import { majorToMinorUnits } from "./money.js";
+import { commissionMonthsToDays } from "./partner-terms.js";
 
 export type ProgramTemplateId =
   | "saas_recurring"
@@ -30,6 +31,9 @@ export interface ProgramTemplate {
     /** Flat rules: amount per sale in major units of the program currency (500 = $500.00). */
     flatAmountMajor?: number;
     recurrenceMode: "one_time" | "recurring_capped" | "recurring_lifetime";
+    /** `recurring_capped`: calendar months from the customer's first payment, whatever the billing period. */
+    months?: number;
+    /** `recurring_capped`: a number of payments instead. */
     maxRecurringPayments?: number;
   };
   cookieWindowDays: number;
@@ -61,7 +65,7 @@ export const PROGRAM_TEMPLATES: readonly ProgramTemplate[] = [
     name: "SaaS: 20% recurring for 12 months",
     description: "20% of every subscription payment for the customer's first 12 months, 60-day cookie, 30-day hold, paid monthly.",
     bestFor: "Subscription software with monthly or yearly plans",
-    commission: { calcType: "percentage", rateBps: 2000, recurrenceMode: "recurring_capped", maxRecurringPayments: 12 },
+    commission: { calcType: "percentage", rateBps: 2000, recurrenceMode: "recurring_capped", months: 12 },
     cookieWindowDays: 60,
     holdWindowDays: 30,
     minPayoutMajor: 50,
@@ -211,6 +215,7 @@ export function programTemplateDefaults(t: ProgramTemplate, currency = "USD") {
     defaultRateBps: t.commission.calcType === "percentage" ? (t.commission.rateBps ?? 0) : 0,
     defaultFlatAmountMinor: t.commission.calcType === "flat" ? majorToMinorUnits(t.commission.flatAmountMajor ?? 0, currency) : 0,
     recurrenceMode: t.commission.recurrenceMode,
+    maxRecurringDays: t.commission.months ? commissionMonthsToDays(t.commission.months) : null,
     maxRecurringPayments: t.commission.maxRecurringPayments ?? null,
     payoutScheduleFrequency: t.payoutScheduleFrequency,
     autoCouponTemplate: t.coupons.autoCouponTemplate,

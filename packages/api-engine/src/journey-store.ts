@@ -14,6 +14,7 @@ import {
   type JourneySummary,
   type PathCustomer,
 } from "@openfiliate/core";
+import { loadReportPrograms, reportCurrency, type CurrencyRevenue, type ReportCurrency } from "./analytics-store.js";
 
 type EnvMode = "live" | "test";
 interface Scope {
@@ -29,9 +30,16 @@ export const JOURNEY_MAX_CLICKS = 200;
 /**
  * Marks the given clicks, and the clicks before them in the same browser (`previous_click_id`), as
  * this customer's. A click already tied to another customer is left alone (shared computer, or a
- * later sign-up in the same browser) and stops the walk.
+ * later sign-up in the same browser) and stops the walk. Two brands of one workspace on one domain share the
+ * browser's click chain: another program's clicks are passed over, never made part of this customer's journey.
  */
 export async function linkClicksToCustomer(db: D1Database, scope: Scope, customerId: string, clickIds: Array<string | null | undefined>): Promise<number> {
+  const customer = await db
+    .prepare("SELECT program_id FROM customers WHERE id = ? AND +org_id = ? LIMIT 1")
+    .bind(customerId, scope.orgId)
+    .first<{ program_id: string }>()
+    .catch(() => null);
+  if (!customer) return 0;
   const seen = new Set<string>();
   let linked = 0;
   for (const start of clickIds) {
@@ -39,12 +47,14 @@ export async function linkClicksToCustomer(db: D1Database, scope: Scope, custome
     for (let step = 0; id && step < MAX_CHAIN && !seen.has(id); step++) {
       seen.add(id);
       const row = await db
-        .prepare("SELECT customer_id, previous_click_id FROM attributed_clicks WHERE id = ? AND org_id = ? AND env_mode = ? LIMIT 1")
+        .prepare("SELECT program_id, customer_id, previous_click_id FROM attributed_clicks WHERE id = ? AND org_id = ? AND env_mode = ? LIMIT 1")
         .bind(id, scope.orgId, scope.envMode)
-        .first<{ customer_id: string | null; previous_click_id: string | null }>()
+        .first<{ program_id: string; customer_id: string | null; previous_click_id: string | null }>()
         .catch(() => null);
-      if (!row || (row.customer_id && row.customer_id !== customerId)) break;
-      if (!row.customer_id) {
+      if (!row) break;
+      const sameProgram = row.program_id === customer.program_id;
+      if (sameProgram && row.customer_id && row.customer_id !== customerId) break;
+      if (sameProgram && !row.customer_id) {
         const r = await db
           .prepare("UPDATE attributed_clicks SET customer_id = ? WHERE id = ? AND org_id = ? AND env_mode = ? AND customer_id IS NULL")
           .bind(customerId, id, scope.orgId, scope.envMode)
@@ -406,11 +416,12 @@ export async function loadConversionPaths(
   db: D1Database,
   scope: Scope,
   opts: { programId: string | null; fromMs: number | null; toMs: number | null; limit?: number },
-): Promise<ConversionPathsReport & { sampled: boolean; partnerNames: Record<string, string> }> {
+): Promise<ConversionPathsReport & ReportCurrency & { revenueByCurrency: CurrencyRevenue[]; sampled: boolean; partnerNames: Record<string, string> }> {
   const limit = Math.min(Math.max(opts.limit ?? 2000, 1), 5000);
+  const programs = await loadReportPrograms(db, scope.orgId, opts.programId);
   const firstSales = await db
     .prepare(
-      `SELECT v.customer_id, MIN(v.created_at) AS first_sale_at, SUM(v.gross_amount_minor) AS revenue, c.affiliate_id, c.click_id, c.coupon_id
+      `SELECT v.customer_id, MIN(v.created_at) AS first_sale_at, SUM(v.gross_amount_minor) AS revenue, v.base_currency AS currency, c.affiliate_id, c.click_id, c.coupon_id
        FROM conversions v JOIN customers c ON c.id = v.customer_id AND c.org_id = v.org_id
        WHERE v.org_id = ? AND v.env_mode = ? AND v.event_kind != 'lead' AND (? IS NULL OR v.program_id = ?)
        GROUP BY v.customer_id
@@ -418,16 +429,28 @@ export async function loadConversionPaths(
        ORDER BY first_sale_at DESC LIMIT ?`,
     )
     .bind(scope.orgId, scope.envMode, opts.programId, opts.programId, opts.fromMs, opts.fromMs, opts.toMs, opts.toMs, limit + 1)
-    .all<{ customer_id: string; first_sale_at: number; revenue: number; affiliate_id: string | null; click_id: string | null; coupon_id: string | null }>();
+    .all<{ customer_id: string; first_sale_at: number; revenue: number; currency: string; affiliate_id: string | null; click_id: string | null; coupon_id: string | null }>();
   const rows = firstSales.results.slice(0, limit);
   const sampled = firstSales.results.length > limit;
+  // A customer belongs to one program, so each row is in one currency. Money in the paths and roles below covers
+  // `currency` alone when programs with different currencies are reported together; `revenueByCurrency` has them all.
+  const sales = new Map<string, number>();
+  const earned = new Map<string, number>();
+  for (const r of rows) {
+    sales.set(r.currency, (sales.get(r.currency) ?? 0) + 1);
+    earned.set(r.currency, (earned.get(r.currency) ?? 0) + Number(r.revenue ?? 0));
+  }
+  const { currency, mixedCurrencies } = reportCurrency(programs, sales);
+  const revenueByCurrency = [...earned]
+    .map(([cur, revenueMinor]) => ({ currency: cur, revenueMinor }))
+    .sort((a, b) => Number(b.currency === currency) - Number(a.currency === currency) || a.currency.localeCompare(b.currency));
   const byCustomer = new Map<string, PathCustomer & { clickIds: Set<string> }>();
   for (const r of rows) {
     byCustomer.set(r.customer_id, {
       touches: [],
       firstTouchAt: null,
       firstSaleAt: Number(r.first_sale_at),
-      revenueMinor: Number(r.revenue ?? 0),
+      revenueMinor: mixedCurrencies && r.currency !== currency ? 0 : Number(r.revenue ?? 0),
       creditedAffiliateId: r.affiliate_id,
       clickIds: new Set(r.click_id ? [r.click_id] : []),
     });
@@ -499,7 +522,7 @@ export async function loadConversionPaths(
       .all<{ id: string; display_name: string }>();
     for (const n of names.results) partnerNames[n.id] = n.display_name;
   }
-  return { ...report, sampled, partnerNames };
+  return { ...report, currency, mixedCurrencies, revenueByCurrency, sampled, partnerNames };
 }
 
 /**
@@ -562,14 +585,17 @@ export async function saveCustomerPathAtFirstSale(db: D1Database, scope: Scope, 
     .run();
 }
 
+/** What an erased click loses: everything about the person. Partner, program and time stay, so counts do too. */
+const ERASED_CLICK_COLUMNS = `landing_url = NULL, referrer_domain = NULL, sub1 = NULL, sub2 = NULL, sub3 = NULL, sub4 = NULL, sub5 = NULL,
+           ip_subnet_hash = NULL, utm_source = NULL, utm_medium = NULL, utm_campaign = NULL, utm_content = NULL, utm_term = NULL,
+           country_code = NULL, device_type = NULL, device_os = NULL, previous_click_id = NULL`;
+
 /** GDPR erase: the customer's clicks keep their counts but lose where the person came from. */
 export async function redactCustomerJourney(db: D1Database, scope: { orgId: string }, customerId: string): Promise<void> {
   await db.batch([
     db
       .prepare(
-        `UPDATE attributed_clicks SET landing_url = NULL, referrer_domain = NULL, sub1 = NULL, sub2 = NULL, sub3 = NULL, sub4 = NULL, sub5 = NULL,
-           ip_subnet_hash = NULL, utm_source = NULL, utm_medium = NULL, utm_campaign = NULL, utm_content = NULL, utm_term = NULL,
-           country_code = NULL, device_type = NULL, device_os = NULL, previous_click_id = NULL
+        `UPDATE attributed_clicks SET ${ERASED_CLICK_COLUMNS}
          WHERE +org_id = ? AND (customer_id = ? OR id IN (SELECT click_id FROM customers WHERE id = ? AND org_id = ?))`,
       )
       .bind(scope.orgId, customerId, customerId, scope.orgId),
@@ -577,6 +603,38 @@ export async function redactCustomerJourney(db: D1Database, scope: { orgId: stri
     db.prepare("DELETE FROM customer_paths WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
     db.prepare("UPDATE conversions SET click_evidence_json = NULL WHERE org_id = ? AND customer_id = ?").bind(scope.orgId, customerId),
   ]);
+}
+
+/**
+ * GDPR erase of one click: the click, and what was copied from it onto sales (the evidence), fraud flags (the
+ * landing address) and customers (sub ids). Repeating it changes nothing, and it still finds the copies after
+ * click retention deleted the click itself. Returns the click's program, or why nothing was erased.
+ */
+export async function redactClick(
+  db: D1Database,
+  scope: Scope & { programId: string | null },
+  clickId: string,
+): Promise<{ programId: string; copied: boolean } | "not_found" | "other_program"> {
+  const where = "+org_id = ? AND env_mode = ?";
+  const found = (sql: string) => db.prepare(sql).bind(clickId, scope.orgId, scope.envMode).first<{ program_id: string }>();
+  const click = await found(`SELECT program_id FROM attributed_clicks WHERE id = ? AND ${where} LIMIT 1`);
+  const copy =
+    (await found(`SELECT program_id FROM conversions WHERE click_id = ? AND ${where} LIMIT 1`)) ??
+    (await found(`SELECT program_id FROM customers WHERE click_id = ? AND ${where} LIMIT 1`));
+  const programId = (click ?? copy)?.program_id;
+  if (!programId) return "not_found";
+  if (scope.programId && scope.programId !== programId) return "other_program";
+  const erase = (sql: string) => db.prepare(sql).bind(clickId, scope.orgId, scope.envMode, programId);
+  await db.batch([
+    erase(`UPDATE attributed_clicks SET ${ERASED_CLICK_COLUMNS} WHERE id = ? AND ${where} AND +program_id = ?`),
+    erase(
+      `UPDATE fraud_flags SET evidence_json = json_remove(evidence_json, '$.landingUrl', '$.referrerDomain')
+       WHERE conversion_id IN (SELECT id FROM conversions WHERE click_id = ? AND ${where} AND +program_id = ?) AND json_valid(evidence_json)`,
+    ),
+    erase(`UPDATE conversions SET click_evidence_json = NULL WHERE click_id = ? AND ${where} AND +program_id = ?`),
+    erase(`UPDATE customers SET sub1 = NULL, sub2 = NULL, sub3 = NULL, sub4 = NULL, sub5 = NULL WHERE click_id = ? AND ${where} AND +program_id = ?`),
+  ]);
+  return { programId, copied: Boolean(copy) };
 }
 
 /**

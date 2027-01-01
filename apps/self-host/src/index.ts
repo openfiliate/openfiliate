@@ -128,7 +128,8 @@ export class CommissionMaturationWorkflow extends WorkflowEntrypoint<SelfHostEnv
       const t0 = Date.now();
       const programs = await step.do("list-active-programs", async () => {
         if (event.payload?.programId) return [{ id: event.payload.programId }];
-        const res = await this.env.DB.prepare("SELECT id FROM programs WHERE org_id = 'org_default' AND status = 'active'").all<{ id: string }>();
+        // Paused and archived programs too: sales made before still become payable.
+        const res = await this.env.DB.prepare("SELECT id FROM programs WHERE org_id = 'org_default' AND status != 'draft'").all<{ id: string }>();
         return res.results;
       });
       await recordWorkflowRunStep(this.env.DB, runId, {
@@ -314,6 +315,7 @@ export class PartnerLifecycleWorkflow extends WorkflowEntrypoint<
               programId,
               affiliateId,
               code: normalizeCouponCode(`${loaded.aff.referral_handle.slice(0, 10)}20`),
+              generated: true,
               buyerDiscountLabel: "20% OFF",
             },
           );
@@ -343,17 +345,19 @@ export class PartnerLifecycleWorkflow extends WorkflowEntrypoint<
       await step.do("send-welcome-email", async () => {
         const ports = createSingleTenantPorts(this.env);
         const service = new OpenFiliateService(this.env, ports);
-        const referralUrl = await service.partnerReferralUrl(this.env.DB, "org_default", loaded.prog, loaded.aff, portalOrigin ?? "");
+        const portalUrl = await service.partnerPortalUrl("org_default", loaded.prog, { portalOrigin });
+        const referralUrl = await service.partnerReferralUrl(this.env.DB, "org_default", loaded.prog, loaded.aff, portalUrl);
         const mail = renderPartnerApprovedEmail(
           {
             brandName: loaded.prog.name,
-            portalUrl: portalOrigin ?? "",
+            portalUrl,
             locale: normalizeLocale(loaded.aff.preferred_locale),
           },
           { displayName: loaded.aff.display_name, referralUrl, couponCode, discountLabel: "20% OFF" },
         );
         await service.dispatchAndLogEmail(this.env.DB, {
           orgId: "org_default",
+          programId: loaded.prog.id,
           template: "partner.welcome_approved",
           to: loaded.aff.email,
           fromName: partnerSenderName(loaded.prog.name),
@@ -1324,8 +1328,10 @@ export default {
       const utcDate = new Date(now);
       const ports = createSingleTenantPorts(env);
       const service = new OpenFiliateService(env, ports);
+      // Paused and archived programs too: they earn nothing new, but what their partners already earned still
+      // matures and is paid on the schedule they were told.
       const programs = await env.DB.prepare(
-        "SELECT id FROM programs WHERE org_id = 'org_default' AND status = 'active'",
+        "SELECT id FROM programs WHERE org_id = 'org_default' AND status != 'draft'",
       ).all<{ id: string }>();
       const app = buildApp(env);
       await service.pruneApiRequestLogs(env.DB, now);

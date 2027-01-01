@@ -1,10 +1,12 @@
 import {
   createApiKey,
   createId,
+  effectiveBuyerDiscountLabel,
   fillTemplateCopy,
   findProgramTemplate,
   PROGRAM_TEMPLATES,
   programTemplateDefaults,
+  resolveBuyerDiscountEdit,
   sanitizeLandingPage,
   EMPTY_LANDING_PAGE,
   type OpenFiliatePorts,
@@ -12,7 +14,7 @@ import {
   appStoreOf,
 } from "@openfiliate/core";
 import type { ProgramRow } from "@openfiliate/db";
-import { hasActorPermission, type AuthenticatedActor } from "./auth.js";
+import { hasActorPermission, hasApiKeyScope, type AuthenticatedActor } from "./auth.js";
 import type { OpenFiliateService } from "./service.js";
 import { validateProgramSettings, validationErrorBody, type FieldError } from "./validation.js";
 
@@ -64,6 +66,9 @@ export interface CreateProgramInput {
   autoCouponTemplate?: string;
   defaultRateBps?: number;
   recurrenceMode?: "one_time" | "recurring_capped" | "recurring_lifetime";
+  /** `recurring_capped`: days from the customer's first payment (12 months = 350), whatever the billing period. */
+  maxRecurringDays?: number | null;
+  /** `recurring_capped`: a number of payments; with maxRecurringDays too, whichever comes first. */
   maxRecurringPayments?: number | null;
   branding?: Record<string, unknown>;
   /** Start from a program template (`GET /v1/program-templates`); fields sent here win over it. */
@@ -73,7 +78,14 @@ export interface CreateProgramInput {
   /** Flat default rules: amount per sale in minor units of the program currency. */
   defaultFlatAmountMinor?: number;
   payoutScheduleFrequency?: "manual" | "weekly" | "monthly_1st" | "instant_on_request";
+  /**
+   * Id of another program of this workspace whose payout setup the new one starts with: how partners are paid,
+   * the saved provider accounts, the schedule, the tax form rule and the payout threshold.
+   */
+  copyPayoutSetupFrom?: string;
+  /** Each approved partner gets their own promo code. Off unless set here or by the template. */
   autoIssueCouponOnApprove?: boolean;
+  /** Referred customers get a discount. Off unless set here, by a buyer discount below, or by the template. */
   doubleSidedEnabled?: boolean;
   buyerDiscountPercent?: number;
   buyerDiscountLabel?: string;
@@ -106,6 +118,9 @@ function validateCreateExtras(body: CreateProgramInput): FieldError[] {
   }
   if (body.payoutScheduleFrequency !== undefined && !SCHEDULES.includes(body.payoutScheduleFrequency)) {
     errors.push({ field: "payoutScheduleFrequency", message: `payoutScheduleFrequency must be one of: ${SCHEDULES.join(", ")}` });
+  }
+  if (body.copyPayoutSetupFrom !== undefined && body.copyPayoutSetupFrom !== null && (typeof body.copyPayoutSetupFrom !== "string" || !body.copyPayoutSetupFrom.trim())) {
+    errors.push({ field: "copyPayoutSetupFrom", message: "copyPayoutSetupFrom must be the id (prg_…) of another program in this workspace" });
   }
   for (const f of ["autoIssueCouponOnApprove", "doubleSidedEnabled"] as const) {
     if (body[f] !== undefined && typeof body[f] !== "boolean") errors.push({ field: f, message: `${f} must be true or false` });
@@ -158,9 +173,31 @@ export async function createProgram(
   const extraErrors = validateCreateExtras(body);
   const createErrors = [...validateProgramSettings(body, { partial: false }), ...extraErrors];
   if (createErrors.length > 0) return { ok: false, status: 400, body: validationErrorBody(createErrors) };
-  // Payout settings are a payouts:execute decision (as on the payout settings page).
+  // Payout settings are a payouts:execute decision (as on the payout settings page). "manual" pays nothing by
+  // itself, so anyone who may create the program may choose it.
   const canExecutePayouts = !opts.actor || hasActorPermission(opts.actor, "payouts:execute");
-  if (body.payoutScheduleFrequency !== undefined && !canExecutePayouts) {
+  const askedSchedule = body.payoutScheduleFrequency;
+  if (askedSchedule !== undefined && askedSchedule !== "manual" && !canExecutePayouts) {
+    const keyLacksScope = opts.actor?.actorType === "api_key" && !hasApiKeyScope(opts.actor.scopes, "payouts:execute");
+    const later = `To create the program now, leave payoutScheduleFrequency out or send "manual", and set the schedule later in payout settings.`;
+    return {
+      ok: false,
+      status: 403,
+      body: {
+        error: keyLacksScope
+          ? {
+              code: "insufficient_api_key_scope",
+              message: `This API key or sign-in doesn't have the 'payouts:execute' permission that the payout schedule "${askedSchedule}" needs. Use one that includes 'payouts:execute'. ${later}`,
+            }
+          : {
+              code: "forbidden_insufficient_role",
+              message: `Your role '${opts.actor?.role ?? ""}' doesn't include 'payouts:execute', which the payout schedule "${askedSchedule}" needs. ${later}`,
+            },
+      },
+    };
+  }
+
+  if (body.copyPayoutSetupFrom && !canExecutePayouts) {
     return {
       ok: false,
       status: 403,
@@ -168,7 +205,7 @@ export async function createProgram(
         error: {
           code: "forbidden_insufficient_role",
           message:
-            "Choosing a payout schedule (payoutScheduleFrequency) requires the payouts:execute permission. Leave it out to create the program; someone with payout rights can set the schedule in payout settings.",
+            "Copying a payout setup (copyPayoutSetupFrom) requires the payouts:execute permission. Leave it out to create the program; someone with payout rights can set up payouts in payout settings.",
         },
       },
     };
@@ -193,6 +230,23 @@ export async function createProgram(
     .replace(/-+$/g, "");
   if (!programSlug) {
     return { ok: false, status: 400, body: { error: { code: "invalid_request", message: "Program slug must contain letters or numbers" } } };
+  }
+  const payoutSource = body.copyPayoutSetupFrom
+    ? await db
+        .prepare(
+          `SELECT p.id, p.currency, p.min_payout_minor, c.execution_mode, c.schedule_frequency
+           FROM programs p LEFT JOIN payout_rail_configs c ON c.program_id = p.id AND c.org_id = p.org_id
+           WHERE p.id = ? AND +p.org_id = ?`,
+        )
+        .bind(body.copyPayoutSetupFrom.trim(), ctx.orgId)
+        .first<{ id: string; currency: string; min_payout_minor: number; execution_mode: PayoutExecutionMode | null; schedule_frequency: string | null }>()
+    : null;
+  if (body.copyPayoutSetupFrom && !payoutSource) {
+    return {
+      ok: false,
+      status: 400,
+      body: validationErrorBody([{ field: "copyPayoutSetupFrom", message: "No program with this id in this workspace to copy the payout setup from" }]),
+    };
   }
   const landingUrl = typeof body.primaryLandingUrl === "string" ? body.primaryLandingUrl.trim() : "";
   if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(landingUrl)) {
@@ -219,7 +273,10 @@ export async function createProgram(
   const flatAmountMinor = pick(body.defaultFlatAmountMinor, tpl?.defaultFlatAmountMinor ?? 0);
   const rateBps = pick(body.defaultRateBps, tpl?.defaultRateBps ?? 2000);
   const recurrenceMode = pick(body.recurrenceMode, tpl?.recurrenceMode ?? "recurring_lifetime");
-  const maxRecurring = body.maxRecurringPayments !== undefined ? body.maxRecurringPayments : (tpl?.maxRecurringPayments ?? null);
+  // A limit in the request replaces the template's, also when it counts the other thing.
+  const ownLimit = typeof body.maxRecurringDays === "number" || typeof body.maxRecurringPayments === "number";
+  const maxRecurringDays = body.maxRecurringDays !== undefined ? body.maxRecurringDays : ownLimit ? null : (tpl?.maxRecurringDays ?? null);
+  const maxRecurring = body.maxRecurringPayments !== undefined ? body.maxRecurringPayments : ownLimit ? null : (tpl?.maxRecurringPayments ?? null);
   const ruleErrors: FieldError[] = [];
   if (calcType === "flat" && !(flatAmountMinor > 0)) {
     ruleErrors.push({ field: "defaultFlatAmountMinor", message: "A flat commission needs defaultFlatAmountMinor above 0" });
@@ -227,11 +284,37 @@ export async function createProgram(
   if (calcType === "percentage" && !(rateBps > 0)) {
     ruleErrors.push({ field: "defaultRateBps", message: "A percentage commission needs defaultRateBps above 0 (basis points: 2000 = 20%)" });
   }
-  if (recurrenceMode === "recurring_capped" && !(typeof maxRecurring === "number" && maxRecurring >= 1)) {
-    ruleErrors.push({ field: "maxRecurringPayments", message: "recurrenceMode recurring_capped needs maxRecurringPayments (how many payments earn commission, 1 or more)" });
+  if (recurrenceMode === "recurring_capped" && maxRecurringDays === null && maxRecurring === null) {
+    ruleErrors.push({
+      field: "maxRecurringPayments",
+      message:
+        "recurrenceMode recurring_capped needs a limit: maxRecurringDays (days from the first payment; 12 months = 350) or maxRecurringPayments (how many payments earn commission)",
+    });
   }
   if (ruleErrors.length > 0) return { ok: false, status: 400, body: validationErrorBody(ruleErrors) };
-  const minPayoutMinor = pick(body.minPayoutMinor, tpl?.minPayoutMinor ?? 5000);
+  // A copied threshold is an amount, so it only carries over in the same currency.
+  const copiedMinPayout = payoutSource && payoutSource.currency.toUpperCase() === currency ? payoutSource.min_payout_minor : undefined;
+  const minPayoutMinor = pick(body.minPayoutMinor, copiedMinPayout ?? tpl?.minPayoutMinor ?? 5000);
+
+  // A discount for buyers, promo codes for every partner and a second partner level cost the merchant money, so a
+  // program has them only when the request or its template says so. The answer names what is on (`features`).
+  const asksForDiscount = (body.buyerDiscountPercent ?? 0) > 0 || Boolean(body.buyerDiscountLabel?.trim());
+  const twoSided = body.doubleSidedEnabled ?? (asksForDiscount || (body.buyerDiscountPercent !== 0 && (tpl?.doubleSidedEnabled ?? false)));
+  const discount = twoSided
+    ? resolveBuyerDiscountEdit(
+        tpl?.doubleSidedEnabled ? { buyer_discount_label: tpl.buyerDiscountLabel, buyer_discount_percent: tpl.buyerDiscountPercent } : null,
+        { buyerDiscountLabel: body.buyerDiscountLabel, buyerDiscountPercent: body.buyerDiscountPercent },
+      )
+    : { label: body.buyerDiscountLabel ?? "", percent: body.buyerDiscountPercent ?? 0 };
+  const buyerDiscount = { label: effectiveBuyerDiscountLabel(discount), percent: discount.percent };
+  const autoCoupons = pick(body.autoIssueCouponOnApprove, tpl?.autoIssueCouponOnApprove ?? false);
+  // Without a pattern of its own, a code promises the discount it gives and nothing else: MAYA20, or MAYA.
+  const couponTemplate = pick(body.autoCouponTemplate, tpl?.autoCouponTemplate ?? `{HANDLE}${twoSided && buyerDiscount.percent > 0 ? buyerDiscount.percent : ""}`);
+  const switchedOn = {
+    buyerDiscount: { enabled: twoSided, ...buyerDiscount },
+    automaticCoupons: autoCoupons ? { enabled: true, codeTemplate: couponTemplate } : { enabled: false },
+    partnerLevels: body.mlmEnabled ? 2 : 1,
+  };
 
   const now = Date.now();
   const id = createId("prg", now);
@@ -267,7 +350,7 @@ export async function createProgram(
       body.mlmEnabled ? 1 : 0,
       body.mlmTier2Mode ?? "revenue_bps",
       body.mlmTier2RateBps ?? 0,
-      pick(body.autoCouponTemplate, tpl?.autoCouponTemplate ?? "{HANDLE}20"),
+      couponTemplate,
       JSON.stringify(body.branding ?? { primaryColor: "#5b6f00" }),
       now,
       now,
@@ -302,8 +385,8 @@ export async function createProgram(
     .prepare(
       `INSERT INTO commission_rules (
          id, org_id, program_id, scope_type, priority, calc_type, initial_rate_bps, flat_amount_minor,
-         recurrence_mode, max_recurring_payments, active, created_at
-       ) VALUES (?, ?, ?, 'program_default', 100, ?, ?, ?, ?, ?, 1, ?)`,
+         recurrence_mode, max_recurring_days, max_recurring_payments, active, created_at
+       ) VALUES (?, ?, ?, 'program_default', 100, ?, ?, ?, ?, ?, ?, 1, ?)`,
     )
     .bind(
       ruleId,
@@ -313,21 +396,15 @@ export async function createProgram(
       calcType === "flat" ? 0 : rateBps,
       calcType === "flat" ? flatAmountMinor : 0,
       recurrenceMode,
+      recurrenceMode === "recurring_capped" ? maxRecurringDays : null,
       recurrenceMode === "one_time" ? null : maxRecurring,
       now,
     )
     .run();
 
-  // Coupon, two-sided offer and recruiting-page draft: only when a template or the request sets them,
-  // so a plain create keeps the program's usual defaults.
-  const wantsGuardrails =
-    Boolean(tpl) ||
-    body.autoIssueCouponOnApprove !== undefined ||
-    body.doubleSidedEnabled !== undefined ||
-    body.buyerDiscountPercent !== undefined ||
-    body.buyerDiscountLabel !== undefined ||
-    body.onboarding !== undefined;
-  if (wantsGuardrails) {
+  // Coupon, two-sided offer and recruiting-page draft. Always saved: a program without this row reads as one
+  // from before these were a choice, with all of them on.
+  {
     const ob = body.onboarding ?? {};
     const features = Array.isArray(ob.features) ? ob.features : (tpl?.onboarding.features ?? []);
     const heroTitle = typeof ob.heroTitle === "string" ? ob.heroTitle : (tpl?.onboarding.heroTitle ?? "");
@@ -341,21 +418,21 @@ export async function createProgram(
             features: features.map((f) => (typeof f === "string" ? fillTemplateCopy(f, programName) : "")),
           })
         : null;
-    const buyerPercent = pick(body.buyerDiscountPercent, tpl?.buyerDiscountPercent ?? 20);
     await db
       .prepare(
         `INSERT INTO program_guardrails
-           (program_id, org_id, double_sided_enabled, buyer_discount_label, buyer_discount_percent, auto_issue_coupon_on_approve, landing_page_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           (program_id, org_id, double_sided_enabled, buyer_discount_label, buyer_discount_percent, auto_issue_coupon_on_approve, mlm_max_tiers, landing_page_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(program_id) DO NOTHING`,
       )
       .bind(
         id,
         ctx.orgId,
-        pick(body.doubleSidedEnabled, tpl?.doubleSidedEnabled ?? true) ? 1 : 0,
-        pick(body.buyerDiscountLabel, tpl?.buyerDiscountLabel ?? "20% OFF") || (buyerPercent > 0 ? `${buyerPercent}% OFF` : ""),
-        buyerPercent,
-        pick(body.autoIssueCouponOnApprove, tpl?.autoIssueCouponOnApprove ?? true) ? 1 : 0,
+        twoSided ? 1 : 0,
+        buyerDiscount.label,
+        buyerDiscount.percent,
+        autoCoupons ? 1 : 0,
+        switchedOn.partnerLevels,
         landingDraft ? JSON.stringify(landingDraft) : null,
         now,
       )
@@ -366,10 +443,10 @@ export async function createProgram(
   // engine default until payouts are set up. A template only suggests a schedule: automatic payouts
   // are switched on only for a caller with payouts:execute on a plan that includes them (the same
   // checks as the payout settings page); otherwise payouts start as a CSV export.
-  const schedule = body.payoutScheduleFrequency ?? tpl?.payoutScheduleFrequency;
-  let payoutSettings: { executionMode: PayoutExecutionMode; scheduleFrequency: string; note?: string } | null = null;
+  const schedule = body.payoutScheduleFrequency ?? payoutSource?.schedule_frequency ?? tpl?.payoutScheduleFrequency;
+  let payoutSettings: { executionMode: PayoutExecutionMode; scheduleFrequency: string; copiedFrom?: string; note?: string } | null = null;
   if (schedule) {
-    let executionMode: PayoutExecutionMode = ports.payouts.mode;
+    let executionMode: PayoutExecutionMode = payoutSource?.execution_mode ?? ports.payouts.mode;
     let note: string | undefined;
     if (executionMode !== "manual_export") {
       if (!canExecutePayouts) {
@@ -391,7 +468,38 @@ export async function createProgram(
       )
       .bind(id, ctx.orgId, executionMode, schedule, minPayoutMinor, now)
       .run();
-    payoutSettings = { executionMode, scheduleFrequency: schedule, ...(note ? { note } : {}) };
+    if (payoutSource?.execution_mode) {
+      // Saved credentials are encrypted for the workspace, not for one program, so they are copied as they are.
+      // The new program gets its own webhook address.
+      await db.batch([
+        db
+          .prepare(
+            `UPDATE payout_rail_configs SET (schedule_day_of_month, require_verified_tax_form, stripe_secret_key_enc, stripe_key_kind, wise_api_token_enc,
+                    wise_profile_id, paypal_client_id, paypal_client_secret_enc, paypal_sandbox) =
+               (SELECT s.schedule_day_of_month, s.require_verified_tax_form, s.stripe_secret_key_enc, s.stripe_key_kind, s.wise_api_token_enc,
+                       s.wise_profile_id, s.paypal_client_id, s.paypal_client_secret_enc, s.paypal_sandbox
+                FROM payout_rail_configs s WHERE s.program_id = ?1 AND +s.org_id = ?2)
+             WHERE program_id = ?3 AND +org_id = ?2`,
+          )
+          .bind(payoutSource.id, ctx.orgId, id),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO payout_provider_webhooks
+               (program_id, org_id, webhook_token, stripe_webhook_secret_enc, wise_webhook_secret_enc, paypal_webhook_secret_enc,
+                usdc_api_key_enc, usdc_webhook_secret_enc, usdc_network, usdc_api_base, created_at, updated_at)
+             SELECT ?3, org_id, ?4, stripe_webhook_secret_enc, wise_webhook_secret_enc, paypal_webhook_secret_enc,
+                    usdc_api_key_enc, usdc_webhook_secret_enc, usdc_network, usdc_api_base, ?5, ?5
+             FROM payout_provider_webhooks WHERE program_id = ?1 AND +org_id = ?2`,
+          )
+          .bind(payoutSource.id, ctx.orgId, id, createId("pwh", now), now),
+      ]);
+    }
+    payoutSettings = {
+      executionMode,
+      scheduleFrequency: schedule,
+      ...(payoutSource?.execution_mode ? { copiedFrom: payoutSource.id } : {}),
+      ...(note ? { note } : {}),
+    };
   }
 
   // Live and test publishable keys for this program. A workspace nobody has claimed yet is test-only: its
@@ -423,7 +531,7 @@ export async function createProgram(
     "program.created",
     "program",
     id,
-    template ? { templateId: template.id } : undefined,
+    template || payoutSource ? { ...(template ? { templateId: template.id } : {}), ...(payoutSource ? { payoutSetupCopiedFrom: payoutSource.id } : {}) } : undefined,
   );
   const program = await db.prepare("SELECT * FROM programs WHERE id = ?").bind(id).first<ProgramRow>();
   return {
@@ -434,6 +542,7 @@ export async function createProgram(
       defaultGroupId: groupId,
       defaultRuleId: ruleId,
       keys: { live: pkLive?.fullKey ?? null, test: pkTest.fullKey },
+      features: switchedOn,
       ...(template ? { templateId: template.id } : {}),
       ...(payoutSettings ? { payoutSettings } : {}),
     },

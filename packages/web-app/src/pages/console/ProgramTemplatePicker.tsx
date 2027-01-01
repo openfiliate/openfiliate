@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { capDaysToMonths, commissionCapBody } from "@openfiliate/ui";
 import { apiFetch } from "../../lib/auth-client";
 import { useI18n } from "../../lib/i18n";
 
@@ -27,6 +28,7 @@ export interface ProgramTemplateDefaults {
   defaultFlatAmountMinor: number;
   recurrenceMode: TemplateRecurrence;
   maxRecurringPayments: number | null;
+  maxRecurringDays: number | null;
   payoutScheduleFrequency: TemplateSchedule;
   autoCouponTemplate: string;
   autoIssueCouponOnApprove: boolean;
@@ -47,7 +49,9 @@ export interface ProgramTemplateItem {
 /** The template settings shown (and editable) in the form. */
 export interface TemplateSettings {
   recurrenceMode: TemplateRecurrence;
-  maxRecurringPayments: number;
+  /** How long the commission is paid: a number of months from the first payment, or of payments. */
+  capUnit: "months" | "payments";
+  capCount: number;
   cookieWindowDays: number;
   holdWindowDays: number;
   payoutScheduleFrequency: TemplateSchedule;
@@ -73,7 +77,8 @@ export function settingsFromTemplate(tpl: ProgramTemplateItem, copy: { heroTitle
   const d = tpl.defaults;
   return {
     recurrenceMode: d.recurrenceMode,
-    maxRecurringPayments: d.maxRecurringPayments ?? 12,
+    capUnit: d.maxRecurringPayments && !d.maxRecurringDays ? "payments" : "months",
+    capCount: d.maxRecurringDays ? capDaysToMonths(d.maxRecurringDays) : (d.maxRecurringPayments ?? 12),
     cookieWindowDays: d.cookieWindowDays,
     holdWindowDays: d.holdWindowDays,
     payoutScheduleFrequency: d.payoutScheduleFrequency,
@@ -92,7 +97,10 @@ export function templateRequestFields(tpl: ProgramTemplateItem, s: TemplateSetti
   return {
     templateId: tpl.id,
     recurrenceMode: s.recurrenceMode,
-    maxRecurringPayments: s.recurrenceMode === "recurring_capped" ? clampInt(s.maxRecurringPayments, 1, 1200) : null,
+    ...commissionCapBody(
+      { recurrence: s.recurrenceMode, capUnit: s.capUnit, capCount: clampInt(s.capCount, 1, s.capUnit === "payments" ? 1200 : 120) },
+      { max_recurring_days: tpl.defaults.maxRecurringDays, max_recurring_payments: tpl.defaults.maxRecurringPayments },
+    ),
     cookieWindowDays: clampInt(s.cookieWindowDays, 1, 3650),
     holdWindowDays: clampInt(s.holdWindowDays, 0, 365),
     payoutScheduleFrequency: s.payoutScheduleFrequency,
@@ -198,25 +206,40 @@ export function TemplateSettingsFields({
             onChange={(e) => set("recurrenceMode", e.target.value as TemplateRecurrence)}
           >
             <option value="recurring_lifetime">{t("gapWins.tplDurLifetime", undefined, "Every payment, for as long as the customer pays")}</option>
-            <option value="recurring_capped">{t("gapWins.tplDurCapped", undefined, "The first payments only")}</option>
+            <option value="recurring_capped">{t("programsPage.recurLimited", undefined, "Payments for a limited time")}</option>
             <option value="one_time">{t("gapWins.tplDurOnce", undefined, "The first payment only")}</option>
           </select>
         </div>
         {settings.recurrenceMode === "recurring_capped" && (
           <div className="of-field">
             <label className="of-label" htmlFor={`${uid}-months`}>
-              {t("gapWins.tplDurMonths", undefined, "Number of payments")}
+              {settings.capUnit === "payments"
+                ? t("gapWins.tplDurMonths", undefined, "Number of payments")
+                : t("console.ruleCapMonths", undefined, "Number of months")}
             </label>
-            <input
-              id={`${uid}-months`}
-              className="of-input"
-              type="number"
-              min={1}
-              max={1200}
-              value={settings.maxRecurringPayments}
-              disabled={disabled}
-              onChange={(e) => set("maxRecurringPayments", num(e.target.value))}
-            />
+            <div className="of-row" style={{ gap: 6 }}>
+              <input
+                id={`${uid}-months`}
+                className="of-input"
+                type="number"
+                min={1}
+                max={settings.capUnit === "payments" ? 1200 : 120}
+                value={settings.capCount}
+                disabled={disabled}
+                onChange={(e) => set("capCount", num(e.target.value))}
+              />
+              <select
+                className="of-select"
+                style={{ width: "auto" }}
+                value={settings.capUnit}
+                disabled={disabled}
+                aria-label={t("programsPage.capUnitLabel", undefined, "Count the limit in")}
+                onChange={(e) => set("capUnit", e.target.value as TemplateSettings["capUnit"])}
+              >
+                <option value="months">{t("programsPage.capUnitMonths", undefined, "months")}</option>
+                <option value="payments">{t("programsPage.capUnitPayments", undefined, "payments")}</option>
+              </select>
+            </div>
           </div>
         )}
         <div className="of-field">

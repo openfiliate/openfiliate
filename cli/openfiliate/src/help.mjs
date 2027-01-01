@@ -208,13 +208,14 @@ Examples
 
 Detects Next.js, Remix, Nuxt, SvelteKit, Astro, React/Vue (Vite), Express/Fastify/Hono/Koa/NestJS,
 Django/Flask/FastAPI, Rails, Laravel/PHP, Go or plain HTML (and Stripe, Paddle, Lemon Squeezy, Polar,
-Shopify, RevenueCat, WooCommerce), asks which program to use when none is set, then shows the exact
+Shopify, RevenueCat, WooCommerce), picks the program (--program, then OPENFILIATE_PROGRAM_ID in the shell
+or in the project's env file, then the profile's default, otherwise it asks) and shows the exact
 tracker snippet, server conversion call, webhook verification and env vars. On approval (or --yes) it
 writes test keys to the env file — creating a test secret key for the project when it has none — and
 adds/refreshes the OpenFiliate block in AGENTS.md (between its markers, never duplicated).
 
 Usage
-  openfiliate init [--framework ID] [--dir DIR] [--yes] [--write] [--force] [--no-create-key] [--no-agents-md] [--env-file FILE]
+  openfiliate init [--program ID] [--framework ID] [--dir DIR] [--yes] [--write] [--force] [--no-create-key] [--no-agents-md] [--env-file FILE]
 
 Flags
   --yes          Write missing env entries without asking (existing values are never changed)
@@ -245,7 +246,7 @@ Examples
 
 Usage
   openfiliate webhooks list
-  openfiliate webhooks create --url URL [--events a,b] [--format openfiliate|standard] [--write-env] [--show-secret]
+  openfiliate webhooks create --url URL [--program ID|--all-programs] [--events a,b] [--format openfiliate|standard] [--write-env] [--show-secret]
   openfiliate webhooks delete <id> · rotate-secret <id> [--write-env] [--show-secret] · resume <id>
   openfiliate webhooks test <id>                    OpenFiliate sends a signed webhook.test to the endpoint
   openfiliate webhooks trigger [--endpoint ID]          Without --forward-to: same as test, for your one endpoint

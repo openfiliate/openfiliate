@@ -21,7 +21,8 @@ export interface SetupStatus {
 /**
  * How far a program's setup has got, step by step. One implementation for `GET /v1/setup-status`, the
  * CLI's `doctor` and the MCP `get_integration_status` tool, so a person and an agent see the same answer.
- * Without `programId` it describes the workspace's first program.
+ * `programId` is null only when the workspace has no program to describe: callers place a request that names
+ * none with `pickProgram` and ask which one when several fit.
  */
 export async function loadSetupStatus(
   db: D1Database,
@@ -29,12 +30,12 @@ export async function loadSetupStatus(
   ctx: TenantContext,
   programId: string | null,
 ): Promise<SetupStatus> {
-  const program = await db
-    .prepare(
-      "SELECT id, name, primary_landing_url FROM programs WHERE org_id = ? AND (? IS NULL OR id = ?) ORDER BY created_at ASC LIMIT 1",
-    )
-    .bind(ctx.orgId, programId, programId)
-    .first<{ id: string; name: string; primary_landing_url: string | null }>();
+  const program = programId
+    ? await db
+        .prepare("SELECT id, name, primary_landing_url FROM programs WHERE id = ? AND org_id = ? LIMIT 1")
+        .bind(programId, ctx.orgId)
+        .first<{ id: string; name: string; primary_landing_url: string | null }>()
+    : null;
   if (!program) {
     return {
       programId: null,

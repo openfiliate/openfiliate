@@ -229,7 +229,7 @@ describe("2. program templates", () => {
     expect(res.json.data.map((x: { id: string }) => x.id)).toEqual(PROGRAM_TEMPLATES.map((x) => x.id));
     const b2b = res.json.data.find((x: { id: string }) => x.id === "b2b_bounty");
     expect(b2b.defaults).toMatchObject({ defaultCalcType: "flat", defaultFlatAmountMinor: 500, recurrenceMode: "one_time" });
-    expect(describeProgramTemplate(PROGRAM_TEMPLATES[0]!).defaults).toMatchObject({ defaultRateBps: 2000, recurrenceMode: "recurring_capped", maxRecurringPayments: 12, minPayoutMinor: 5000 });
+    expect(describeProgramTemplate(PROGRAM_TEMPLATES[0]!).defaults).toMatchObject({ defaultRateBps: 2000, recurrenceMode: "recurring_capped", maxRecurringDays: 350, maxRecurringPayments: null, minPayoutMinor: 5000 });
   });
 
   it("creates a program from a template (request fields win), and rejects unknown templates", async () => {
@@ -243,8 +243,8 @@ describe("2. program templates", () => {
     expect(created.json.templateId).toBe("saas_recurring");
     const pid = created.json.data.id as string;
     expect(created.json.data).toMatchObject({ cookie_window_days: 45, hold_window_days: 30, min_payout_minor: 5000 });
-    const rule = await t.db.prepare("SELECT calc_type, initial_rate_bps, recurrence_mode, max_recurring_payments FROM commission_rules WHERE program_id = ?").bind(pid).first();
-    expect(rule).toEqual({ calc_type: "percentage", initial_rate_bps: 2000, recurrence_mode: "recurring_capped", max_recurring_payments: 12 });
+    const rule = await t.db.prepare("SELECT calc_type, initial_rate_bps, recurrence_mode, max_recurring_days, max_recurring_payments FROM commission_rules WHERE program_id = ?").bind(pid).first();
+    expect(rule).toEqual({ calc_type: "percentage", initial_rate_bps: 2000, recurrence_mode: "recurring_capped", max_recurring_days: 350, max_recurring_payments: null });
     const payout = await t.db.prepare("SELECT schedule_frequency, auto_settle_threshold_minor FROM payout_rail_configs WHERE program_id = ?").bind(pid).first();
     expect(payout).toEqual({ schedule_frequency: "monthly_1st", auto_settle_threshold_minor: 5000 });
     const g = await t.db.prepare("SELECT landing_page_json, auto_issue_coupon_on_approve FROM program_guardrails WHERE program_id = ?").bind(pid).first<{ landing_page_json: string; auto_issue_coupon_on_approve: number }>();
@@ -423,7 +423,7 @@ describe("4. review follow-ups", () => {
     // Attack: a programs:write-only key sets the payout schedule explicitly -> refused, nothing created.
     const explicit = await t.send("POST", "/v1/programs", { name: "Sched", primaryLandingUrl: "https://acme.io", payoutScheduleFrequency: "weekly" }, K);
     expect(explicit.status).toBe(403);
-    expect(explicit.json.error.code).toBe("forbidden_insufficient_role");
+    expect(explicit.json.error.code).toBe("insufficient_api_key_scope");
     expect(explicit.json.error.message).toContain("payouts:execute");
     expect(await t.db.prepare("SELECT 1 FROM programs WHERE name = 'Sched'").first()).toBeNull();
 
@@ -512,7 +512,7 @@ describe("4. review follow-ups", () => {
     expect(await field({ templateId: "b2b_bounty", defaultCalcType: "percentage" })).toEqual([400, "defaultRateBps"]);
     expect(await field({ templateId: "b2b_bounty", defaultFlatAmountMinor: 0 })).toEqual([400, "defaultFlatAmountMinor"]);
     expect(await field({ recurrenceMode: "recurring_capped" })).toEqual([400, "maxRecurringPayments"]);
-    expect(await field({ templateId: "saas_recurring", maxRecurringPayments: null })).toEqual([400, "maxRecurringPayments"]);
+    expect(await field({ templateId: "saas_recurring", maxRecurringDays: null })).toEqual([400, "maxRecurringPayments"]);
     expect(await t.db.prepare("SELECT COUNT(*) AS n FROM programs").first()).toEqual({ n: 0 });
     // Legitimate merges still work.
     expect((await t.send("POST", "/v1/programs", { name: "Ok1", primaryLandingUrl: "https://acme.io", templateId: "b2b_bounty", defaultCalcType: "percentage", defaultRateBps: 1500 })).status).toBe(201);

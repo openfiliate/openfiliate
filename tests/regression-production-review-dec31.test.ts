@@ -286,7 +286,7 @@ describe("programs whose landing page is an app store page", () => {
     const h = await harness();
     const { OpenFiliateService } = await import("../packages/api-engine/src/service.js");
     const events = vi.spyOn(OpenFiliateService.prototype, "emitOutboundEvent");
-    const prg = await h.call("/v1/programs", { body: { name: "Appy", primaryLandingUrl: APP_STORE } });
+    const prg = await h.call("/v1/programs", { body: { name: "Appy", primaryLandingUrl: APP_STORE, autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 } });
     expect(prg.status).toBe(201);
     const programId = prg.json.data.id as string;
     expect(prg.json.data.ios_app_store_url).toBe(APP_STORE);

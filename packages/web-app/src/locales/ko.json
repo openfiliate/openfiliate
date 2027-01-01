@@ -38,7 +38,6 @@
     "tplSettingsTitle": "템플릿 설정: 프로그램을 만들기 전에 무엇이든 변경할 수 있습니다",
     "tplDuration": "커미션 지급 대상",
     "tplDurLifetime": "고객이 결제하는 동안 모든 결제",
-    "tplDurCapped": "처음 몇 번의 결제만",
     "tplDurOnce": "첫 결제만",
     "tplDurMonths": "결제 횟수",
     "tplCookie": "클릭 유효 기간(일)",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "이 사용자 지정 도메인을 제거할까요? 해당 도메인의 링크, 포털, 추적이 즉시 중단됩니다.",
     "disconnectIntegration": "이 연동을 해제할까요? 동기화가 즉시 중단됩니다.",
     "unbanReason": "이 파트너는 사기로 차단되었습니다. 차단을 해제하는 이유는 무엇인가요? (감사 로그에 기록됩니다)",
-    "settleOpenRequestsAmount": "열린 요청 {{count}}건, 총 {{amount}}을(를) 지금 지급할까요? 각 파트너의 지급 계좌로 송금되며, 보낸 후에는 되돌릴 수 없어요."
+    "settleOpenRequestsAmount": "열린 요청 {{count}}건, 총 {{amount}}을(를) 지금 지급할까요? 각 파트너의 지급 계좌로 송금되며, 보낸 후에는 되돌릴 수 없어요.",
+    "pauseProgram": "{{program}}을(를) 일시 중지할까요? 파트너에게 이메일이 발송되며, 다시 켤 때까지 새 클릭과 고객은 실적으로 인정되지 않습니다. 이미 적립된 커미션은 계속 지급됩니다.",
+    "archiveProgram": "{{program}}을(를) 보관할까요? 파트너에게 프로그램 종료 이메일이 발송되며, 링크와 코드로 새 고객이 인정되지 않습니다. 이미 적립된 커미션은 계속 지급됩니다."
   },
   "table": {
     "filterPlaceholder": "행 필터…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "{{email}} 초대 취소",
     "cancelInvite": "초대 취소",
     "partnersEmptyTitle": "첫 파트너를 추가하세요",
-    "partnersEmptyBody": "이메일을 붙여 넣으면 초대해 드려요. 파트너마다 추천 링크, 프로모션 코드, 전용 포털이 제공돼요.",
+    "partnersEmptyBody": "이메일을 붙여 넣으면 초대해 드려요. 파트너마다 추천 링크와 전용 포털이 제공돼요.",
     "emptySignupHint": "파트너가 직접 신청할 수도 있어요:",
     "copySignupLinkLower": "가입 링크 복사",
     "filterByStatus": "상태별 필터",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "개월",
     "capUnitPayments": "회 결제",
     "capPaymentsAria": "결제 횟수",
+    "exactDays": "{{text}}({{count}}일)",
+    "exactDaysHelp": "{{count}}일로 저장되어 있습니다. 개월 수를 바꾸지 않으면 그대로 유지됩니다.",
     "ruleRecurPayments": "{{payments}}회 결제까지",
     "rulePaymentsShort": "{{payments}}회",
     "reviewLabel": "커미션 승인",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "지난 30일 동안 연결된 결제 서비스에서 받은 이벤트가 없습니다.",
     "health_sales_not_recorded_warn": "결제 서비스에서 보낸 일부 이벤트가 기록되지 않았습니다({{value}}). 결제 서비스를 연결한 화면의 최근 이벤트 목록에서 찾아 표시된 원인을 해결한 뒤 다시 처리하세요.",
     "healthNoData": "아직 확인할 내용이 없습니다. 클릭, 가입, 판매가 들어오면 표시됩니다.",
-    "healthWaiting": "아직 데이터가 없습니다."
+    "healthWaiting": "아직 데이터가 없습니다.",
+    "health_clicks_on_other_sites_title": "클릭이 이 프로그램의 웹사이트로 연결됨",
+    "health_clicks_on_other_sites_ok": "모든 클릭이 이 프로그램의 웹사이트로 연결되었습니다.",
+    "health_clicks_on_other_sites_info": "클릭의 {{value}}이(가) 어떤 프로그램에도 설정되지 않은 웹사이트로 연결되었습니다.",
+    "health_clicks_on_other_sites_warn": "클릭의 {{value}}이(가) 다른 프로그램의 사이트를 포함한 다른 웹사이트로 연결되었습니다. 각 사이트가 해당 프로그램의 추적 코드를 사용하는지 확인하세요."
   },
   "reviewReasons": {
     "manual_review": "승인 대기 중(프로그램 설정)",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "클릭 후 몇 초 만에 구매(쿠키 스터핑 가능성)",
     "paid_search_brand_bidding": "파트너가 검색 광고에서 브랜드 키워드에 입찰",
     "paid_social_ad_click": "약관에서 금지한 유료 소셜 광고에서 유입",
-    "shared_payout_destination": "다른 파트너와 지급 계좌를 공유"
+    "shared_payout_destination": "다른 파트너와 지급 계좌를 공유",
+    "banned_in_another_program": "다른 프로그램에서 차단한 파트너입니다"
+  },
+  "brandPage": {
+    "logo": "로고 주소(선택 사항)",
+    "logoHint": "웹사이트에 있는 정사각형 이미지(https://로 시작). 없으면 파트너에게 이니셜이 표시됩니다.",
+    "supportEmail": "파트너 지원 이메일(선택 사항)",
+    "supportEmailHint": "이 프로그램의 파트너 포털에 표시됩니다."
   }
 }

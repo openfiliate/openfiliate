@@ -107,6 +107,7 @@ import {
   PROGRAM_TEMPLATES,
   portalSessionRevoked,
   CHANNEL_RULES_VERSION,
+  statedCountryCode,
   visitorNeedsConsent,
   classifyDevice,
   classifyTrafficChannel,
@@ -131,7 +132,11 @@ import {
   type CommissionRuleRow,
   type CouponRow,
   type ProgramRow,
+  pickProgram,
+  programPickProblem,
   SHARE_SLUG_SQL,
+  couponCodeInOtherProgram,
+  otherProgramCodeMessage,
 } from "@openfiliate/db";
 import { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
 import { findRecentDuplicateClick } from "./click-dedupe.js";
@@ -232,9 +237,10 @@ import {
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
+import { loadReportPrograms, reportCurrency } from "./analytics-store.js";
 import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug } from "./short-slugs.js";
 import { loadSetupStatus } from "./setup-status.js";
-import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
+import { fillBodyProgram, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
 
 export interface GatewayDomainRouteContext {
   domainProgramId?: string | null;
@@ -421,6 +427,38 @@ export async function browserEmailUsable(
     .bind(input.clickId, orgId, input.externalId)
     .first<{ n: number }>();
   return (used?.n ?? 0) < BROWSER_EMAILS_PER_CLICK;
+}
+
+/** Codes that work right now, when there are any: a retired twin in another program doesn't make a code unclear. */
+function usableCodeRows<T extends { status: string; affiliate_status: string; program_status: string }>(rows: T[]): T[] {
+  const usable = rows.filter((r) => r.status === "active" && r.affiliate_status === "active" && r.program_status === "active");
+  return usable.length > 0 ? usable : rows.slice(0, 1);
+}
+
+/** The page an SDK call was made from: the landing URL it reports, else the browser's own headers. */
+function sdkCallSite(req: Request, landingUrl?: unknown): string | null {
+  if (typeof landingUrl === "string" && /^https?:\/\//i.test(landingUrl)) return landingUrl;
+  return req.headers.get("Origin") || req.headers.get("Referer");
+}
+
+/**
+ * A handle, code or customer id can exist in several programs of a workspace (one per brand), and a call made
+ * with a workspace-wide key may not say which one it means. Picks from `rows` (best match first) the one of the
+ * only program that has it, else of the program whose site the call came from, and otherwise answers
+ * `program_required` instead of crediting whichever brand comes first.
+ */
+async function rowOfOneProgram<T extends { program_id: string }>(
+  db: D1Database,
+  orgId: string,
+  rows: T[],
+  site: string | null,
+): Promise<{ row: T | null; problem: { status: 400; error: ReturnType<typeof programPickProblem>["error"] } | null }> {
+  const ids = new Set(rows.map((r) => r.program_id));
+  if (ids.size <= 1) return { row: rows[0] ?? null, problem: null };
+  const { program } = await pickProgram(db, orgId, { site });
+  const row = program ? rows.find((r) => r.program_id === program.id) : undefined;
+  if (row) return { row, problem: null };
+  return { row: null, problem: { status: 400, error: programPickProblem({ program: null, reason: "program_required", choices: [] }).error } };
 }
 
 export async function signedIdentifyProblem(
@@ -814,6 +852,9 @@ export function toProblemDetails(error: Record<string, unknown>, status: number,
     ...(fieldErrors ? { errors: fieldErrors } : {}),
   };
 }
+
+/** How long ago a sale sent to `POST /v1/conversions` may have been paid (`paidAt`). Older history is imported. */
+const CONVERSION_PAID_AT_MAX_AGE_DAYS = 365;
 
 /** Error codes that mean "this credential lacks a scope" (engine keys and Cloud OAuth tokens). */
 export const REST_SCOPE_ERROR_CODES = new Set(["insufficient_api_key_scope", "forbidden_insufficient_scope", "insufficient_scope"]);
@@ -1574,10 +1615,47 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
   const isDefaultSharedOrg = (orgId: string) => orgId === "org_default" || Boolean(options.isDefaultSharedOrg?.(orgId));
 
+  /**
+   * The program a partner-portal request belongs to because of its address: a custom domain bound to one
+   * program serves that program only (the host signs which one). Null on every shared address.
+   */
+  const boundPortalProgram = async (req: Request): Promise<string | null> => {
+    const gateway = options.resolveGatewayDomainContext ? await options.resolveGatewayDomainContext(req) : null;
+    return gateway?.domainProgramId?.trim() || null;
+  };
+  // On such a domain a session for another program doesn't count: the request goes on as if signed out.
+  app.use("/portal/api/*", async (c, next) => {
+    const bound = await boundPortalProgram(c.req.raw);
+    if (!bound) return next();
+    const bearer = c.req.header("Authorization")?.replace(/^Bearer\s+/i, "").trim() || null;
+    const cookieTokens = ["__Host-of_portal_sess", "of_portal_sess"].map((name) => readCookieValue(c.req.raw, name));
+    const secretRes = requireSigningSecret(options.getBindings(c.req.raw).SIGNING_SECRET, c.req.raw);
+    if (!secretRes.ok || (!bearer && !cookieTokens.some(Boolean))) return next();
+    const belongsElsewhere = async (token: string | null): Promise<boolean> => {
+      if (!token) return false;
+      const claims = await verifyPayloadToken<PortalAuthClaims>(token, secretRes.secret, { expectedScope: "portal_session" }).catch(() => null);
+      return Boolean(claims && claims.programId !== bound);
+    };
+    const dropBearer = await belongsElsewhere(bearer);
+    const dropCookie = (await Promise.all(cookieTokens.map(belongsElsewhere))).some(Boolean);
+    if (dropBearer || dropCookie) {
+      const headers = new Headers(c.req.raw.headers);
+      if (dropBearer) headers.delete("Authorization");
+      if (dropCookie) {
+        const kept = (headers.get("Cookie") ?? "").split(";").filter((part) => !/^\s*(__Host-)?of_portal_sess=/.test(part));
+        if (kept.length) headers.set("Cookie", kept.join(";").trim());
+        else headers.delete("Cookie");
+      }
+      c.req.raw = new Request(c.req.raw, { headers });
+    }
+    return next();
+  });
+
   // Register Auth/RBAC middleware, API Keys, Signed Client Conversions, Groups, Bonuses,
   // Triggers, Announcements, Emails, Reports/CSV, and Affiliate Portal Self-Service!
   registerExtendedRoutes(app, {
     initRequest,
+    boundPortalProgram,
     externalAuthVerifier: options.externalAuthVerifier,
     isDefaultSharedOrg,
     multiTenant: options.multiTenant === true,
@@ -1864,12 +1942,14 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     // codes of different workspaces can collide: the globally unique program id picks the program,
     // and the redirect still only goes to that program's own landing URL.
     const pathProgramId = c.req.param("program")?.trim() || null;
+    // Without a program in the path, a domain given to one program only opens that program's codes. A path that
+    // names another program of the workspace still opens: links were once made on any brand's domain.
     const domainProgramId = pathProgramId ?? (gatewayCtx?.domainProgramId?.trim() || null);
     const scopeToOrg = !pathProgramId || Boolean(c.req.header("X-OpenFiliate-Org")) || !isDefaultSharedOrg(ctx.orgId);
     const now = Date.now();
-    const row =
+    const rows =
       code.length >= 3 && code.length <= 24
-        ? await db
+        ? (await db
             .prepare(
               `SELECT c.code, c.buyer_discount_label, p.id AS program_id, p.name AS program_name, p.primary_landing_url,
                       p.ios_app_store_url, p.android_play_store_url, p.branding_json, a.display_name AS partner_name,
@@ -1881,10 +1961,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
                WHERE (? = 0 OR c.org_id = ?) AND c.env_mode = 'live' AND c.code = ? AND (? IS NULL OR c.program_id = ?)
                  AND COALESCE(c.is_safelink, 0) = 0
                ORDER BY usable DESC
-               LIMIT 1`,
+               LIMIT 2`,
             )
             .bind(now, scopeToOrg ? 1 : 0, ctx.orgId, code, domainProgramId, domainProgramId)
-            .first<{
+            .all<{
               code: string;
               buyer_discount_label: string | null;
               program_id: string;
@@ -1895,8 +1975,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               branding_json: string | null;
               partner_name: string;
               usable: number;
-            }>()
-        : null;
+            }>()).results
+        : [];
+    // The same code working in two brands (made before codes were unique in a workspace): a domain that isn't
+    // bound to either can't say whose shop was meant, so it opens neither.
+    const row = rows[1]?.usable && rows[1].program_id !== rows[0]!.program_id ? null : (rows[0] ?? null);
     const safe = row ? isSafePublicHttpUrl(row.primary_landing_url, { allowLocalhost: true }) : null;
     c.header("X-Robots-Tag", "noindex, nofollow");
     c.header("Cache-Control", "no-store");
@@ -1992,6 +2075,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .first<ResolvedLinkRow>();
     }
 
+    // The domain's own program goes first. A slug of another brand in the same workspace still opens that brand's
+    // page: links used to be made on any of the workspace's domains, and the ones already shared must keep working.
     if (!link) {
       link = await db
         .prepare(
@@ -2007,7 +2092,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .first<ResolvedLinkRow>();
     }
 
-    if (!link && !hasExplicitOrg && isDefaultSharedOrg(ctx.orgId)) {
+    if (!link && !domainProgramId && !hasExplicitOrg && isDefaultSharedOrg(ctx.orgId)) {
       link = await db
         .prepare(
           `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
@@ -2401,7 +2486,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
 
     // Resolve either modern referral_handle OR legacy Tapfiliate `external_legacy_id` (?tap_s=...)
-    const aff = await db
+    type ClickPartnerRow = AffiliateRow & {
+      cookie_window_days: number;
+      attribution_model: "last_touch" | "first_touch";
+      prog_id: string;
+      program_status: string;
+    };
+    const handleRows = await db
       .prepare(
         `SELECT a.*, p.cookie_window_days, p.attribution_model, p.consent_policy, p.id as prog_id, p.status as program_status
          FROM affiliates a
@@ -2412,17 +2503,18 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
          ORDER BY CASE WHEN p.status = 'active' THEN 0 ELSE 1 END,
                   CASE WHEN LOWER(a.referral_handle) = LOWER(?) THEN 0 ELSE 1 END,
                   a.created_at DESC
-         LIMIT 1`,
+         LIMIT 50`,
       )
       .bind(ctx.orgId, ctx.envMode, effectiveProgramId, effectiveProgramId, handle, handle, handle)
-      .first<
-        AffiliateRow & {
-          cookie_window_days: number;
-          attribution_model: "last_touch" | "first_touch";
-          prog_id: string;
-          program_status: string;
-        }
-      >();
+      .all<ClickPartnerRow>();
+    const activeRows = handleRows.results.filter((r) => r.program_status === "active");
+    const { row: aff, problem: affProblem } = await rowOfOneProgram(
+      db,
+      ctx.orgId,
+      activeRows.length > 0 ? activeRows : handleRows.results.slice(0, 1),
+      sdkCallSite(c.req.raw, body.landingUrl),
+    );
+    if (affProblem) return c.json({ error: affProblem.error }, affProblem.status);
 
     if (!aff) {
       if (effectiveProgramId) {
@@ -2442,8 +2534,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     const now = Date.now();
     const expiresAt = now + aff.cookie_window_days * 86_400_000;
-    const countryCode = c.req.header("cf-ipcountry") ?? null;
     const isSecretKeyS2s = sdkAuth.keyType === "secret";
+    // A server's own location says nothing about its visitor: with a secret key only the body counts.
+    const countryCode = isSecretKeyS2s ? statedCountryCode(body.visitorCountry) : (c.req.header("cf-ipcountry") ?? null);
     const forwardedIp = isSecretKeyS2s ? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() : undefined;
     const ipSubnet = extractIpSubnet(forwardedIp || c.req.header("cf-connecting-ip"));
     // The request address lets the shipped local-dev secret work on localhost only (never in production).
@@ -2572,7 +2665,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       // Privacy by default (consent_policy "auto"): this visitor's browser stores nothing until consent.
       // A server forwarding the click (secret key) says where the visitor is with visitorCountry.
       ...((aff as { consent_policy?: string | null }).consent_policy === "auto" &&
-      visitorNeedsConsent(isSecretKeyS2s ? (typeof body.visitorCountry === "string" ? body.visitorCountry : null) : c.req.header("cf-ipcountry"))
+      visitorNeedsConsent(countryCode)
         ? { consentRequired: true }
         : {}),
       affiliateId: aff.id,
@@ -2649,6 +2742,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             landingUrl: c.req.query("landingUrl"),
             referrer: c.req.query("referrer") ?? null,
             sub1: c.req.query("sub1") ?? null,
+            visitorCountry: c.req.query("visitorCountry") ?? null,
           }
         : ((await (c.req.json() as Promise<Record<string, unknown>>).catch(() => ({}))) as {
             programId?: string;
@@ -2656,6 +2750,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             landingUrl?: string;
             referrer?: string | null;
             sub1?: string | null;
+            /** Codes checked by a server: the visitor's country (ISO alpha-2) for the consent policy. */
+            visitorCountry?: string | null;
           }),
     );
 
@@ -2674,28 +2770,33 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
 
     const now = Date.now();
-    const coupon = await db
-      .prepare(
-        `SELECT c.*, a.display_name as affiliate_name, a.referral_handle, a.status as affiliate_status,
-                p.cookie_window_days, p.attribution_model, p.status as program_status
-         FROM coupons c
-         JOIN affiliates a ON a.id = c.affiliate_id
-         JOIN programs p ON p.id = c.program_id
-         WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
-           AND (? IS NULL OR c.program_id = ?)
-         LIMIT 1`,
-      )
-      .bind(ctx.orgId, ctx.envMode, code, effectiveProgramId, effectiveProgramId)
-      .first<
-        CouponRow & {
-          affiliate_name: string;
-          referral_handle: string;
-          affiliate_status: string;
-          cookie_window_days: number;
-          attribution_model: "last_touch" | "first_touch";
-          program_status: string;
-        }
-      >();
+    const codeRows = (
+      await db
+        .prepare(
+          `SELECT c.*, a.display_name as affiliate_name, a.referral_handle, a.status as affiliate_status,
+                  p.cookie_window_days, p.attribution_model, p.consent_policy, p.status as program_status
+           FROM coupons c
+           JOIN affiliates a ON a.id = c.affiliate_id
+           JOIN programs p ON p.id = c.program_id
+           WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
+             AND (? IS NULL OR c.program_id = ?)
+           LIMIT 50`,
+        )
+        .bind(ctx.orgId, ctx.envMode, code, effectiveProgramId, effectiveProgramId)
+        .all<
+          CouponRow & {
+            affiliate_name: string;
+            referral_handle: string;
+            affiliate_status: string;
+            cookie_window_days: number;
+            attribution_model: "last_touch" | "first_touch";
+            consent_policy: string | null;
+            program_status: string;
+          }
+        >()
+    ).results;
+    const { row: coupon, problem: couponProblem } = await rowOfOneProgram(db, ctx.orgId, usableCodeRows(codeRows), sdkCallSite(c.req.raw, body.landingUrl));
+    if (couponProblem) return c.json({ valid: false, code, reason: couponProblem.error.code, error: couponProblem.error }, couponProblem.status);
 
     const targetValProgramId =
       coupon?.program_id ??
@@ -2777,6 +2878,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
     }
 
+    // Where the visitor is: a server with a secret key states it, a browser's own request shows it.
+    const countryCode = sdkAuth.keyType === "secret" ? statedCountryCode(body.visitorCountry) : (c.req.header("cf-ipcountry") ?? null);
     let clickId: string | null = null;
     if (c.req.method !== "GET" && body.landingUrl) {
       clickId = createId("clk", now);
@@ -2793,8 +2896,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       await db
         .prepare(
           `INSERT INTO attributed_clicks
-           (id, org_id, program_id, env_mode, affiliate_id, sub1, landing_url, referrer_domain, ip_subnet_hash, clicked_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, org_id, program_id, env_mode, affiliate_id, sub1, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           clickId,
@@ -2805,6 +2908,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           body.sub1 ?? `coupon:${coupon.code}`,
           clickLandingUrl(body.landingUrl),
           refDomain,
+          countryCode,
           valIpHash,
           now,
           expiresAt,
@@ -2841,6 +2945,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       cookieWindowDays: coupon.cookie_window_days,
       attributionModel: coupon.attribution_model,
       clickId,
+      // As on clicks: this visitor's browser stores neither the code nor the click until consent.
+      ...(coupon.consent_policy === "auto" && visitorNeedsConsent(countryCode) ? { consentRequired: true } : {}),
       affiliate: {
         id: coupon.affiliate_id,
         displayName: coupon.affiliate_name,
@@ -2910,26 +3016,31 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
     }
 
-    const coupon = await db
-      .prepare(
-        `SELECT c.*, a.display_name as affiliate_name, a.status as affiliate_status,
-                p.allow_reattribution_after_churn_days, p.status as program_status
-         FROM coupons c
-         JOIN affiliates a ON a.id = c.affiliate_id
-         JOIN programs p ON p.id = c.program_id
-         WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
-           AND (? IS NULL OR c.program_id = ?)
-         LIMIT 1`,
-      )
-      .bind(ctx.orgId, ctx.envMode, code, effectiveProgramId, effectiveProgramId)
-      .first<
-        CouponRow & {
-          affiliate_name: string;
-          affiliate_status: string;
-          allow_reattribution_after_churn_days: number | null;
-          program_status: string;
-        }
-      >();
+    const codeRows = (
+      await db
+        .prepare(
+          `SELECT c.*, a.display_name as affiliate_name, a.status as affiliate_status,
+                  p.allow_reattribution_after_churn_days, p.consent_policy, p.status as program_status
+           FROM coupons c
+           JOIN affiliates a ON a.id = c.affiliate_id
+           JOIN programs p ON p.id = c.program_id
+           WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
+             AND (? IS NULL OR c.program_id = ?)
+           LIMIT 50`,
+        )
+        .bind(ctx.orgId, ctx.envMode, code, effectiveProgramId, effectiveProgramId)
+        .all<
+          CouponRow & {
+            affiliate_name: string;
+            affiliate_status: string;
+            allow_reattribution_after_churn_days: number | null;
+            consent_policy: string | null;
+            program_status: string;
+          }
+        >()
+    ).results;
+    const { row: coupon, problem: couponProblem } = await rowOfOneProgram(db, ctx.orgId, usableCodeRows(codeRows), sdkCallSite(c.req.raw));
+    if (couponProblem) return c.json({ valid: false, reason: couponProblem.error.code, error: couponProblem.error }, couponProblem.status);
 
     // A redemption binds the customer to the code's partner: programs that require signed identify
     // require it here too (browser calls only; the brand's server with a secret key is trusted).
@@ -3268,6 +3379,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     return c.json({
       valid: true,
+      // Browsers only, as on clicks: the code isn't stored there until consent.
+      ...(sdkAuth.keyType !== "secret" && coupon.consent_policy === "auto" && visitorNeedsConsent(c.req.raw.headers.get("cf-ipcountry"))
+        ? { consentRequired: true }
+        : {}),
       redemptionId: createId("rdm", now),
       couponId: coupon.id,
       code: coupon.code,
@@ -3358,21 +3473,23 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     let programId = sdkAuth.programId ?? body.programId ?? null;
     const now = Date.now();
-    const cpn = body.couponCode
-      ? await db
-          .prepare(
-            `SELECT c.* FROM coupons c
-             JOIN affiliates a ON a.id = c.affiliate_id
-             WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
-               AND (? IS NULL OR c.program_id = ?)
-               AND c.status = 'active' AND a.status = 'active'
-               AND (c.expires_at IS NULL OR c.expires_at >= ?)
-               AND (c.max_redemptions IS NULL OR c.redeemed_count < c.max_redemptions)
-             LIMIT 1`,
-          )
-          .bind(ctx.orgId, ctx.envMode, normalizeCouponCode(body.couponCode), programId, programId, now)
-          .first<CouponRow>()
-      : null;
+    const cpnRows = body.couponCode
+      ? (
+          await db
+            .prepare(
+              `SELECT c.* FROM coupons c
+               JOIN affiliates a ON a.id = c.affiliate_id
+               WHERE c.org_id = ? AND c.env_mode = ? AND c.code = ?
+                 AND (? IS NULL OR c.program_id = ?)
+                 AND c.status = 'active' AND a.status = 'active'
+                 AND (c.expires_at IS NULL OR c.expires_at >= ?)
+                 AND (c.max_redemptions IS NULL OR c.redeemed_count < c.max_redemptions)
+               LIMIT 50`,
+            )
+            .bind(ctx.orgId, ctx.envMode, normalizeCouponCode(body.couponCode), programId, programId, now)
+            .all<CouponRow>()
+        ).results
+      : [];
 
     const findClick = (id: string) =>
       db
@@ -3415,6 +3532,19 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         (!sdkAuth.programId || sdkAuth.programId === first.program_id)
       ) {
         clk = first;
+      }
+    }
+    const callSite = sdkCallSite(c.req.raw);
+    let cpn: CouponRow | null = cpnRows.find((r) => r.program_id === clk?.program_id) ?? null;
+    if (!cpn && cpnRows.length > 0) {
+      const { row, problem } = await rowOfOneProgram(db, ctx.orgId, cpnRows, callSite);
+      if (problem) return c.json({ error: problem.error }, problem.status);
+      cpn = row;
+      // Brands on one root domain share the browser's cookies, so a code can be left over from another brand's
+      // site: on the site of the click's program, the click decides.
+      if (cpn && clk && !programId) {
+        const site = await pickProgram(db, ctx.orgId, { site: callSite });
+        if (site.program && site.via === "site" && site.program.id === clk.program_id) cpn = null;
       }
     }
     // Conversion paths: a sign-up (or lead) is a journey step; the browser's clicks become this
@@ -3487,23 +3617,20 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       if (problem) return c.json(problem, 401);
     }
     if (!programId) {
-      const fallbackExisting = await db
-        .prepare(
-          "SELECT id, program_id, affiliate_id, apple_app_account_token, client_apple_token_uuid, google_obfuscated_account_id, attribution_blocked FROM customers WHERE +org_id = ? AND +env_mode = ? AND external_id = ? ORDER BY created_at DESC LIMIT 1",
-        )
+      const known = await db
+        .prepare("SELECT program_id FROM customers WHERE +org_id = ? AND +env_mode = ? AND external_id = ? ORDER BY created_at DESC LIMIT 50")
         .bind(ctx.orgId, ctx.envMode, resolvedExternalId)
-        .first<{
-          id: string;
-          program_id: string;
-          affiliate_id: string;
-          apple_app_account_token: string | null;
-          client_apple_token_uuid: string | null;
-          google_obfuscated_account_id: string | null;
-          attribution_blocked: number;
-        }>();
-      if (!fallbackExisting) {
+        .all<{ program_id: string }>();
+      if (known.results.length === 0) return out({ attributed: false, customerId: null });
+      // Two brands can both have a user "42". Only the id ties this call to a customer, so the site has the say:
+      // on another program's site this is that brand's own visitor, not the customer found.
+      const site = await pickProgram(db, ctx.orgId, { site: callSite });
+      if (site.program && site.via === "site" && !known.results.some((r) => r.program_id === site.program.id)) {
         return out({ attributed: false, customerId: null });
       }
+      const { row: fallbackExisting, problem: whose } = await rowOfOneProgram(db, ctx.orgId, known.results, callSite);
+      if (whose) return c.json({ error: whose.error }, whose.status);
+      if (!fallbackExisting) return out({ attributed: false, customerId: null });
       programId = fallbackExisting.program_id;
       if (sdkAuth.keyType !== "secret") {
         const problem = await signedIdentifyProblem(db, bindings, c.req.raw, ctx.orgId, [programId], resolvedExternalId, body.identitySignature);
@@ -3776,16 +3903,20 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     let aff: AffiliateRow | null = null;
     let parentCoupon: CouponRow | null = null;
+    const callSite = sdkCallSite(c.req.raw);
     if (body.couponCode?.trim()) {
-      parentCoupon = await db
+      const codeRows = await db
         .prepare(
           `SELECT * FROM coupons
            WHERE org_id = ? AND env_mode = ? AND code = ? AND is_safelink = 0 AND status = 'active'
              AND (? IS NULL OR program_id = ?) AND ${USABLE_COUPON_SQL}
-           LIMIT 1`,
+           LIMIT 50`,
         )
         .bind(ctx.orgId, ctx.envMode, normalizeCouponCode(body.couponCode), effectiveProgramId, effectiveProgramId, Date.now())
-        .first<CouponRow>();
+        .all<CouponRow>();
+      const ofCode = await rowOfOneProgram(db, ctx.orgId, codeRows.results, callSite);
+      if (ofCode.problem) return c.json({ error: ofCode.problem.error }, ofCode.problem.status);
+      parentCoupon = ofCode.row;
       if (parentCoupon) {
         aff = await db
           .prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ? AND status = 'active'")
@@ -3794,15 +3925,18 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
     }
     if (!aff && body.handle?.trim()) {
-      aff = await db
+      const handleRows = await db
         .prepare(
           `SELECT * FROM affiliates
            WHERE org_id = ? AND env_mode = ? AND LOWER(referral_handle) = LOWER(?) AND status = 'active'
              AND (? IS NULL OR program_id = ?)
-           LIMIT 1`,
+           LIMIT 50`,
         )
         .bind(ctx.orgId, ctx.envMode, body.handle.trim(), effectiveProgramId, effectiveProgramId)
-        .first<AffiliateRow>();
+        .all<AffiliateRow>();
+      const ofHandle = await rowOfOneProgram(db, ctx.orgId, handleRows.results, callSite);
+      if (ofHandle.problem) return c.json({ error: ofHandle.problem.error }, ofHandle.problem.status);
+      aff = ofHandle.row;
       if (aff && !parentCoupon) {
         parentCoupon = await db
           .prepare(
@@ -3825,9 +3959,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.json({ error: { code: "partner_not_found", message: "Active partner or template coupon not found" } }, 404);
     }
     const mintProg = await db
-      .prepare("SELECT status FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT status, consent_policy FROM programs WHERE id = ? AND org_id = ?")
       .bind(aff.program_id, ctx.orgId)
-      .first<{ status: string }>();
+      .first<{ status: string; consent_policy: string | null }>();
     if (!mintProg || mintProg.status !== "active") {
       return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
     }
@@ -3911,6 +4045,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     return c.json(
       {
         valid: true,
+        ...(sdkAuth.keyType !== "secret" && mintProg.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry"))
+          ? { consentRequired: true }
+          : {}),
         code: minted.code,
         couponId: minted.id,
         isSafelink: true,
@@ -3973,23 +4110,28 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.json({ error: { code: "invalid_email", message: "Customer email is required to load referral widget" } }, 400);
     }
 
-    let program = sdkAuth.programId
+    let pickedProgramId = sdkAuth.programId ?? null;
+    if (!pickedProgramId && !body.programId) {
+      const pick = await pickProgram(db, ctx.orgId, { site: sdkCallSite(c.req.raw) });
+      if (!pick.program) {
+        if (pick.reason === "program_not_found") return c.json({ error: { code: "program_not_found", message: "No active referral program found" } }, 404);
+        const problem = programPickProblem(pick, { listChoices: sdkAuth.keyType === "secret" });
+        return c.json({ error: problem.error }, problem.status);
+      }
+      pickedProgramId = pick.program.id;
+    }
+    const program = pickedProgramId
       ? await db
           .prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?")
-          .bind(sdkAuth.programId, ctx.orgId)
+          .bind(pickedProgramId, ctx.orgId)
           .first<ProgramRow>()
-      : body.programId
-        ? await (async () => {
-            // The program ID is canonical; a slug still resolves, inside this workspace only.
-            const ref = await resolveProgramRef(db, body.programId, { orgId: ctx.orgId });
-            return ref
-              ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(ref.id, ctx.orgId).first<ProgramRow>()
-              : null;
-          })()
-        : await db
-            .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at ASC LIMIT 1")
-            .bind(ctx.orgId)
-            .first<ProgramRow>();
+      : await (async () => {
+          // The program ID is canonical; a slug still resolves, inside this workspace only.
+          const ref = await resolveProgramRef(db, body.programId, { orgId: ctx.orgId });
+          return ref
+            ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(ref.id, ctx.orgId).first<ProgramRow>()
+            : null;
+        })();
 
     if (!program) {
       return c.json({ error: { code: "program_not_found", message: "No active referral program found" } }, 404);
@@ -4309,7 +4451,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       : coupon?.code
         ? `Friends can use code <code>${escWidget(coupon.code)}</code>.`
         : "";
-    const portalSsoUrl = ssoToken ? `${origin}/portal?sso=${encodeURIComponent(ssoToken)}` : `${origin}/portal`;
+    const portalSsoUrl = withLinkParams(await service.partnerPortalUrl(ctx.orgId, program, { portalOrigin: origin }), { sso: ssoToken });
     const lockedMinor = bal.lockedMinor ?? 0;
     const totalEarnedMinor = bal.pendingMinor + bal.payableMinor + lockedMinor + bal.lifetimePaidMinor;
     const footerSummary = canMintPortalSso
@@ -4620,7 +4762,19 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
-    return c.json({ data: await loadSetupStatus(db, service, ctx, ctx.restrictedProgramId ?? requested ?? null) });
+    let programId = ctx.restrictedProgramId ?? (requested || null);
+    if (!programId) {
+      const pick = await pickProgram(db, ctx.orgId);
+      if (!pick.program && pick.reason === "program_required") {
+        const problem = programPickProblem(pick, { listChoices: true });
+        return c.json({ error: problem.error }, problem.status);
+      }
+      // No program yet is the first setup step, not an error.
+      programId = pick.program?.id ?? null;
+    }
+    const status = await loadSetupStatus(db, service, ctx, programId);
+    if (programId && !status.programId) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
+    return c.json({ data: status });
   });
 
   // Change many partners' status in one call. Each row goes through exactly the same rules as
@@ -4832,11 +4986,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const prog = await db.prepare("SELECT name FROM programs WHERE id = ?").bind(existing.program_id).first<{ name: string }>();
       if (!prog || !existing.email) return;
       const mail = renderPartnerStatusChangedEmail(
-        { brandName: prog.name, portalUrl: `${new URL(c.req.url).origin}/portal`, locale: existing.preferred_locale ?? null },
+        {
+          brandName: prog.name,
+          portalUrl: await service.partnerPortalUrl(ctx.orgId, { id: existing.program_id }, { portalOrigin: new URL(c.req.url).origin }),
+          locale: existing.preferred_locale ?? null,
+        },
         { displayName: existing.display_name, status: kind, reason },
       );
       await service
-        .dispatchAndLogEmail(db, { orgId: ctx.orgId, template: `partner.status_${kind}`, to: existing.email, fromName: partnerSenderName(prog.name), ...mail })
+        .dispatchAndLogEmail(db, { orgId: ctx.orgId, programId: existing.program_id, template: `partner.status_${kind}`, to: existing.email, fromName: partnerSenderName(prog.name), ...mail })
         .catch(() => {});
     };
     if ((body.status === "paused" || body.status === "rejected") && existing.status === body.status) {
@@ -4967,11 +5125,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         const reapplyDays = reapplyRow?.reapply_cooldown_days ?? 30;
         const reapplyAfterDate = reapplyDays < 0 ? null : new Date(Date.now() + reapplyDays * 86_400_000).toISOString().slice(0, 10);
         const mail = renderPartnerRejectedEmail(
-          { brandName: prog.name, portalUrl: `${new URL(c.req.url).origin}/portal`, locale: existing.preferred_locale ?? null },
+          {
+            brandName: prog.name,
+            portalUrl: await service.partnerPortalUrl(ctx.orgId, prog, { portalOrigin: new URL(c.req.url).origin }),
+            locale: existing.preferred_locale ?? null,
+          },
           { displayName: existing.display_name, reason, reapplyAfterDate },
         );
         await service.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: existing.program_id,
           template: "partner.application_rejected",
           to: existing.email,
           fromName: partnerSenderName(prog.name),
@@ -5307,7 +5470,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       })
       .catch(() => {});
     const origin = new URL(c.req.url).origin;
-    return c.json({ token, embedUrl: `${origin}/portal?sso=${encodeURIComponent(token)}`, expiresAt });
+    return c.json({ token, embedUrl: withPortalProgram(`${origin}/portal?sso=${encodeURIComponent(token)}`, aff.program_id), expiresAt });
   });
 
   // GDPR Right-to-Erasure (Preserves 7-year immutable ledger!)
@@ -5337,6 +5500,22 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   };
   app.delete("/v1/customers/:id/gdpr-erase", handleCustomerGdprErase);
   app.post("/v1/customers/:id/gdpr-erase", handleCustomerGdprErase);
+
+  // One visitor's click, by the id in their `_of_clk` cookie: most visitors who ask never became a customer.
+  const handleClickGdprErase = async (c: {
+    req: { raw: Request; param: (k: string) => string };
+    json: (b: unknown, s?: 200 | 403 | 404) => Response;
+  }) => {
+    const { ctx, db, service } = await initRequest(c.req.raw);
+    const res = await service.gdprEraseClick(db, ctx, c.req.param("id"));
+    if (res === "other_program") {
+      return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
+    }
+    if (res === "not_found") return c.json({ error: { code: "click_not_found", message: "No click with this id, so nothing is stored about it" } }, 404);
+    return c.json({ erased: true, ledgerIntegrityPreserved: true });
+  };
+  app.delete("/v1/clicks/:id/gdpr-erase", handleClickGdprErase);
+  app.post("/v1/clicks/:id/gdpr-erase", handleClickGdprErase);
 
   // Coupons & Rotation
   app.get("/v1/coupons", async (c) => {
@@ -5387,6 +5566,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       mobileOfferingKey?: string;
       expiresAt?: number;
     };
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -5449,9 +5630,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     // A checkout can't tell two programs' identical codes apart, and a code the merchant already runs
     // as their own discount in a connected store (e.g. Shopify) must stay theirs.
     const brandEnv: "live" | "test" = ctx.envMode === "test" ? "test" : "live";
-    if (await service.couponCodeUsedByOtherProgram(db, ctx.orgId, body.programId, normalizedCode, brandEnv).catch(() => false)) {
+    if (await couponCodeInOtherProgram(db, { orgId: ctx.orgId, programId: body.programId, envMode: brandEnv }, normalizedCode)) {
       return c.json(
-        { error: { code: "coupon_code_taken", field: "code", message: `${normalizedCode} is already used by another program in this workspace; pick a different code` } },
+        { error: { code: "coupon_code_taken", field: "code", message: otherProgramCodeMessage(normalizedCode) } },
         409,
       );
     }
@@ -5688,6 +5869,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         return c.json(validationErrorBody([{ field: "shortSlug", message: "shortSlug must be 2–64 characters: letters, numbers, '-' or '_'" }]), 400);
       }
     }
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -5798,6 +5981,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!resolvedExternalId) {
       return c.json({ error: { code: "missing_external_id", message: "externalId is required" } }, 400);
     }
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -6042,6 +6227,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       stripeCustomerId?: string | null;
       buyerEmail?: string | null;
     };
+    if (ctx.restrictedProgramId && !body.programId) body.programId = ctx.restrictedProgramId;
     const mergeErrors = (["programId", "fromExternalId", "toExternalId"] as const)
       .filter((f) => typeof body?.[f] !== "string" || !body[f].trim())
       .map((f) => ({ field: f, message: `${f} is required (a non-empty string).` }));
@@ -6256,7 +6442,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       /** Accepted from older clients and ignored. */
       buyerCardFingerprint?: string;
       referrerDomain?: string;
+      /** When the customer paid, for a sale reported later: Unix milliseconds or an ISO 8601 date. */
+      paidAt?: number | string | null;
     };
+    if (body && !body.programId && ctx.restrictedProgramId) body.programId = ctx.restrictedProgramId;
     // Required identifiers: a missing one used to crash the handler (500 internal_error) instead of
     // saying which field to send.
     {
@@ -6321,6 +6510,28 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
+    // The payment time can bring a sale back inside a click window or a commission limit, so only the
+    // merchant's own server may state it.
+    let paidAtMs: number | undefined;
+    if (body.paidAt !== undefined && body.paidAt !== null) {
+      if (requestActors.get(c.req.raw)?.actorType !== "api_key") {
+        return c.json({ error: { code: "secret_key_required", message: "paidAt is only accepted with a secret API key (of_sk_…), sent from your server." } }, 403);
+      }
+      const now = Date.now();
+      const at = typeof body.paidAt === "number" ? body.paidAt : typeof body.paidAt === "string" ? Date.parse(body.paidAt) : NaN;
+      if (!Number.isInteger(at) || at > now + 5 * 60_000 || at < now - CONVERSION_PAID_AT_MAX_AGE_DAYS * 86_400_000) {
+        return c.json(
+          validationErrorBody([
+            {
+              field: "paidAt",
+              message: `paidAt must be when the customer paid, as Unix milliseconds or an ISO 8601 date: in the past and at most ${CONVERSION_PAID_AT_MAX_AGE_DAYS} days ago`,
+            },
+          ]),
+          400,
+        );
+      }
+      paidAtMs = at;
+    }
 
     // Deduplicate on the business event first: the billing provider's event id (or the caller's
     // idempotencyKey) identifies the sale, so a client that sends a fresh Idempotency-Key header on
@@ -6352,7 +6563,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       buyerEmail: body.buyerEmail,
       buyerIpSubnet: body.buyerIp ? extractIpSubnet(body.buyerIp) : null,
       referrerDomain: body.referrerDomain,
-      countryCode: body.countryCode ?? c.req.header("cf-ipcountry") ?? null,
+      // The buyer's country, or else (in processConversion) their click's. Never this request's: it comes from the
+      // merchant's server, and its country would pick the wrong country rule.
+      countryCode: statedCountryCode(body.countryCode),
+      paidAtMs,
     });
     // Never let a failed extra lookup turn a recorded sale into an error the caller would retry.
     const warnings = await conversionWarnings(db, { orgId: ctx.orgId, programId: body.programId, envMode: ctx.envMode }, body, res).catch(() => []);
@@ -7160,7 +7374,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           if (settledAff) {
             const mail = renderPayoutReceiptHelper(
               program.name,
-              new URL(c.req.url).origin,
+              await service.partnerPortalUrl(ctx.orgId, program, { portalOrigin: new URL(c.req.url).origin, tab: "earnings" }),
               settledAff.display_name,
               item.amountMinor,
               item.currency,
@@ -7170,6 +7384,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             );
             await service.dispatchAndLogEmail(db, {
               orgId: ctx.orgId,
+              programId: program.id,
               template: "partner.payout_disbursed",
               to: settledAff.email,
               fromName: `${program.name} Payouts`,
@@ -7220,13 +7435,14 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
                 {
                   brandName: program.name,
                   primaryColorHex: branding.primaryColor ?? "#5b6f00",
-                  portalUrl: `${new URL(c.req.url).origin}/portal`,
+                  portalUrl: await service.partnerPortalUrl(ctx.orgId, program, { portalOrigin: new URL(c.req.url).origin, tab: "earnings" }),
                   locale: normalizeLocale(heldAff.preferred_locale),
                 },
                 { displayName: heldAff.display_name, payableMinor: item.amountMinor, currency: item.currency },
               );
               await service.dispatchAndLogEmail(db, {
                 orgId: ctx.orgId,
+                programId: program.id,
                 template: "partner.tax_form_action_required",
                 to: heldAff.email,
                 fromName: `${program.name} Payouts`,
@@ -7237,7 +7453,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
                 {
                   brandName: program.name,
                   primaryColorHex: branding.primaryColor ?? "#5b6f00",
-                  portalUrl: `${new URL(c.req.url).origin}/portal`,
+                  portalUrl: await service.partnerPortalUrl(ctx.orgId, program, {
+                    portalOrigin: new URL(c.req.url).origin,
+                    tab: "earnings",
+                    anchor: "payout-settings",
+                  }),
                   locale: normalizeLocale(heldAff.preferred_locale),
                 },
                 {
@@ -7253,6 +7473,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               );
               await service.dispatchAndLogEmail(db, {
                 orgId: ctx.orgId,
+                programId: program.id,
                 template: "partner.payout_bounced",
                 to: heldAff.email,
                 fromName: `${program.name} Payouts`,
@@ -7569,7 +7790,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       if (aff) {
         const mail = renderPayoutReceiptHelper(
           progRow?.name ?? "Partner Program",
-          new URL(c.req.url).origin,
+          await service.partnerPortalUrl(ctx.orgId, { id: batch.program_id }, { portalOrigin: new URL(c.req.url).origin, tab: "earnings" }),
           aff.display_name,
           item.amount_minor,
           item.currency,
@@ -7579,9 +7800,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         );
         await service.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: batch.program_id,
           template: "partner.payout_disbursed",
           to: aff.email,
-          fromName: "Partner Payouts",
+          fromName: progRow?.name ? `${progRow.name} Payouts` : "Partner Payouts",
           ...mail,
         });
       }
@@ -7667,6 +7889,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       /** Custom connector only: issue a new signing secret (the old one stops working). */
       rotateSecret?: boolean;
     };
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     const progOwned = await db
       .prepare("SELECT id FROM programs WHERE id = ? AND org_id = ?")
       .bind(body.programId, ctx.orgId)
@@ -8050,8 +8274,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       idempotencyKey?: string;
       reason?: string;
     };
-    const programId = ctx.restrictedProgramId ?? body.programId ?? "";
-    if (ctx.restrictedProgramId && body.programId && body.programId !== ctx.restrictedProgramId) {
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
+    const programId = body.programId ?? "";
+    if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
     const prog = programId
@@ -9087,7 +9313,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
   app.get("/v1/analytics/overview", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
-    const programId = ctx.restrictedProgramId ?? c.req.query("programId");
+    const programId = ctx.restrictedProgramId ?? (c.req.query("programId") || undefined);
     const session = openReadSession(db, c.req.header("X-D1-Bookmark"));
 
     const rawFrom = c.req.query("fromMs");
@@ -9118,18 +9344,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const fromDayUtc = new Date(fromMs).toISOString().slice(0, 10);
     const toDayUtc = new Date(toMs).toISOString().slice(0, 10);
 
-    const progRow = programId
-      ? await session.queryable
-          .prepare("SELECT id, currency FROM programs WHERE id = ? AND org_id = ? LIMIT 1")
-          .bind(programId, ctx.orgId)
-          .first<{ id: string; currency: string }>()
-          .catch(() => null)
-      : await session.queryable
-          .prepare("SELECT id, currency FROM programs WHERE org_id = ? ORDER BY created_at ASC LIMIT 1")
-          .bind(ctx.orgId)
-          .first<{ id: string; currency: string }>()
-          .catch(() => null);
-    const currency = progRow?.currency ?? "USD";
+    // From the primary: a program made a moment ago must not be "not found" on a replica that hasn't caught up.
+    const programs = await loadReportPrograms(db, ctx.orgId, programId ?? null);
+    if (programId && programs.length === 0) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
 
     const clicks = hasExplicitRange
       ? await session.queryable
@@ -9145,10 +9362,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
           .first<{ total_clicks: number }>();
 
+    type ChannelRow = { channel: string; currency: string; conversions: number; gross_minor: number; store_fee_minor: number; net_minor: number; refunded_minor: number };
     const convByChannel = hasExplicitRange
       ? await session.queryable
           .prepare(
-            `SELECT channel, COUNT(*) as conversions,
+            `SELECT channel, base_currency as currency, COUNT(*) as conversions,
                     COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
                     COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor,
                     COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor,
@@ -9157,23 +9375,23 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= ? AND created_at <= ?
-             GROUP BY channel`,
+             GROUP BY channel, base_currency`,
           )
           .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, fromMs, toMs)
-          .all()
+          .all<ChannelRow>()
       : await session.queryable
           .prepare(
-            `SELECT channel, COUNT(*) as conversions,
+            `SELECT channel, base_currency as currency, COUNT(*) as conversions,
                     COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
                     COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor,
                     COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor,
                     COALESCE(SUM(refunded_amount_minor), 0) as refunded_minor
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND status NOT IN ('rejected', 'voided', 'clawed_back')
-             GROUP BY channel`,
+             GROUP BY channel, base_currency`,
           )
           .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
-          .all();
+          .all<ChannelRow>();
 
     const funnel = await session.queryable
       .prepare(
@@ -9185,17 +9403,20 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
       .all();
 
-    const balances = await session.queryable
-      .prepare(
-        `SELECT COALESCE(SUM(pending_minor), 0) as pending_minor,
-                COALESCE(SUM(payable_minor), 0) as payable_minor,
-                COALESCE(SUM(locked_minor), 0) as locked_minor,
-                COALESCE(SUM(lifetime_paid_minor), 0) as lifetime_paid_minor
-         FROM affiliate_balances_projection
-         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)`,
-      )
-      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
-      .first();
+    const balanceRows = (
+      await session.queryable
+        .prepare(
+          `SELECT currency, COALESCE(SUM(pending_minor), 0) as pending_minor,
+                  COALESCE(SUM(payable_minor), 0) as payable_minor,
+                  COALESCE(SUM(locked_minor), 0) as locked_minor,
+                  COALESCE(SUM(lifetime_paid_minor), 0) as lifetime_paid_minor
+           FROM affiliate_balances_projection
+           WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
+           GROUP BY currency`,
+        )
+        .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null)
+        .all<{ currency: string; pending_minor: number; payable_minor: number; locked_minor: number; lifetime_paid_minor: number }>()
+    ).results;
 
     const openFraudCount = hasExplicitRange
       ? await session.queryable
@@ -9234,31 +9455,91 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       session.queryable
         .prepare(
           `SELECT strftime('%Y-%m-%d', CAST(created_at / 1000 AS INTEGER), 'unixepoch') as day_utc,
-                  COUNT(*) as conversions,
+                  base_currency as currency, COUNT(*) as conversions,
                   COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as revenue_minor
            FROM conversions
            WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
              AND status NOT IN ('rejected', 'voided', 'clawed_back')
              AND created_at >= ? AND created_at <= ?
-           GROUP BY day_utc`,
+           GROUP BY day_utc, base_currency`,
         )
         .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, fromMs, toMs)
-        .all<{ day_utc: string; conversions: number; revenue_minor: number }>()
-        .catch(() => ({ results: [] as Array<{ day_utc: string; conversions: number; revenue_minor: number }> })),
+        .all<{ day_utc: string; currency: string; conversions: number; revenue_minor: number }>()
+        .catch(() => ({ results: [] as Array<{ day_utc: string; currency: string; conversions: number; revenue_minor: number }> })),
       session.queryable
         .prepare(
           `SELECT strftime('%Y-%m-%d', CAST(created_at / 1000 AS INTEGER), 'unixepoch') as day_utc,
-                  COALESCE(SUM(amount_minor), 0) as commissions_minor
+                  currency, COALESCE(SUM(amount_minor), 0) as commissions_minor
            FROM commissions
            WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
              AND status NOT IN ('flagged_hold', 'voided', 'clawed_back')
              AND created_at >= ? AND created_at <= ?
-           GROUP BY day_utc`,
+           GROUP BY day_utc, currency`,
         )
         .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, fromMs, toMs)
-        .all<{ day_utc: string; commissions_minor: number }>()
-        .catch(() => ({ results: [] as Array<{ day_utc: string; commissions_minor: number }> })),
+        .all<{ day_utc: string; currency: string; commissions_minor: number }>()
+        .catch(() => ({ results: [] as Array<{ day_utc: string; currency: string; commissions_minor: number }> })),
     ]);
+
+    // One workspace can sell in several currencies (one per program). They are never added together: `totalsByCurrency`
+    // has each, and every single money total below covers `currency` alone. Counts (orders, clicks) cover everything.
+    type CurrencyTotals = {
+      currency: string;
+      conversionsTotal: number;
+      grossRevenueMinor: number;
+      netRevenueMinor: number;
+      totalCommissionsMinor: number;
+      balances: { pending_minor: number; payable_minor: number; locked_minor: number; lifetime_paid_minor: number };
+    };
+    const perCurrency = new Map<string, CurrencyTotals>();
+    const totalsOf = (cur: string): CurrencyTotals => {
+      let row = perCurrency.get(cur);
+      if (!row) {
+        row = { currency: cur, conversionsTotal: 0, grossRevenueMinor: 0, netRevenueMinor: 0, totalCommissionsMinor: 0, balances: { pending_minor: 0, payable_minor: 0, locked_minor: 0, lifetime_paid_minor: 0 } };
+        perCurrency.set(cur, row);
+      }
+      return row;
+    };
+    for (const r of convByChannel.results) {
+      const row = totalsOf(r.currency);
+      row.conversionsTotal += Number(r.conversions ?? 0);
+      row.grossRevenueMinor += Number(r.gross_minor ?? 0);
+      row.netRevenueMinor += Number(r.net_minor ?? 0);
+    }
+    for (const { currency: cur, ...b } of balanceRows) {
+      // Partners with nothing earned yet have empty balances: those don't make a report "mixed".
+      const sum = Number(b.pending_minor) + Number(b.payable_minor) + Number(b.locked_minor) + Number(b.lifetime_paid_minor);
+      if (sum === 0 && !perCurrency.has(cur)) continue;
+      const row = totalsOf(cur);
+      row.balances = b;
+      if (!hasExplicitRange) row.totalCommissionsMinor += sum;
+    }
+    if (hasExplicitRange) for (const r of dailyCommsRes.results) totalsOf(r.currency).totalCommissionsMinor += Number(r.commissions_minor ?? 0);
+    const { currency, mixedCurrencies } = reportCurrency(programs, new Map([...perCurrency.values()].map((r) => [r.currency, r.conversionsTotal])));
+    const counted = (cur: string) => !mixedCurrencies || cur === currency;
+    const totalsByCurrency = [...perCurrency.values()].sort(
+      (a, b) => Number(b.currency === currency) - Number(a.currency === currency) || b.conversionsTotal - a.conversionsTotal || a.currency.localeCompare(b.currency),
+    );
+    const balances = { pending_minor: 0, payable_minor: 0, locked_minor: 0, lifetime_paid_minor: 0 };
+    for (const b of balanceRows) {
+      if (!counted(b.currency)) continue;
+      balances.pending_minor += Number(b.pending_minor);
+      balances.payable_minor += Number(b.payable_minor);
+      balances.locked_minor += Number(b.locked_minor);
+      balances.lifetime_paid_minor += Number(b.lifetime_paid_minor);
+    }
+    const channels = new Map<string, Omit<ChannelRow, "currency">>();
+    for (const { currency: cur, ...r } of convByChannel.results) {
+      const row = channels.get(r.channel) ?? { channel: r.channel, conversions: 0, gross_minor: 0, store_fee_minor: 0, net_minor: 0, refunded_minor: 0 };
+      row.conversions += Number(r.conversions);
+      if (counted(cur)) {
+        row.gross_minor += Number(r.gross_minor);
+        row.store_fee_minor += Number(r.store_fee_minor);
+        row.net_minor += Number(r.net_minor);
+        row.refunded_minor += Number(r.refunded_minor);
+      }
+      channels.set(r.channel, row);
+    }
 
     const alignBucketStartUtc = (tsMs: number, b: "day" | "week" | "month"): number => {
       const d = new Date(tsMs);
@@ -9329,11 +9610,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const b = ensureBucket(row.day_utc);
       if (b) {
         b.conversions += Number(row.conversions ?? 0);
-        b.revenueMinor += Number(row.revenue_minor ?? 0);
+        if (counted(row.currency)) b.revenueMinor += Number(row.revenue_minor ?? 0);
       }
     }
     let rangedCommissionsTotal = 0;
     for (const row of dailyCommsRes.results ?? []) {
+      if (!counted(row.currency)) continue;
       const amt = Number(row.commissions_minor ?? 0);
       rangedCommissionsTotal += amt;
       const b = ensureBucket(row.day_utc);
@@ -9341,20 +9623,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
     const series = Array.from(bucketMap.values()).sort((a, b) => a.bucketStartMs - b.bucketStartMs);
 
-    const chRows = (convByChannel.results ?? []) as Array<{
-      conversions?: number;
-      gross_minor?: number;
-      net_minor?: number;
-    }>;
-    const conversionsTotal = chRows.reduce((s, r) => s + Number(r.conversions ?? 0), 0);
-    const grossRevenueMinor = chRows.reduce((s, r) => s + Number(r.gross_minor ?? 0), 0);
-    const netRevenueMinor = chRows.reduce((s, r) => s + Number(r.net_minor ?? 0), 0);
-    const balObj = (balances as { pending_minor?: number; payable_minor?: number; locked_minor?: number; lifetime_paid_minor?: number } | null) ?? {};
-    const allTimeCommissionsMinor =
-      Number(balObj.pending_minor ?? 0) +
-      Number(balObj.payable_minor ?? 0) +
-      Number(balObj.locked_minor ?? 0) +
-      Number(balObj.lifetime_paid_minor ?? 0);
+    const chRows = [...channels.values()];
+    const conversionsTotal = chRows.reduce((s, r) => s + r.conversions, 0);
+    const grossRevenueMinor = chRows.reduce((s, r) => s + r.gross_minor, 0);
+    const netRevenueMinor = chRows.reduce((s, r) => s + r.net_minor, 0);
+    const allTimeCommissionsMinor = balances.pending_minor + balances.payable_minor + balances.locked_minor + balances.lifetime_paid_minor;
     const totalCommissionsMinor = hasExplicitRange ? rangedCommissionsTotal : allTimeCommissionsMinor;
     const totalClicksVal = clicks?.total_clicks ?? 0;
 
@@ -9378,6 +9651,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       envMode: ctx.envMode,
       programId: programId ?? null,
       currency,
+      mixedCurrencies,
+      totalsByCurrency: totalsByCurrency.map((r) => (canReadBalances ? r : { ...r, balances: null })),
       kpis,
       dateRange: { fromMs, toMs, bucket },
       series,
@@ -9389,7 +9664,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       totalCommissionsMinor,
       activeAffiliates: activeAff?.cnt ?? 0,
       flaggedFraudCount: openFraudCount?.cnt ?? 0,
-      channels: convByChannel.results,
+      channels: chRows,
       customerFunnel: funnel.results,
       // Balances are ledger data, like the ledger routes.
       balances: canReadBalances ? balances : null,
@@ -9731,6 +10006,45 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     return c.json({ ok: true });
   });
 
+  /** The account to open among a person's own ones (best first): the active one, unless several are. */
+  const partnerAccountToOpen = (rows: AffiliateRow[]): { aff: AffiliateRow | null; several: AffiliateRow[] | null } => {
+    const active = rows.filter((r) => r.status === "active");
+    return active.length > 1 ? { aff: null, several: active } : { aff: active[0] ?? rows[0] ?? null, several: null };
+  };
+
+  /** The signed-in person is a partner of several programs and named none: the page asks which one to open. */
+  const partnerProgramRequired = async (c: Context, db: D1Database, rows: AffiliateRow[]) => {
+    const programs = await db
+      .prepare("SELECT id, name FROM programs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name")
+      .bind(JSON.stringify(rows.map((r) => r.program_id)))
+      .all<{ id: string; name: string }>();
+    return c.json(
+      {
+        error: {
+          code: "program_required",
+          message: `You're a partner of several programs with this email: ${programs.results.map((p) => p.name).join(", ")}. Choose the one to open.`,
+          programs: programs.results.map((p) => ({ id: p.id, name: p.name })),
+        },
+      },
+      400,
+    );
+  };
+
+  /**
+   * The program a sign-in is for: the domain's own program, else the one the request names (`programId`, or
+   * the deprecated `programSlug` inside this workspace). A named program that doesn't exist stays the
+   * condition, so it matches nobody instead of falling back to another brand. Null when none is named.
+   */
+  const portalSignInProgramId = async (
+    req: Request,
+    db: D1Database,
+    body: { programId?: unknown; programSlug?: unknown },
+    scope: { orgId: string; hasScopedOrg: boolean },
+  ): Promise<string | null> => {
+    const named = programRefFromInput(body);
+    return (await boundPortalProgram(req)) ?? (await resolvePortalProgramRef(db, named, scope))?.id ?? (named || null);
+  };
+
   app.post("/portal/api/login", async (c) => {
     const { ctx, db, bindings } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
@@ -9759,26 +10073,34 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isDefaultSharedOrg(ctx.orgId);
-    // `programId` is canonical; `programSlug` is a deprecated alias resolved only inside this workspace.
-    const resolvedProgramId =
-      (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
-      (body.programId?.trim() || null);
-    let aff = await db
-      .prepare(
-        "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
-      )
-      .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
-      .first<AffiliateRow>();
-    // Allow creators visiting global https://openfiliate.com/portal to log in directly without knowing merchant orgId!
-    if (!aff && !hasScopedOrg) {
-      aff = await db
+    const resolvedProgramId = await portalSignInProgramId(c.req.raw, db, body, { orgId: ctx.orgId, hasScopedOrg });
+    let memberships = (
+      await db
         .prepare(
-          "SELECT * FROM affiliates WHERE LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
+          "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 10",
         )
-        .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
-        .first<AffiliateRow>();
+        .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
+        .all<AffiliateRow>()
+    ).results;
+    // Allow creators visiting global https://openfiliate.com/portal to log in directly without knowing merchant orgId!
+    if (memberships.length === 0 && !hasScopedOrg) {
+      memberships = (
+        await db
+          .prepare(
+            "SELECT * FROM affiliates WHERE LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 10",
+          )
+          .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
+          .all<AffiliateRow>()
+      ).results;
     }
-    if (!aff || !aff.password_hash || !(await verifyPassword(body.password, aff.password_hash))) {
+    // Each program has its own account and password, so the password says which account this is.
+    const proven: AffiliateRow[] = [];
+    for (const row of memberships) {
+      if (row.password_hash && (await verifyPassword(body.password, row.password_hash))) proven.push(row);
+    }
+    const { aff, several } = partnerAccountToOpen(proven);
+    if (several) return partnerProgramRequired(c, db, several);
+    if (!aff) {
       return c.json({ error: { code: "invalid_credentials", message: "Invalid email or password" } }, 401);
     }
     const stateError = portalAccountStateError(c, aff);
@@ -9808,6 +10130,21 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     return m?.[1] ?? "/portal";
   };
 
+  /**
+   * The portal page an emailed sign-in link opens: the page the partner asked on when its address names the
+   * workspace, else the program's own portal. The link names the program, and the return path is kept only
+   * when the partner stays on the same host.
+   */
+  const portalMagicLinkTarget = async (
+    service: OpenFiliateService,
+    input: { origin: string; hasScopedOrg: boolean; returnTo: string | null; orgId: string; programId: string },
+  ): Promise<{ page: string; returnTo: string | null }> => {
+    const here = withPortalProgram(`${input.origin}${portalMagicLinkPath(input.returnTo)}`, input.programId);
+    if (input.hasScopedOrg) return { page: here, returnTo: input.returnTo };
+    const own = await service.partnerPortalUrl(input.orgId, { id: input.programId }, { portalOrigin: input.origin });
+    return new URL(own).origin === input.origin ? { page: here, returnTo: input.returnTo } : { page: own, returnTo: null };
+  };
+
   const deferPortalWork = async (c: Context, work: () => Promise<void>) => {
     const p = work().catch(() => {});
     try {
@@ -9831,10 +10168,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   const sendTeamMemberLink = async (
     service: OpenFiliateService,
     db: D1Database,
-    input: { origin: string; member: TeamMemberRow; owner: AffiliateRow; invite: boolean; returnTo: string | null; locale: string },
+    input: { origin: string; hasScopedOrg: boolean; member: TeamMemberRow; owner: AffiliateRow; invite: boolean; returnTo: string | null; locale: string },
   ) => {
     const now = Date.now();
     const token = generateMagicLinkToken();
+    const target = await portalMagicLinkTarget(service, { ...input, orgId: input.owner.org_id, programId: input.owner.program_id });
     await db
       .prepare(
         "INSERT INTO auth_magic_links (token_hash, purpose, org_id, subject_id, email, return_to, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -9845,7 +10183,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         input.member.org_id,
         input.member.id,
         input.member.email,
-        input.returnTo,
+        target.returnTo,
         now,
         now + (input.invite ? TEAM_INVITE_TTL_MS : MAGIC_LINK_TTL_MS),
       )
@@ -9858,16 +10196,17 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const programName = prog?.name ?? "Partner Program";
     const brand = {
       brandName: programName,
-      portalUrl: `${input.origin}/portal`,
+      portalUrl: target.page,
       locale: normalizeLocale(input.locale),
       i18nOverrides: parseCustomI18nOverridesJson(prog?.i18n_overrides_json),
     };
-    const url = buildMagicLinkUrl(`${input.origin}${portalMagicLinkPath(input.returnTo)}`, token);
+    const url = buildMagicLinkUrl(target.page, token);
     const mail = input.invite
       ? renderPartnerTeamInviteEmail(brand, { ownerName: input.owner.display_name, programName, acceptUrl: url, expiresInDays: TEAM_INVITE_TTL_MS / 86_400_000 })
       : renderMagicLinkEmail(brand, { signInUrl: url, expiresInMinutes: MAGIC_LINK_TTL_MS / 60_000 });
     await service.dispatchAndLogEmail(db, {
       orgId: input.member.org_id,
+      programId: input.owner.program_id,
       template: input.invite ? "partner.team_invite" : "partner.team_magic_link",
       to: input.member.email,
       fromName: partnerSenderName(programName),
@@ -10008,6 +10347,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .run();
     await sendTeamMemberLink(r.service, r.db, {
       origin: new URL(c.req.url).origin,
+      hasScopedOrg: Boolean(c.req.header("X-OpenFiliate-Org")) || !isDefaultSharedOrg(r.owner.org_id),
       member,
       owner: r.owner,
       invite: true,
@@ -10064,26 +10404,32 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     await deferPortalWork(c, async () => {
       if (!withinAddressBudget) return;
-      const resolvedProgramId =
-        (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
-        (body.programId?.trim() || null);
-      let aff = await db
-        .prepare(
-          "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = ? AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
-        )
-        .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
-        .first<AffiliateRow>();
-      if (!aff && !hasScopedOrg) {
-        aff = await db
+      const resolvedProgramId = await portalSignInProgramId(c.req.raw, db, body, { orgId: ctx.orgId, hasScopedOrg });
+      let memberships = (
+        await db
           .prepare(
-            "SELECT * FROM affiliates WHERE LOWER(email) = ? AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
+            "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = ? AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 5",
           )
-          .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
-          .first<AffiliateRow>();
+          .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
+          .all<AffiliateRow>()
+      ).results;
+      if (memberships.length === 0 && !hasScopedOrg) {
+        memberships = (
+          await db
+            .prepare(
+              "SELECT * FROM affiliates WHERE LOWER(email) = ? AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 5",
+            )
+            .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
+            .all<AffiliateRow>()
+        ).results;
       }
+      // The response can't say that this address has several accounts, so each one gets its own link,
+      // in a mail from and about its own program.
+      const { aff: only, several } = partnerAccountToOpen(memberships);
+      const recipients = several ?? (only ? [only] : []);
       // Account state (paused, banned, rejected) is deliberately NOT checked here: the link goes out
       // regardless and the state is reported only after the link proves who is signing in.
-      if (!aff) {
+      if (recipients.length === 0) {
         // Not a partner here, but maybe a partner's team member: same response, a member sign-in link.
         const member = await db
           .prepare(
@@ -10097,17 +10443,23 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           ? await db.prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?").bind(member.affiliate_id, member.org_id).first<AffiliateRow>()
           : null;
         if (member && owner) {
-          await sendTeamMemberLink(service, db, { origin, member, owner, invite: false, returnTo, locale: reqLocale });
+          await sendTeamMemberLink(service, db, { origin, hasScopedOrg, member, owner, invite: false, returnTo, locale: reqLocale });
         }
         return;
       }
+      for (const aff of recipients) await sendPartnerSignInLink(aff);
+    });
+    return c.json({ ok: true, message: PORTAL_MAGIC_LINK_SENT });
+
+    async function sendPartnerSignInLink(aff: AffiliateRow): Promise<void> {
       const now = Date.now();
       const token = generateMagicLinkToken();
+      const target = await portalMagicLinkTarget(service, { origin, hasScopedOrg, returnTo, orgId: aff.org_id, programId: aff.program_id });
       await db
         .prepare(
           "INSERT INTO auth_magic_links (token_hash, purpose, org_id, subject_id, email, return_to, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(await hashMagicLinkToken(token, PORTAL_MAGIC_PURPOSE), PORTAL_MAGIC_PURPOSE, aff.org_id, aff.id, cleanEmail, returnTo, now, now + MAGIC_LINK_TTL_MS)
+        .bind(await hashMagicLinkToken(token, PORTAL_MAGIC_PURPOSE), PORTAL_MAGIC_PURPOSE, aff.org_id, aff.id, cleanEmail, target.returnTo, now, now + MAGIC_LINK_TTL_MS)
         .run();
       await db.prepare("DELETE FROM auth_magic_links WHERE expires_at < ?").bind(now - 86_400_000).run().catch(() => {});
       const prog = await db
@@ -10121,14 +10473,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const mail = renderMagicLinkEmail(
         {
           brandName: programName,
-          portalUrl: `${origin}/portal`,
+          portalUrl: target.page,
           locale: normalizeLocale(aff.preferred_locale ?? reqLocale),
           i18nOverrides: parseCustomI18nOverridesJson(prog?.i18n_overrides_json),
         },
-        { signInUrl: buildMagicLinkUrl(`${origin}${portalMagicLinkPath(returnTo)}`, token), expiresInMinutes: MAGIC_LINK_TTL_MS / 60_000 },
+        { signInUrl: buildMagicLinkUrl(target.page, token), expiresInMinutes: MAGIC_LINK_TTL_MS / 60_000 },
       );
       await service.dispatchAndLogEmail(db, {
         orgId: aff.org_id,
+        programId: aff.program_id,
         template: "partner.magic_link",
         to: aff.email,
         fromName: partnerSenderName(programName),
@@ -10140,8 +10493,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       await service
         .writeAuditLog(db, aff.org_id, "affiliate", aff.id, "partner.magic_link_requested", "affiliate", aff.id, { ipSubnet: reqIp })
         .catch(() => {});
-    });
-    return c.json({ ok: true, message: PORTAL_MAGIC_LINK_SENT });
+    }
   });
 
   app.post("/portal/api/auth/magic-link/consume", async (c) => {
@@ -10163,6 +10515,23 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!isWellFormedMagicLinkToken(body.token)) return invalid();
     const hasScopedOrg = Boolean(c.req.header("X-OpenFiliate-Org")) || !isDefaultSharedOrg(ctx.orgId);
     const now = Date.now();
+    // On a domain that belongs to one program, another program's link doesn't work (and stays unspent).
+    const boundProgramId = await boundPortalProgram(c.req.raw);
+    if (boundProgramId) {
+      const own =
+        (await db
+          .prepare("SELECT a.program_id FROM auth_magic_links l JOIN affiliates a ON a.id = l.subject_id WHERE l.token_hash = ? AND l.purpose = ?")
+          .bind(await hashMagicLinkToken(body.token, PORTAL_MAGIC_PURPOSE), PORTAL_MAGIC_PURPOSE)
+          .first<{ program_id: string }>()) ??
+        (await db
+          .prepare(
+            `SELECT a.program_id FROM auth_magic_links l JOIN partner_team_members m ON m.id = l.subject_id JOIN affiliates a ON a.id = m.affiliate_id
+             WHERE l.token_hash = ? AND l.purpose = ?`,
+          )
+          .bind(await hashMagicLinkToken(body.token, PORTAL_TEAM_PURPOSE), PORTAL_TEAM_PURPOSE)
+          .first<{ program_id: string }>());
+      if (own?.program_id !== boundProgramId) return invalid();
+    }
     // Compare-and-set: only one request can flip `consumed_at`, and only while unexpired, for this
     // purpose, and (on a tenant host) for this tenant. A link for another tenant stays unspent.
     const spent = await db
@@ -10257,6 +10626,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?")
       .bind(claims.sub, claims.orgId)
       .first<AffiliateRow>();
+    const ssoBoundProgram = await boundPortalProgram(c.req.raw);
+    if (aff && ssoBoundProgram && aff.program_id !== ssoBoundProgram) {
+      return c.json({ error: { code: "invalid_sso_token", message: "Invalid or expired SSO token" } }, 401);
+    }
     if (!aff || aff.status === "banned_fraud" || aff.status === "rejected") {
       return c.json({ error: { code: "account_suspended", message: "Partner account is inactive or suspended" } }, 403);
     }
@@ -10353,31 +10726,53 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isDefaultSharedOrg(ctx.orgId);
 
-    // `programId` is canonical; `programSlug` is a deprecated alias resolved only inside this workspace.
-    const resolvedProgramId =
-      (await resolvePortalProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId, hasScopedOrg }))?.id ??
-      (body.programId?.trim() || null);
+    const resolvedProgramId = await portalSignInProgramId(c.req.raw, db, body, { orgId: ctx.orgId, hasScopedOrg });
 
-    let aff = await db
-      .prepare(
-        "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = ? AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
-      )
-      .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
-      .first<AffiliateRow>();
-    if (!aff && !hasScopedOrg) {
-      aff = await db
+    let memberships = (
+      await db
         .prepare(
-          "SELECT * FROM affiliates WHERE LOWER(email) = ? AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 1",
+          "SELECT * FROM affiliates WHERE org_id = ? AND LOWER(email) = ? AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 50",
         )
-        .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
-        .first<AffiliateRow>();
+        .bind(ctx.orgId, cleanEmail, resolvedProgramId, resolvedProgramId)
+        .all<AffiliateRow>()
+    ).results;
+    if (memberships.length === 0 && !hasScopedOrg) {
+      memberships = (
+        await db
+          .prepare(
+            "SELECT * FROM affiliates WHERE LOWER(email) = ? AND (? IS NULL OR program_id = ?) ORDER BY (CASE WHEN status = 'active' THEN 0 ELSE 1 END), created_at DESC LIMIT 50",
+          )
+          .bind(cleanEmail, resolvedProgramId, resolvedProgramId)
+          .all<AffiliateRow>()
+      ).results;
     }
+    const askedProgram = body.mode === "join" ? programRefFromInput(body) : "";
+    if (askedProgram && resolvedProgramId !== askedProgram) {
+      // The page asked to join another program than the one this domain belongs to: never join a different brand.
+      const asked = await resolvePortalProgramRef(db, askedProgram, { orgId: ctx.orgId, hasScopedOrg });
+      if (asked?.id !== resolvedProgramId) {
+        return c.json(
+          { error: { code: "program_not_found", message: "This program link isn't valid or the program isn't accepting partners. Ask the brand for its current sign-up link." } },
+          404,
+        );
+      }
+    }
+    const opened = partnerAccountToOpen(memberships);
+    if (opened.several) return partnerProgramRequired(c, db, opened.several);
+    let aff = opened.aff;
 
     if (!aff && body.mode === "join") {
       // A named program that doesn't resolve is refused (never another program or workspace); with no
-      // program named, only the request's own workspace's newest program, and never on a multi-tenant
+      // program named, only the request's own workspace's single program, and never on a multi-tenant
       // host for a request that names no workspace.
-      const namedProgram = programRefFromInput(body) !== "";
+      const namedProgram = resolvedProgramId !== null;
+      const unnamed = !namedProgram && (hasScopedOrg || !options.multiTenant) ? await pickProgram(db, ctx.orgId) : null;
+      if (unnamed && !unnamed.program && unnamed.reason === "program_required") {
+        return c.json(
+          { error: { code: "program_required", message: "This brand runs several partner programs. Open the sign-up link of the one you want to join." } },
+          400,
+        );
+      }
       const prog = namedProgram
         ? !resolvedProgramId
           ? null
@@ -10390,10 +10785,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               .prepare("SELECT * FROM programs WHERE id = ? AND status = 'active' LIMIT 1")
               .bind(resolvedProgramId)
               .first<ProgramRow>()
-        : hasScopedOrg || !options.multiTenant
+        : unnamed?.program
           ? await db
-              .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-              .bind(ctx.orgId)
+              .prepare("SELECT * FROM programs WHERE id = ? AND org_id = ? AND status = 'active' LIMIT 1")
+              .bind(unnamed.program.id, ctx.orgId)
               .first<ProgramRow>()
           : null;
       if (!prog) {
@@ -10758,8 +11153,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
            ORDER BY a.created_at DESC`,
         )
         // Other memberships under the same address (ids, balances) are only disclosed once this
-        // session's email has been verified; until then the caller sees only its own row.
-        .bind(aff.org_id, aff.email, aff.id, emailVerifiedAt ? 1 : 0)
+        // session's email has been verified; until then the caller sees only its own row. A domain bound
+        // to one program never shows the others.
+        .bind(aff.org_id, aff.email, aff.id, emailVerifiedAt && !(await boundPortalProgram(c.req.raw)) ? 1 : 0)
         .all<{
           affiliate_id: string;
           org_id: string;
@@ -11260,11 +11656,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         i18nOverrides = parseCustomI18nOverridesJson(gRow?.i18n_overrides_json);
       }
     } else {
-      const pRow = await db
-        .prepare("SELECT id FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-        .bind(ctx.orgId)
-        .first<{ id: string }>()
-        .catch(() => null);
+      // No program named: one brand's language and wording must not show on another brand's page.
+      const pRow = (await pickProgram(db, ctx.orgId).catch(() => null))?.program ?? null;
       if (pRow?.id) {
         const gRow = await db
           .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ?")

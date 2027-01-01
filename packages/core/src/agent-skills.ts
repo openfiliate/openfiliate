@@ -610,7 +610,7 @@ Setting up tracking in a codebase from an MCP client: use the \`set-up-tracking\
 
 ### Playbook C — Creator Onboarding, Short Links & UGC Deliverables
 1. Search pending or active creators via \`search_partners({ programId, query, status })\` instead of pulling unbounded lists.
-2. Approve vetted creators via \`approve_affiliate_application({ affiliateId })\` (idempotent; auto-provisions welcome code + referral link).
+2. Approve vetted creators via \`approve_affiliate_application({ affiliateId })\` (idempotent; creates the referral link, and a promo code when the program gives each partner one).
 3. Mint campaign-specific codes with \`mint_creator_coupon({ programId, affiliateId, code })\` or anti-scraper Safelinks with \`create_short_link({ programId, affiliateId, shortSlug, destinationUrl, linkMode: "safelink" })\`.
 4. Settle submitted TikTok/YouTube sponsorship videos via \`review_creator_deliverable({ deliverableId, decision: "approve" })\`.
 

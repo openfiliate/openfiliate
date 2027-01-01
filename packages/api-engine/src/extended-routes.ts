@@ -18,7 +18,8 @@ import { registerBrandAccountSecurityRoutes } from "./brand-account-security-rou
 import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
 import { publicDefaultRule } from "./public-terms.js";
-import { programRefFromInput, resolvePortalProgramRef, resolveProgramRef } from "./program-ref.js";
+import { allowEmailAgain, recordEmailOptOut, renderEmailOptOutPage } from "./email-optouts.js";
+import { fillBodyProgram, portalJoinUrl, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
 import {
   isEdgeRequest,
   parseLandingPage,
@@ -26,6 +27,7 @@ import {
   partnerDisplayNameError,
   merchantPartnerDisplayNameError,
   sanitizePartnerDisplayName,
+  commissionMonthsToDays,
   commissionTermsOf,
   describeCommissionTerms,
   toCommissionRule,
@@ -58,6 +60,7 @@ import {
   generateBrandThemeTokens,
   getCurrencyMinorExponent,
   getEnabledLocales,
+  loadPayeeTaxStanding,
   getFederal1099NecThresholdUsdMinor,
   hashPassword,
   hmacSha256Hex,
@@ -112,8 +115,9 @@ import {
   partnerShareUrl,
   effectiveBuyerDiscountLabel,
   resolveBuyerDiscountEdit,
+  consoleLink,
 } from "@openfiliate/core";
-import { isOwnCreativeFileKey, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
+import { couponCodeInOtherProgram, isOwnCreativeFileKey, pickProgram, programPickProblem, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
 import {
   createStripeConnectOnboardingSession,
@@ -157,7 +161,8 @@ import {
 import { CLICK_RETENTION_DEFAULT_MONTHS, CLICK_RETENTION_MAX_MONTHS, CLICK_RETENTION_MIN_MONTHS, isSafeOutboundWebhookUrl, type EngineBindings, type OpenFiliateService } from "./service.js";
 import { containsLink, isHousePromoCode, partnerSuppliedApplicationAnswers, preferredCouponCodeTakenError } from "./partner-application.js";
 import { loadConversionPaths, loadCustomerJourney, recordCustomerEvent } from "./journey-store.js";
-import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
+import { FUNNEL_GROUPS, loadFunnel,
+  loadProgramComparison, loadReportPrograms, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 
 export interface ExtendedRouteHelpers {
   initRequest: (req: Request) => Promise<{
@@ -167,6 +172,8 @@ export interface ExtendedRouteHelpers {
     ports: OpenFiliatePorts;
     service: OpenFiliateService;
   }>;
+  /** The program the request's custom domain is bound to; null on a shared address. */
+  boundPortalProgram: (req: Request) => Promise<string | null>;
   externalAuthVerifier?: (request: Request, orgId: string) => Promise<ExternalAuthResult>;
   isDefaultSharedOrg?: (orgId: string) => boolean;
   /** See `CreateEngineOptions.multiTenant`. */
@@ -287,6 +294,8 @@ export type PayoutCredentialProvider = keyof typeof PAYOUT_CREDENTIAL_PROVIDERS;
 // The Stripe Express account this platform created for a partner, kept as a durable record (it never
 // expires) so the portal can tell it apart from an `acct_` id someone typed in.
 const PLATFORM_CONNECT_RECORD_EXPIRES_AT = 253_402_300_799_000; // 9999-12-31
+/** Bound where a program id goes when several programs fit: only rows of the whole workspace match it. */
+const NO_ONE_PROGRAM = "";
 
 function platformConnectRecordKey(orgId: string, affiliateId: string): string {
   return `stripe_connect_account:${orgId}:${affiliateId}`;
@@ -531,7 +540,7 @@ export function resolveRequiredPermission(method: string, path: string): RbacPer
     return method === "GET" ? "affiliates:read" : "coupons:write";
   }
   if (path === "/v1/events" && method === "POST") return "conversions:write";
-  if (path.startsWith("/v1/conversions") || path.startsWith("/v1/refunds") || path.startsWith("/v1/customers") || path.startsWith("/v1/leads") || path.startsWith("/v1/fraud-flags")) {
+  if (path.startsWith("/v1/conversions") || path.startsWith("/v1/refunds") || path.startsWith("/v1/customers") || path.startsWith("/v1/clicks") || path.startsWith("/v1/leads") || path.startsWith("/v1/fraud-flags")) {
     return method === "GET" ? "conversions:read" : "conversions:write";
   }
   if (path === "/v1/commissions/manual") {
@@ -609,15 +618,21 @@ async function sendPartnerEmailVerification(
     },
     signingSecret,
   );
-  const verifyUrl = `${origin}/portal?verify_email=${encodeURIComponent(token)}`;
+  const verifyUrl = withLinkParams(await service.partnerPortalUrl(input.orgId, { id: input.programId }, { portalOrigin: origin }), { verify_email: token });
   const brand = await loadPartnerEmailBrand(db, service, { orgId: input.orgId, programId: input.programId, origin, locale: input.locale });
   await service.dispatchAndLogEmail(db, {
     orgId: input.orgId,
+    programId: input.programId,
     template: "partner.email_verification",
     to: input.email.trim(),
     fromName: partnerSenderName(brand.brandName),
     ...renderPartnerEmailVerificationEmail(brand, { verifyUrl }),
   });
+}
+
+/** Where a partner checks or changes how they are paid: their own program's portal, on the payout settings. */
+function payoutSettingsUrl(service: OpenFiliateService, aff: { org_id: string; program_id: string }, portalOrigin: string): Promise<string> {
+  return service.partnerPortalUrl(aff.org_id, { id: aff.program_id }, { portalOrigin, tab: "earnings", anchor: "payout-settings" });
 }
 
 // Shared with Cloud sign-up routes (WordPress registration form), so it lives in core.
@@ -732,6 +747,7 @@ const OWNED_PATH_OBJECTS: ReadonlyArray<readonly [RegExp, string]> = [
 export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers): void {
   const {
     initRequest,
+    boundPortalProgram,
     externalAuthVerifier,
     isDefaultSharedOrg,
     verifyExternalTaxGrant,
@@ -787,16 +803,43 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   };
   const isSharedDefaultOrg = (id: string) => id === "org_default" || Boolean(isDefaultSharedOrg?.(id));
   /**
-   * The program a partner-portal request lands in when it names none: the newest active program of
-   * the request's own workspace. Never a program of another workspace, and on a multi-tenant host
-   * (Cloud) never for a request that names no workspace either (the shared default org).
+   * The active program a public portal page or a sign-up is for: the domain's own program, else the named
+   * one, else the workspace's only one. Never a guess: with several programs and none named the caller gets
+   * the list to choose from, and a name that doesn't resolve (or belongs to another brand than the domain)
+   * is refused, so a partner's details never land in a program they didn't choose. On a multi-tenant host
+   * (Cloud) a request that names no workspace (the shared default org) has to name the program.
    */
-  const newestProgramOfRequestOrg = async (db: D1Database, orgId: string, hasScopedOrg: boolean): Promise<ProgramRow | null> => {
-    if (!hasScopedOrg && helpers.multiTenant) return null;
-    return db
-      .prepare("SELECT * FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-      .bind(orgId)
-      .first<ProgramRow>();
+  const portalProgramFor = async (
+    c: Context,
+    db: D1Database,
+    ctx: TenantContext,
+    ref: string,
+  ): Promise<{ program: ProgramRow; problem: null } | { program: null; problem: ReturnType<typeof programPickProblem> }> => {
+    const hasScopedOrg = Boolean(c.req.header("X-OpenFiliate-Org")) || !isSharedDefaultOrg(ctx.orgId);
+    const notFound = {
+      program: null,
+      problem: {
+        status: 404 as const,
+        error: {
+          code: "program_not_found",
+          message: "This program link isn't valid or the program isn't accepting partners. Ask the brand for its current sign-up link.",
+        },
+      },
+    };
+    const load = async (id: string, orgId: string) => {
+      const program = await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ? AND status = 'active'").bind(id, orgId).first<ProgramRow>();
+      return program ? { program, problem: null } : notFound;
+    };
+    const named = ref ? await resolvePortalProgramRef(db, ref, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true }) : null;
+    if (ref && !named) return notFound;
+    const bound = await boundPortalProgram(c.req.raw);
+    if (bound) return named && named.id !== bound ? notFound : load(bound, ctx.orgId);
+    if (named) return load(named.id, named.orgId);
+    if (!hasScopedOrg && helpers.multiTenant) return notFound;
+    const pick = await pickProgram(db, ctx.orgId);
+    if (pick.program) return load(pick.program.id, ctx.orgId);
+    const choices = pick.choices.filter((p) => p.status === "active");
+    return choices.length ? { program: null, problem: programPickProblem({ ...pick, choices }, { listChoices: true }) } : notFound;
   };
 
   // =========================================================================
@@ -2290,12 +2333,15 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             .all<{ id: string; name: string; slug: string; status: string; currency: string }>()
         ).results
       : [];
-    const defaultProgramId = programScope ?? programs[0]?.id ?? null;
+    // Never a guess: with several programs there is no default, and no one brand's publishable key.
+    const pick = programScope ? null : await pickProgram(db, orgId);
+    const keyProgramId = programScope ?? pick?.program?.id ?? (pick?.program === null && pick.reason === "program_required" ? NO_ONE_PROGRAM : null);
+    const defaultProgramId = programScope ?? (canReadPrograms ? (pick?.program?.id ?? null) : null);
     const pk = await db
       .prepare(
         "SELECT key_prefix FROM local_api_keys WHERE org_id = ? AND key_type = 'publishable' AND revoked_at IS NULL AND env_mode = ? AND (? IS NULL OR program_id IS NULL OR program_id = ?) ORDER BY CASE WHEN program_id = ? THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
       )
-      .bind(orgId, mode, defaultProgramId, defaultProgramId, defaultProgramId)
+      .bind(orgId, mode, keyProgramId, keyProgramId, keyProgramId)
       .first<{ key_prefix: string }>()
       .catch(() => null);
     const origin = new URL(c.req.url).origin;
@@ -2334,13 +2380,20 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // permission to manage API keys.
   app.get("/v1/publishable-key", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
-    const programId = ctx.restrictedProgramId ?? c.req.query("programId") ?? null;
+    const asked = ctx.restrictedProgramId ?? (c.req.query("programId") || null);
+    const pick = asked ? null : await pickProgram(db, ctx.orgId);
+    const several = pick?.program === null && pick.reason === "program_required" ? pick : null;
+    const programId = several ? NO_ONE_PROGRAM : (asked ?? pick?.program?.id ?? null);
     const row = await db
       .prepare(
         "SELECT key_prefix, program_id, env_mode, created_at FROM local_api_keys WHERE org_id = ? AND key_type = 'publishable' AND revoked_at IS NULL AND env_mode = ? AND (? IS NULL OR program_id IS NULL OR program_id = ?) ORDER BY CASE WHEN program_id = ? THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
       )
       .bind(ctx.orgId, ctx.envMode, programId, programId, programId)
       .first<{ key_prefix: string; program_id: string | null; env_mode: string; created_at: number }>();
+    if (!row && several) {
+      const problem = programPickProblem(several, { listChoices: true });
+      return c.json({ error: problem.error }, problem.status);
+    }
     return c.json({ data: row ? { publishableKey: row.key_prefix, programId: row.program_id, envMode: row.env_mode } : null });
   });
 
@@ -2554,6 +2607,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (clientTokenAmountProblem) {
       return c.json({ error: { code: "validation_failed", message: clientTokenAmountProblem, field: "amountMinor" } }, 400);
     }
+    const programProblem = await fillBodyProgram(db, ctx, body);
+    if (programProblem) return c.json({ error: programProblem.error }, programProblem.status);
     if (ctx.restrictedProgramId && body.programId !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
@@ -3017,7 +3072,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
               .bind(ctx.orgId, id)
               .all<{ email: string; display_name: string; preferred_locale: string | null }>()
           ).results;
-          const portalUrl = `${new URL(c.req.url).origin}/portal`;
+          const portalUrl = await service.partnerPortalUrl(ctx.orgId, { id }, { portalOrigin: new URL(c.req.url).origin });
           const programName = body.name?.trim() || existing.name;
           for (const p of partners) {
             if (!p.email) continue;
@@ -3026,7 +3081,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
               { displayName: p.display_name, status: notice },
             );
             await service
-              .dispatchAndLogEmail(db, { orgId: ctx.orgId, template: `partner.program_${notice}`, to: p.email, fromName: partnerSenderName(programName), ...mail })
+              .dispatchAndLogEmail(db, { orgId: ctx.orgId, programId: id, template: `partner.program_${notice}`, to: p.email, fromName: partnerSenderName(programName), ...mail })
               .catch(() => {});
           }
           await service
@@ -3132,13 +3187,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             : countryCodesJson
               ? 125
               : 100);
+    // Days are kept as sent; `null` is "no limit in time" (e.g. 12 payments) even beside a number of months.
     const derivedMaxDays =
-      body.maxRecurringDays ??
-      (body.recurrenceCapMonths
-        ? body.recurrenceCapMonths === 12
-          ? 365
-          : Math.ceil(body.recurrenceCapMonths * 30.5)
-        : null);
+      body.maxRecurringDays !== undefined ? body.maxRecurringDays : body.recurrenceCapMonths ? commissionMonthsToDays(body.recurrenceCapMonths) : null;
     const laterRateErrors = validateLaterRate({
       calcType: body.calcType ?? "percentage",
       recurrenceMode: body.recurrenceMode ?? "recurring_lifetime",
@@ -3217,6 +3268,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       renewalRateBps?: number | null;
       flatAmountMinor?: number;
       recurrenceMode?: "one_time" | "recurring_lifetime" | "recurring_capped";
+      recurrenceCapMonths?: number | null;
       maxRecurringDays?: number | null;
       maxRecurringPayments?: number | null;
       maxCommissionPerCustomerMinor?: number | null;
@@ -3229,6 +3281,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     };
     const rulePatchErrors = validateCommissionRule(body);
     if (rulePatchErrors.length > 0) return c.json(validationErrorBody(rulePatchErrors), 400);
+    if (body.maxRecurringDays === undefined && body.recurrenceCapMonths) body.maxRecurringDays = commissionMonthsToDays(body.recurrenceCapMonths);
     const next = {
       calcType: body.calcType ?? existing.calc_type,
       recurrenceMode: body.recurrenceMode ?? existing.recurrence_mode,
@@ -3892,6 +3945,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         count(
           await service.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: progOwned.id,
             template: "partner.announcement",
             to: p.email,
             fromName: partnerSenderName(progOwned.name),
@@ -4521,16 +4575,23 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!Number.isFinite(occurredAt) || occurredAt < Date.UTC(2015, 0, 1)) problems.push({ field: "occurredAt", message: "occurredAt must be a Unix millisecond time or an ISO 8601 date" });
     if (problems.length) return c.json(validationErrorBody(problems), 400);
     const programId = ctx.restrictedProgramId ?? (typeof body.programId === "string" && body.programId ? body.programId : null);
-    const cust = await db
-      .prepare(
-        customerId
-          ? "SELECT id, program_id, affiliate_id FROM customers WHERE id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) LIMIT 1"
-          : "SELECT id, program_id, affiliate_id FROM customers WHERE external_id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 1",
-      )
-      .bind(customerId || externalId, ctx.orgId, ctx.envMode, programId, programId)
-      .first<{ id: string; program_id: string; affiliate_id: string | null }>();
+    const matches = (
+      await db
+        .prepare(
+          customerId
+            ? "SELECT id, program_id, affiliate_id FROM customers WHERE id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) LIMIT 1"
+            : "SELECT id, program_id, affiliate_id FROM customers WHERE external_id = ? AND +org_id = ? AND +env_mode = ? AND (? IS NULL OR program_id = ?) ORDER BY created_at ASC LIMIT 2",
+        )
+        .bind(customerId || externalId, ctx.orgId, ctx.envMode, programId, programId)
+        .all<{ id: string; program_id: string; affiliate_id: string | null }>()
+    ).results;
+    const cust = matches[0];
     if (!cust) {
       return c.json({ error: { code: "customer_not_found", message: "No customer with this id. Send the sign-up first (POST /v1/customers or the tracking script's identify)." } }, 404);
+    }
+    if (matches.length > 1) {
+      // Two brands can both have a user "42": the event belongs to one of them, and only the caller knows which.
+      return c.json({ error: { code: "program_required", message: "Customers of several programs have this id. Send programId to say which one." } }, 400);
     }
     const res = await recordCustomerEvent(
       db,
@@ -4569,13 +4630,36 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     };
   };
 
+  // A report on a program this workspace doesn't have is "not found", never a page of zeros.
+  const reportProgramMissing = async (c: Context, db: D1Database, orgId: string, programId: string | null) =>
+    programId && (await loadReportPrograms(db, orgId, programId)).length === 0
+      ? c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404)
+      : null;
+
+  // Every program of the workspace side by side, each in its own currency.
+  app.get("/v1/analytics/programs", async (c) => {
+    const { ctx, db, ports } = await initRequest(c.req.raw);
+    const { range, historyLimit } = await applyAnalyticsHistory(ports, ctx, parseReportRangeQuery(c));
+    const actor = getAuthenticatedActor?.(c.req.raw);
+    const may = (permission: Parameters<typeof hasActorPermission>[1]) => !actor || hasActorPermission(actor, permission);
+    const data = await loadProgramComparison(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
+      programId: ctx.restrictedProgramId,
+      fromMs: range.fromMs,
+      toMs: range.toMs,
+      sees: { partners: may("affiliates:read"), conversions: may("conversions:read"), ledger: may("ledger:read") },
+    });
+    return c.json({ dateRange: range, historyLimit, data });
+  });
+
   // Conversion paths across customers whose first sale falls in the range.
   app.get("/v1/analytics/conversion-paths", async (c) => {
     const { ctx, db, ports } = await initRequest(c.req.raw);
-    const requested = c.req.query("programId") ?? null;
+    const requested = c.req.query("programId") || null;
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
+    const missing = await reportProgramMissing(c, db, ctx.orgId, requested);
+    if (missing) return missing;
     const { range, historyLimit } = await applyAnalyticsHistory(ports, ctx, parseReportRangeQuery(c));
     const data = await loadConversionPaths(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
       programId: ctx.restrictedProgramId ?? requested,
@@ -4588,10 +4672,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // Funnel: clicks → sign-ups → first sales in the range, optionally by partner, channel, country or device.
   app.get("/v1/analytics/funnel", async (c) => {
     const { ctx, db, ports } = await initRequest(c.req.raw);
-    const requested = c.req.query("programId") ?? null;
+    const requested = c.req.query("programId") || null;
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
+    const missing = await reportProgramMissing(c, db, ctx.orgId, requested);
+    if (missing) return missing;
     const rawGroup = c.req.query("groupBy");
     if (rawGroup && !(FUNNEL_GROUPS as readonly string[]).includes(rawGroup)) {
       return c.json(validationErrorBody([{ field: "groupBy", message: `Use one of: ${FUNNEL_GROUPS.join(", ")}` }]), 400);
@@ -4609,11 +4695,16 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   // Tracking health: is data arriving and complete (last 30 days against the 30 before)?
   app.get("/v1/analytics/tracking-health", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
-    const requested = c.req.query("programId") ?? null;
+    const requested = c.req.query("programId") || null;
     if (ctx.restrictedProgramId && requested && requested !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "API key is restricted to another program" } }, 403);
     }
-    const data = await loadTrackingHealth(db, { orgId: ctx.orgId, envMode: ctx.envMode }, { programId: ctx.restrictedProgramId ?? requested });
+    const missing = await reportProgramMissing(c, db, ctx.orgId, requested);
+    if (missing) return missing;
+    const data = await loadTrackingHealth(db, { orgId: ctx.orgId, envMode: ctx.envMode }, {
+      programId: ctx.restrictedProgramId ?? requested,
+      nameOtherPrograms: !ctx.restrictedProgramId,
+    });
     return c.json({ data });
   });
   app.get("/v1/commissions/:id", retrieveScopedRow("commissions", "commission"));
@@ -5101,12 +5192,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                     COUNT(*) as conversions,
                     COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
                     COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_revenue_minor,
-                    COALESCE(SUM(refunded_amount_minor), 0) as refunded_minor
+                    COALESCE(SUM(refunded_amount_minor), 0) as refunded_minor,
+                    base_currency as currency
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY COALESCE(NULLIF(TRIM(sku_code), ''), '(unspecified)')
+             GROUP BY COALESCE(NULLIF(TRIM(sku_code), ''), '(unspecified)'), base_currency
              ORDER BY net_revenue_minor DESC LIMIT 500`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5124,13 +5216,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                     COUNT(cv.id) as conversions,
                     COALESCE(SUM(cv.gross_amount_minor), 0) as gross_minor,
                     COALESCE(SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0))), 0) as net_revenue_minor,
-                    COALESCE(SUM(cv.refunded_amount_minor), 0) as refunded_minor
+                    COALESCE(SUM(cv.refunded_amount_minor), 0) as refunded_minor,
+                    cv.base_currency as currency
              FROM conversions cv
              LEFT JOIN customers cu ON cu.id = cv.customer_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
                AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY cohort_month, cv.channel
+             GROUP BY cohort_month, cv.channel, cv.base_currency
              ORDER BY cohort_month DESC, net_revenue_minor DESC`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5147,14 +5240,15 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             `SELECT COALESCE(NULLIF(TRIM(ck.country_code), ''), 'XX') as country_code,
                     COUNT(*) as conversions,
                     COALESCE(SUM(cv.gross_amount_minor), 0) as gross_minor,
-                    COALESCE(SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0))), 0) as net_revenue_minor
+                    COALESCE(SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0))), 0) as net_revenue_minor,
+                    cv.base_currency as currency
              FROM conversions cv
              LEFT JOIN customers cu ON cu.id = cv.customer_id
              LEFT JOIN attributed_clicks ck ON ck.id = cu.click_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
                AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY COALESCE(NULLIF(TRIM(ck.country_code), ''), 'XX')
+             GROUP BY COALESCE(NULLIF(TRIM(ck.country_code), ''), 'XX'), cv.base_currency
              ORDER BY net_revenue_minor DESC LIMIT 250`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5170,7 +5264,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                   COALESCE((SELECT COUNT(*) FROM customers cu WHERE cu.affiliate_id = a.id AND cu.env_mode = ? AND cu.trial_started_at IS NOT NULL AND (? IS NULL OR cu.trial_started_at >= ?) AND (? IS NULL OR cu.trial_started_at <= ?)), 0) as trials,
                   COALESCE((SELECT COUNT(*) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as paid_conversions,
                   COALESCE((SELECT SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))) FROM conversions cv WHERE cv.affiliate_id = a.id AND cv.env_mode = ? AND cv.status NOT IN ('rejected','voided','clawed_back') AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as net_revenue_minor,
-                  COALESCE((SELECT SUM(amount_minor) FROM commissions cm WHERE cm.affiliate_id = a.id AND cm.env_mode = ? AND cm.status NOT IN ('flagged_hold','voided','clawed_back') AND cm.created_at >= COALESCE(?, ?, 0) AND cm.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as total_commission_minor
+                  COALESCE((SELECT SUM(amount_minor) FROM commissions cm WHERE cm.affiliate_id = a.id AND cm.env_mode = ? AND cm.status NOT IN ('flagged_hold','voided','clawed_back') AND cm.created_at >= COALESCE(?, ?, 0) AND cm.created_at <= COALESCE(?, ?, 9007199254740991)), 0) as total_commission_minor,
+                  (SELECT p.currency FROM programs p WHERE p.id = a.program_id) as currency
            FROM affiliates a
            WHERE a.org_id = ? AND a.env_mode = ? AND (? IS NULL OR a.program_id = ?)
            ORDER BY net_revenue_minor DESC LIMIT 500`,
@@ -5226,13 +5321,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           .prepare(
             `SELECT COALESCE(cu.sub1, '(direct)') as sub1,
                     COUNT(cv.id) as conversions,
-                    COALESCE(SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0))), 0) as net_revenue_minor
+                    COALESCE(SUM(MAX(0, cv.net_basis_amount_minor - COALESCE(cv.refunded_amount_minor, 0))), 0) as net_revenue_minor,
+                    cv.base_currency as currency
              FROM conversions cv
              JOIN customers cu ON cu.id = cv.customer_id
              WHERE cv.org_id = ? AND cv.env_mode = ? AND (? IS NULL OR cv.program_id = ?)
                AND cv.status NOT IN ('rejected', 'voided', 'clawed_back')
                AND cv.created_at >= COALESCE(?, ?, 0) AND cv.created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY COALESCE(cu.sub1, '(direct)')
+             GROUP BY COALESCE(cu.sub1, '(direct)'), cv.base_currency
              ORDER BY net_revenue_minor DESC`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
@@ -5247,12 +5343,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             `SELECT CASE WHEN coupon_id IS NOT NULL THEN 'coupon' ELSE 'link' END as attribution_type,
                     COUNT(*) as conversions,
                     COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
-                    COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor
+                    COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor,
+                    base_currency as currency
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY attribution_type`,
+             GROUP BY attribution_type, base_currency`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
           .all()
@@ -5268,12 +5365,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
                     COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
                     COALESCE(SUM(store_fee_amount_minor), 0) as store_fees_minor,
                     COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_proceeds_minor,
-                    COALESCE(SUM(refunded_amount_minor), 0) as refunded_minor
+                    COALESCE(SUM(refunded_amount_minor), 0) as refunded_minor,
+                    base_currency as currency
              FROM conversions
              WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)
                AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
-             GROUP BY channel`,
+             GROUP BY channel, base_currency`,
           )
           .bind(ctx.orgId, ctx.envMode, programId, programId, fromMs, fromMs, toMs, toMs)
           .all()
@@ -5299,6 +5397,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     ).results;
   }
 
+  // A program has one currency, so its report rows don't repeat it. A report on the whole workspace has a row per
+  // currency, with `currency` in each: amounts of programs that sell in different currencies are never added up.
+  const reportRows = (report: string, programId: string | null, rows: unknown): Array<Record<string, unknown>> => {
+    const list = rows as Array<Record<string, unknown>>;
+    if (!programId || report.endsWith("reconciliation")) return list;
+    return list.map(({ currency: _one, ...row }) => row);
+  };
+
   // An unknown name must not fall through to the last report: the permission check goes by name.
   const REPORT_NAMES = /^(skus|cohorts|geos|partners|subids|coupons[-_]vs[-_]links|mobile[-_]cohorts|(ledger-)?reconciliation)$/;
   const unknownReport = (c: Context) => c.json({ error: { code: "report_not_found", message: "There is no report with this name." } }, 404);
@@ -5316,7 +5422,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const report = c.req.param("report");
     if (!REPORT_NAMES.test(report)) return unknownReport(c);
     const range = parseReportRangeQuery(c);
-    const rows = (await queryReportData(db, ctx, report, ctx.restrictedProgramId ?? c.req.query("programId") ?? null, range)) as Array<Record<string, unknown>>;
+    const programId = ctx.restrictedProgramId ?? (c.req.query("programId") || null);
+    const missing = await reportProgramMissing(c, db, ctx.orgId, programId);
+    if (missing) return missing;
+    const rows = reportRows(report, programId, await queryReportData(db, ctx, report, programId, range));
     const headers = rows[0] ? Object.keys(rows[0]) : ["empty"];
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
@@ -5344,7 +5453,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     const report = c.req.param("report");
     if (!REPORT_NAMES.test(report)) return unknownReport(c);
     const range = parseReportRangeQuery(c);
-    const data = await queryReportData(db, ctx, report, ctx.restrictedProgramId ?? c.req.query("programId") ?? null, range);
+    const programId = ctx.restrictedProgramId ?? (c.req.query("programId") || null);
+    const missing = await reportProgramMissing(c, db, ctx.orgId, programId);
+    if (missing) return missing;
+    const data = reportRows(report, programId, await queryReportData(db, ctx, report, programId, range));
     return c.json({ report, dateRange: range, data, rows: data });
   });
 
@@ -5376,27 +5488,17 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
 
   app.get("/portal/api/public-default", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
-    const hasScopedOrg =
-      Boolean(c.req.header("X-OpenFiliate-Org")) ||
-      !isSharedDefaultOrg(ctx.orgId);
-    // Only this workspace's own programs: never the newest program of some other workspace.
-    const program = await newestProgramOfRequestOrg(db, ctx.orgId, hasScopedOrg);
-    if (!program) return c.json({ error: { code: "program_not_found", message: "No active program available" } }, 404);
+    // Only this workspace's own programs; with several, the answer lists them so the page can ask which one.
+    const { program, problem } = await portalProgramFor(c, db, ctx, "");
+    if (problem) return c.json({ error: problem.error }, problem.status);
     return c.json({ program: await formatPublicProgram(db, program) });
   });
 
   app.get("/portal/api/public/:slug", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
-    const slug = c.req.param("slug");
-    const hasScopedOrg =
-      Boolean(c.req.header("X-OpenFiliate-Org")) ||
-      !isSharedDefaultOrg(ctx.orgId);
     // The path takes the program ID (canonical) or, for old links, its slug inside this workspace.
-    const ref = await resolvePortalProgramRef(db, slug, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true });
-    const program = ref
-      ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(ref.id, ref.orgId).first<ProgramRow>()
-      : null;
-    if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
+    const { program, problem } = await portalProgramFor(c, db, ctx, c.req.param("slug"));
+    if (problem) return c.json({ error: problem.error }, problem.status);
     return c.json({ program: await formatPublicProgram(db, program) });
   });
 
@@ -5444,32 +5546,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!(await checkAuthRateLimit(db, `portal_join:${ctx.orgId}:${joinIp}`, 15, 300_000))) {
       return c.json({ error: { code: "rate_limited", message: "Too many signup attempts; please try again shortly" } }, 429);
     }
-    const hasScopedOrg =
-      Boolean(c.req.header("X-OpenFiliate-Org")) ||
-      !isSharedDefaultOrg(ctx.orgId);
-
     // `programId` is canonical; `programSlug` (deprecated) resolves only inside this workspace.
-    // A named program that doesn't resolve is refused: falling back to some other program would put
-    // the partner's email, password and answers into a program (or workspace) they never chose.
-    const namedRef = programRefFromInput(body);
-    const resolvedRef = namedRef
-      ? await resolvePortalProgramRef(db, namedRef, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true })
-      : null;
-    if (namedRef && !resolvedRef) {
-      return c.json(
-        {
-          error: {
-            code: "program_not_found",
-            message: "This program link isn't valid or the program isn't accepting partners. Ask the brand for its current sign-up link.",
-          },
-        },
-        404,
-      );
-    }
-    const program = resolvedRef
-      ? await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(resolvedRef.id, resolvedRef.orgId).first<ProgramRow>()
-      : await newestProgramOfRequestOrg(db, ctx.orgId, hasScopedOrg);
-    if (!program) return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
+    const { program, problem } = await portalProgramFor(c, db, ctx, programRefFromInput(body));
+    if (problem) return c.json({ error: problem.error }, problem.status);
     const targetCtx = await tenantContextForOrg(ports, c.req.raw, ctx, program.org_id);
 
     // Validate required custom signup fields if configured in program_guardrails
@@ -5575,7 +5654,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           affiliateId: alreadyMember.id,
           displayName: alreadyMember.display_name,
           email: body.email.trim(),
-          reviewUrl: `${new URL(c.req.url).origin}/app/partners?status=pending`,
+          reviewUrl: consoleLink(`${new URL(c.req.url).origin}/app/partners?status=pending`, { orgId: targetCtx.orgId, programId: program.id }),
           source: "reapply",
         });
         // Advisory AI fit score, in the background so applying stays fast (only when the brand set criteria).
@@ -5643,31 +5722,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       );
     }
 
-    // Prevent zero-click cross-program takeover: if an active partner with this email & password already exists in another
-    // program of the same workspace, require matching password proof before registering under their email!
-    const existingOrgPartner = await db
-      .prepare(
-        "SELECT password_hash FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND status = 'active' AND password_hash IS NOT NULL ORDER BY created_at ASC LIMIT 1",
-      )
-      .bind(targetCtx.orgId, body.email.trim())
-      .first<{ password_hash: string }>();
-    if (existingOrgPartner?.password_hash) {
-      if (!(await checkAuthRateLimit(db, `portal_join_acct:${targetCtx.orgId}:${body.email.trim().toLowerCase()}`, 30, 900_000))) {
-        return c.json({ error: { code: "rate_limited", message: "Too many attempts for this account; please try again shortly" } }, 429);
-      }
-      const pwMatches = await verifyPassword(body.password, existingOrgPartner.password_hash);
-      if (!pwMatches) {
-        return c.json(
-          {
-            error: {
-              code: "existing_partner_password_mismatch",
-              message: "An active partner account with this email already exists in this workspace — enter your existing partner password to join this program.",
-            },
-          },
-          409,
-        );
-      }
-    }
+    // An account under this address in another program of the workspace is never mentioned here: brands are
+    // separate to the applicant, and the answer would tell a stranger who works with whom. The new account is
+    // its own one, with its own password, and stays unconnected to the other until the address is proven
+    // (see verify-email/confirm, which drops a password the address owner may not have set).
 
     let parentAffiliateId: string | null = null;
     if (body.recruiterHandle && program.mlm_enabled === 1) {
@@ -5782,7 +5840,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const mail = renderApplicationReceivedEmail(
         {
           brandName: program.name,
-          portalUrl: `${new URL(c.req.url).origin}/portal`,
+          portalUrl: await service.partnerPortalUrl(targetCtx.orgId, program, { portalOrigin: new URL(c.req.url).origin }),
           locale: partnerLocale,
           i18nOverrides: parseCustomI18nOverridesJson(guardRow?.i18n_overrides_json),
         },
@@ -5790,6 +5848,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       );
       await service.dispatchAndLogEmail(db, {
         orgId: targetCtx.orgId,
+        programId: program.id,
         template: "partner.application_received",
         to: body.email.trim(),
         fromName: partnerSenderName(program.name),
@@ -5817,7 +5876,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         affiliateId: id,
         displayName: body.displayName.trim(),
         email: body.email.trim(),
-        reviewUrl: `${new URL(c.req.url).origin}/app/partners?status=pending`,
+        reviewUrl: consoleLink(`${new URL(c.req.url).origin}/app/partners?status=pending`, { orgId: targetCtx.orgId, programId: program.id }),
         source: "portal",
       });
       // Advisory AI fit score, in the background so applying stays fast (only when the brand set criteria).
@@ -5968,8 +6027,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     );
 
   // Partner email settings. Optional categories only; security and money emails are always sent.
-  // One change applies to every program membership under the same (verified) address in this
-  // workspace, so the partner does not have to repeat it per program.
+  // Each program is its own brand to the partner, so a change here is about this program's emails only.
   app.get("/portal/api/email-preferences", async (c) => {
     const { db, bindings } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
@@ -6009,12 +6067,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       .bind(portalAuth.affiliate.id, portalAuth.affiliate.org_id)
       .first<{ email_prefs_json: string | null }>();
     const next = mergeEmailPreferences(current?.email_prefs_json ?? null, body.preferences, PARTNER_EMAIL_CATEGORIES);
-    const aff = portalAuth.affiliate as { id: string; org_id: string; email: string; email_verified_at?: number | null };
+    const aff = portalAuth.affiliate as { id: string; org_id: string; program_id: string; email: string; email_verified_at?: number | null };
     await db
-      .prepare(
-        "UPDATE affiliates SET email_prefs_json = ? WHERE +org_id = ? AND (id = ? OR (LOWER(email) = LOWER(?) AND ? IS NOT NULL))",
-      )
-      .bind(serializeEmailPreferences(current?.email_prefs_json ?? null, next, earningsMinMinor), aff.org_id, aff.id, aff.email, aff.email_verified_at ?? null)
+      .prepare("UPDATE affiliates SET email_prefs_json = ? WHERE id = ? AND org_id = ?")
+      .bind(serializeEmailPreferences(current?.email_prefs_json ?? null, next, earningsMinMinor), aff.id, aff.org_id)
       .run();
     // A partner who proved the address may turn back on emails they stopped from an email link — but
     // only when the partner signed in themselves: a session the brand's server signed in, a "view as"
@@ -6032,11 +6088,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const asked = body.preferences && typeof body.preferences === "object" ? (body.preferences as Record<string, unknown>) : {};
       const turnedOn = PARTNER_EMAIL_CATEGORIES.filter((cat) => asked[cat] === true && next[cat] === true);
       for (const cat of turnedOn) {
-        await db
-          .prepare("DELETE FROM email_optouts WHERE org_id = ? AND email = ? AND category = ?")
-          .bind(aff.org_id, aff.email.trim().toLowerCase(), cat)
-          .run()
-          .catch(() => {});
+        await allowEmailAgain(db, { orgId: aff.org_id, email: aff.email.trim().toLowerCase(), category: cat }, aff.program_id);
       }
     }
     const saved = earningsMinMinor === undefined ? parseEarningsAlertMinimum(current?.email_prefs_json ?? null) : earningsMinMinor ?? 0;
@@ -6048,63 +6100,71 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
   const handleEmailUnsubscribe = async (c: Context) => {
     const { db, bindings } = await initRequest(c.req.raw);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
-    const page = (title: string, body: string, status: 200 | 400 = 200) =>
-      c.html(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 16px;color:#1d1d1b}button{font:inherit;padding:10px 16px;border-radius:8px;border:1px solid #1d1d1b;background:#1d1d1b;color:#fff;cursor:pointer}p{line-height:1.5}</style></head><body><h1 style="font-size:22px">${escapeHtml(title)}</h1>${body}</body></html>`,
-        status,
-      );
-    if (!secretRes.ok) return page("Link not available", "<p>Email settings can't be changed right now. Please try again later.</p>", 400);
+    const requestLocale = resolveRequestLocale(c.req.raw).locale;
+    if (!secretRes.ok) return c.html(renderEmailOptOutPage({ kind: "unavailable" }, requestLocale), 400);
     const token = c.req.query("token") ?? "";
-    const claims = await verifyPayloadToken<{ orgId: string; email?: string; affiliateId?: string; category: string }>(token, secretRes.secret, {
-      expectedScope: EMAIL_UNSUBSCRIBE_TOKEN_SCOPE,
-    });
+    const claims = await verifyPayloadToken<{ orgId: string; programId?: string; email?: string; affiliateId?: string; category: string }>(
+      token,
+      secretRes.secret,
+      { expectedScope: EMAIL_UNSUBSCRIBE_TOKEN_SCOPE },
+    );
     if (!claims || typeof claims.orgId !== "string" || !isPartnerEmailCategory(claims.category)) {
-      return page("This link has expired", "<p>Open your partner portal and change your email settings under Account.</p>", 400);
+      return c.html(renderEmailOptOutPage({ kind: "expired" }, requestLocale), 400);
     }
-    const label = EMAIL_CATEGORY_LABELS[claims.category];
-    if (c.req.method === "GET") {
-      return page(
-        "Stop these emails?",
-        `<p>You'll stop getting emails about ${escapeHtml(label)} from this program. Emails about sign-in, failed payouts and tax forms keep coming.</p><form method="post"><button type="submit">Stop emails about ${escapeHtml(label)}</button></form>`,
-      );
-    }
+    const category = claims.category;
     // The link was signed for one address in one workspace (links sent before that name a membership).
     let optOutEmail = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
     if (!optOutEmail && typeof claims.affiliateId === "string") {
       const legacy = await db
         .prepare("SELECT email FROM affiliates WHERE id = ? AND org_id = ?")
         .bind(claims.affiliateId, claims.orgId)
-        .first<{ email: string }>()
-        .catch(() => null);
+        .first<{ email: string }>();
       optOutEmail = legacy?.email?.trim().toLowerCase() ?? "";
     }
-    if (!optOutEmail.includes("@")) return page("This link has expired", "<p>Open your partner portal and change your email settings under Account.</p>", 400);
+    if (!optOutEmail.includes("@")) return c.html(renderEmailOptOutPage({ kind: "expired" }, requestLocale), 400);
+    const memberships = (
+      await db
+        .prepare(
+          `SELECT a.id, a.program_id, a.email_prefs_json, a.preferred_locale, p.name AS program_name
+           FROM affiliates a JOIN programs p ON p.id = a.program_id
+           WHERE +a.org_id = ? AND LOWER(a.email) = ? ORDER BY a.created_at ASC, a.id ASC LIMIT 200`,
+        )
+        .bind(claims.orgId, optOutEmail)
+        .all<{ id: string; program_id: string; email_prefs_json: string | null; preferred_locale: string | null; program_name: string }>()
+    ).results;
+    // Links in emails sent before opt-outs were kept per program name none: they stop every program, as the
+    // page they used to open did.
+    const linkProgramId = typeof claims.programId === "string" && claims.programId ? claims.programId : null;
+    const programs = (
+      await db
+        .prepare("SELECT id, name FROM programs WHERE org_id = ? AND (status != 'archived' OR id = ?) ORDER BY created_at ASC LIMIT 200")
+        .bind(claims.orgId, linkProgramId)
+        .all<{ id: string; name: string }>()
+    ).results;
+    const own = memberships.find((m) => m.program_id === linkProgramId) ?? memberships[0];
+    const locale = own?.preferred_locale || requestLocale;
+    const brandName = linkProgramId
+      ? (programs.find((p) => p.id === linkProgramId)?.name ?? "Partner Program")
+      : [...new Set(memberships.map((m) => m.program_name))].join(", ") || "Partner Program";
+    const canChooseAll = Boolean(linkProgramId) && programs.length > 1;
+    if (c.req.method === "GET") {
+      return c.html(renderEmailOptOutPage({ kind: "ask", brandName, category, canChooseAll }, locale));
+    }
+    const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+    const scopeProgramId = form.scope === "all" ? null : linkProgramId;
     // Opening the emailed link proves the person reads this mailbox, so the opt-out is kept for the
     // address itself and always applies, whatever memberships exist under it.
-    await db
-      .prepare("INSERT OR IGNORE INTO email_optouts (org_id, email, category, created_at) VALUES (?, ?, ?, ?)")
-      .bind(claims.orgId, optOutEmail, claims.category, Date.now())
-      .run();
-    // Each membership under the address shows the change in its portal settings too.
-    const rows = (
-      await db
-        .prepare("SELECT id, email_prefs_json FROM affiliates WHERE +org_id = ? AND LOWER(email) = ? ORDER BY created_at ASC, id ASC LIMIT 200")
-        .bind(claims.orgId, optOutEmail)
-        .all<{ id: string; email_prefs_json: string | null }>()
-        .catch(() => ({ results: [] as Array<{ id: string; email_prefs_json: string | null }> }))
-    ).results;
-    for (const r of rows) {
-      const next = mergeEmailPreferences(r.email_prefs_json, { [claims.category]: false }, PARTNER_EMAIL_CATEGORIES);
+    await recordEmailOptOut(db, { orgId: claims.orgId, email: optOutEmail, category }, scopeProgramId);
+    // The memberships it covers show the change in their portal settings too.
+    for (const m of memberships) {
+      if (scopeProgramId && m.program_id !== scopeProgramId) continue;
+      const next = mergeEmailPreferences(m.email_prefs_json, { [category]: false }, PARTNER_EMAIL_CATEGORIES);
       await db
         .prepare("UPDATE affiliates SET email_prefs_json = ? WHERE id = ? AND org_id = ?")
-        .bind(serializeEmailPreferences(r.email_prefs_json, next), r.id, claims.orgId)
-        .run()
-        .catch(() => {});
+        .bind(serializeEmailPreferences(m.email_prefs_json, next), m.id, claims.orgId)
+        .run();
     }
-    return page(
-      "You're unsubscribed",
-      `<p>You won't get emails about ${escapeHtml(label)} anymore. You can turn them back on any time in your partner portal under Account.</p>`,
-    );
+    return c.html(renderEmailOptOutPage({ kind: scopeProgramId ? "done_program" : "done_all", brandName, category, canChooseAll }, locale));
   };
   app.get("/portal/api/email-preferences/unsubscribe", handleEmailUnsubscribe);
   app.post("/portal/api/email-preferences/unsubscribe", handleEmailUnsubscribe);
@@ -6409,6 +6469,11 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!targetAff) {
       return c.json({ error: { code: "forbidden", message: "Target program membership not linked to your email in this workspace" } }, 403);
     }
+    // A domain bound to one program shows that program only; the partner's others open on their own address.
+    const switchBound = await boundPortalProgram(c.req.raw);
+    if (switchBound && targetAff.program_id !== switchBound) {
+      return c.json({ error: { code: "forbidden", message: "Target program membership not linked to your email in this workspace" } }, 403);
+    }
     if (targetAff.status === "banned_fraud" || targetAff.status === "rejected") {
       return c.json({ error: { code: "account_suspended", message: "Target partner membership is suspended" } }, 403);
     }
@@ -6509,7 +6574,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (stripeLookup === "error") {
       return { status: 502, code: "stripe_unavailable", message: "We couldn't check this code with Stripe right now. Please try again in a moment." };
     }
-    if (await service.couponCodeUsedByOtherProgram(db, orgId, programId, code, envMode).catch(() => false)) {
+    if (await couponCodeInOtherProgram(db, { orgId, programId, envMode }, code)) {
       return { status: 409, code: "coupon_taken", message: `Code ${code} is already in use. Please choose a different code.` };
     }
     const storeLookup = await service.lookupStoreDiscountCode(orgId, programId, code, envMode);
@@ -6874,7 +6939,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const secMail = renderPayoutDestinationChangedEmail(
         {
           brandName: prog?.name ?? "Partner Program",
-          portalUrl: `${new URL(c.req.url).origin}/portal`,
+          portalUrl: await payoutSettingsUrl(service, aff, new URL(c.req.url).origin),
           locale: normalizeLocale(aff.preferred_locale),
         },
         {
@@ -6885,6 +6950,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       );
       await service.dispatchAndLogEmail(db, {
         orgId: claims.orgId,
+        programId: aff.program_id,
         template: "partner.payout_destination_changed",
         to: aff.email,
         fromName: `${prog?.name ?? "OpenFiliate"} Security`,
@@ -6958,7 +7024,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       ? await decryptField(aff.payout_details_encrypted, secret, { orgId: claims.orgId, purpose: "affiliates.payout_details_encrypted" })
       : null;
     const origin = new URL(c.req.url).origin;
-    let returnUrl = `${origin}/portal`;
+    let returnUrl = withPortalProgram(`${origin}/portal`, aff.program_id);
     if (body.returnUrl) {
       try {
         const parsedRet = new URL(body.returnUrl, origin);
@@ -7108,7 +7174,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       const secMail = renderPayoutDestinationChangedEmail(
         {
           brandName: prog?.name ?? "Partner Program",
-          portalUrl: `${origin}/portal`,
+          portalUrl: await payoutSettingsUrl(service, aff, origin),
           locale: normalizeLocale(aff.preferred_locale),
         },
         {
@@ -7119,6 +7185,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       );
       await service.dispatchAndLogEmail(db, {
         orgId: claims.orgId,
+        programId: aff.program_id,
         template: "partner.payout_destination_changed",
         to: aff.email,
         fromName: `${prog?.name ?? "OpenFiliate"} Security`,
@@ -7233,11 +7300,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (!aff.email.endsWith("@redacted.invalid")) {
       const prog = await db.prepare("SELECT name FROM programs WHERE id = ? AND org_id = ?").bind(aff.program_id, claims.orgId).first<{ name: string }>();
       const secMail = renderPayoutDestinationChangedEmail(
-        { brandName: prog?.name ?? "Partner Program", portalUrl: `${new URL(c.req.url).origin}/portal`, locale: normalizeLocale(aff.preferred_locale) },
+        { brandName: prog?.name ?? "Partner Program", portalUrl: await payoutSettingsUrl(service, aff, new URL(c.req.url).origin), locale: normalizeLocale(aff.preferred_locale) },
         { displayName: aff.display_name, methodType: "stripe_connect", maskedDestination: masked },
       );
       await service.dispatchAndLogEmail(db, {
         orgId: claims.orgId,
+        programId: aff.program_id,
         template: "partner.payout_destination_changed",
         to: aff.email,
         fromName: `${prog?.name ?? "OpenFiliate"} Security`,
@@ -7637,9 +7705,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(programId, ctx.orgId)
         .first<Record<string, unknown>>(),
       db
-        .prepare("SELECT allow_house_promo_stacking, consent_policy FROM programs WHERE id = ? AND org_id = ?")
+        .prepare("SELECT allow_house_promo_stacking, consent_policy, mlm_enabled FROM programs WHERE id = ? AND org_id = ?")
         .bind(programId, ctx.orgId)
-        .first<{ allow_house_promo_stacking: number; consent_policy: string | null }>(),
+        .first<{ allow_house_promo_stacking: number; consent_policy: string | null; mlm_enabled: number }>(),
     ]);
     const row = guardrailsWithoutSecret(storedRow);
     const allowStacking = progRow?.allow_house_promo_stacking ?? 1;
@@ -7672,6 +7740,8 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     return c.json({
       data: {
         ...row,
+        // A program created with one level has two once the second one is switched on in its settings.
+        ...(progRow?.mlm_enabled === 1 ? { mlm_max_tiers: Math.max(2, Number(storedRow?.mlm_max_tiers ?? 2)) } : {}),
         allow_house_promo_stacking: allowStacking,
         allowHousePromoStacking: allowStacking === 1,
         consent_policy: consentPolicy,
@@ -7925,12 +7995,22 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
 
     const buyerDiscount = resolveBuyerDiscountEdit(existing, body);
-    const nextDoubleSided = body.doubleSidedEnabled !== undefined ? (body.doubleSidedEnabled ? 1 : 0) : existing?.double_sided_enabled ?? 1;
+    const discountBefore = existing ? effectiveBuyerDiscountLabel(resolveBuyerDiscountEdit(existing, {})) : "";
+    const discountAfter = effectiveBuyerDiscountLabel(buyerDiscount);
+    // A new discount is offered to customers unless the request says otherwise.
+    const nextDoubleSided =
+      body.doubleSidedEnabled !== undefined
+        ? body.doubleSidedEnabled
+          ? 1
+          : 0
+        : discountAfter && discountAfter !== discountBefore
+          ? 1
+          : (existing?.double_sided_enabled ?? 1);
     const discountChange = await service.programDiscountChange(db, {
       orgId: ctx.orgId,
       programId,
-      before: existing ? effectiveBuyerDiscountLabel(resolveBuyerDiscountEdit(existing, {})) : "",
-      after: effectiveBuyerDiscountLabel(buyerDiscount),
+      before: discountBefore,
+      after: discountAfter,
       offeredToBuyers: nextDoubleSided === 1,
     });
 
@@ -8156,11 +8236,13 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       offered: { groupId: string | null; customRateBps: number | null },
     ) => {
       // The program ID makes the page show this program's name and terms, not the workspace's newest one.
-      const inviteUrl = `${inviteOrigin}/portal/join?invite=${inviteToken}&programId=${encodeURIComponent(programId)}`;
       const brand = await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId, origin: inviteOrigin });
+      const portalUrl = await service.partnerPortalUrl(ctx.orgId, { id: programId }, { portalOrigin: inviteOrigin });
+      const inviteUrl = withLinkParams(portalJoinUrl(portalUrl), { invite: inviteToken });
       const terms = await loadInviteTerms(db, { orgId: ctx.orgId, programId, ...offered });
       const sent = await service.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId,
         template: "partner.direct_invitation",
         to: inviteEmail,
         fromName: partnerSenderName(progOwned.name),
@@ -8605,7 +8687,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           {
             brandName: prog.name,
             primaryColorHex: branding.primaryColor ?? "#5b6f00",
-            portalUrl: `${new URL(c.req.url).origin}/portal`,
+            portalUrl: await service.partnerPortalUrl(ctx.orgId, { id: tp.program_id }, { portalOrigin: new URL(c.req.url).origin, tab: "earnings" }),
             locale: normalizeLocale(aff.preferred_locale),
           },
           {
@@ -8616,6 +8698,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         );
         await service.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: tp.program_id,
           template: "partner.tax_form_rejected",
           to: aff.email,
           fromName: `${prog.name} Tax Compliance`,
@@ -9053,9 +9136,6 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
   app.get("/portal/api/public-program", async (c) => {
     const { ctx, db, bindings } = await initRequest(c.req.raw);
     const programLookup = c.req.query("programId") || c.req.query("program") || c.req.query("slug");
-    const hasScopedOrg =
-      Boolean(c.req.header("X-OpenFiliate-Org")) ||
-      !isSharedDefaultOrg(ctx.orgId);
     type PublicProgramLookupRow = {
       id: string;
       name: string;
@@ -9072,22 +9152,16 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const publicProgramCols =
       "id, name, slug, currency, cookie_window_days, min_payout_minor, auto_approve_affiliates, mlm_enabled, terms_version, terms_markdown, branding_json";
     // `programId` / `program` take the program ID (canonical); `slug` and a slug in `program` are
-    // the deprecated form, resolved only inside this workspace.
-    const programRef = programLookup
-      ? await resolvePortalProgramRef(db, programLookup, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true })
+    // the deprecated form, resolved only inside this workspace. With several programs and none named the
+    // page gets the list to choose from instead of whichever brand is newest.
+    const found = await portalProgramFor(c, db, ctx, String(programLookup ?? "").trim());
+    const prog = found.program
+      ? await db
+          .prepare(`SELECT ${publicProgramCols} FROM programs WHERE id = ? AND org_id = ?`)
+          .bind(found.program.id, found.program.org_id)
+          .first<PublicProgramLookupRow>()
       : null;
-    const prog = programLookup
-      ? programRef
-        ? await db
-            .prepare(`SELECT ${publicProgramCols} FROM programs WHERE id = ? AND org_id = ?`)
-            .bind(programRef.id, programRef.orgId)
-            .first<PublicProgramLookupRow>()
-        : null
-      : await db
-          .prepare(`SELECT ${publicProgramCols} FROM programs WHERE org_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`)
-          .bind(ctx.orgId)
-          .first<PublicProgramLookupRow>();
-    if (!prog) return c.json({ data: null });
+    if (!prog) return c.json({ data: null, ...(found.problem?.error.programs ? { programs: found.problem.error.programs } : {}) });
     const rule = await publicDefaultRule(db, prog.id);
     // Partners see only the program's real terms; nothing is invented when a value isn't set.
     const publicCurrency = (prog as { currency?: string }).currency ?? "USD";
@@ -9184,16 +9258,44 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       return c.json({ error: { code: "invalid_token", message: "Verification link is invalid or expired. Request a new one from your portal." } }, 401);
     }
     // Bound to the row AND the address it was issued for: a later email change voids old links.
-    const res = await db
+    const row = await db
       .prepare(
-        "UPDATE affiliates SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND org_id = ? AND LOWER(email) = LOWER(?) AND gdpr_redacted_at IS NULL",
+        "SELECT id, program_id, password_hash, email_verified_at FROM affiliates WHERE id = ? AND org_id = ? AND LOWER(email) = LOWER(?) AND gdpr_redacted_at IS NULL",
       )
-      .bind(Date.now(), claims.sub, claims.orgId, claims.email)
-      .run();
-    if (!res.meta?.changes) {
+      .bind(claims.sub, claims.orgId, claims.email)
+      .first<{ id: string; program_id: string; password_hash: string | null; email_verified_at: number | null }>();
+    const confirmBound = await boundPortalProgram(c.req.raw);
+    if (!row || (confirmBound && row.program_id !== confirmBound)) {
       return c.json({ error: { code: "invalid_token", message: "Verification link no longer matches this account." } }, 401);
     }
-    return c.json({ ok: true, verified: true });
+    // Verifying connects this account to the address's other programs. Anyone can sign up with someone
+    // else's address and a password of their own, and the owner then opens this link. So unless the browser
+    // that opens it is signed in to this very account, an address with other accounts here gets this one
+    // without the password and sessions made before the proof: the owner signs in by email or sets a password.
+    let passwordCleared = false;
+    if (!row.email_verified_at && row.password_hash) {
+      const session = await authenticatePortalAffiliate(c, db, secretRes.secret, { allowPausedRead: true });
+      if (!session.ok || session.affiliate.id !== row.id) {
+        passwordCleared = Boolean(
+          await db
+            .prepare("SELECT 1 AS ok FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND id != ? AND gdpr_redacted_at IS NULL LIMIT 1")
+            .bind(claims.orgId, claims.email, row.id)
+            .first(),
+        );
+      }
+    }
+    const nowVerified = Date.now();
+    await db
+      .prepare(
+        `UPDATE affiliates SET email_verified_at = COALESCE(email_verified_at, ?),
+           password_hash = CASE WHEN ? = 1 THEN NULL ELSE password_hash END,
+           password_updated_at = CASE WHEN ? = 1 THEN ? ELSE password_updated_at END,
+           sessions_valid_after = CASE WHEN ? = 1 THEN ? ELSE sessions_valid_after END
+         WHERE id = ? AND org_id = ?`,
+      )
+      .bind(nowVerified, passwordCleared ? 1 : 0, passwordCleared ? 1 : 0, nowVerified, passwordCleared ? 1 : 0, nowVerified + 1, row.id, claims.orgId)
+      .run();
+    return c.json({ ok: true, verified: true, ...(passwordCleared ? { signInAgain: true } : {}) });
   });
 
   app.post("/portal/api/forgot-password", async (c) => {
@@ -9212,44 +9314,57 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const hasScopedOrg =
       Boolean(c.req.header("X-OpenFiliate-Org")) ||
       !isSharedDefaultOrg(ctx.orgId);
-    // `programId` is canonical; `programSlug` (deprecated) resolves only inside this workspace.
+    // The domain's own program, else the one the page names (`programId`, or the deprecated `programSlug`
+    // inside this workspace). A named program without an account for this address sends nothing: the reset
+    // never moves on to another program or workspace.
+    const namedProgram = programRefFromInput(body);
     const resetProgramId =
-      (await resolveProgramRef(db, programRefFromInput(body), { orgId: ctx.orgId }))?.id ?? (body.programId?.trim() || null);
-    let aff = await db
-      .prepare(
-        "SELECT id, org_id, program_id, email, password_hash, preferred_locale FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) ORDER BY created_at DESC LIMIT 1",
-      )
-      .bind(ctx.orgId, cleanEmail, resetProgramId, resetProgramId)
-      .first<{ id: string; org_id: string; program_id: string; email: string; password_hash: string | null; preferred_locale: string | null }>();
-    if (!aff && !hasScopedOrg) {
-      aff = await db
-        .prepare("SELECT id, org_id, program_id, email, password_hash, preferred_locale FROM affiliates WHERE LOWER(email) = LOWER(?) ORDER BY created_at DESC LIMIT 1")
-        .bind(cleanEmail)
-        .first<{ id: string; org_id: string; program_id: string; email: string; password_hash: string | null; preferred_locale: string | null }>();
+      (await boundPortalProgram(c.req.raw)) ??
+      (await resolvePortalProgramRef(db, namedProgram, { orgId: ctx.orgId, hasScopedOrg }))?.id ??
+      (namedProgram || null);
+    type ResetAccount = { id: string; org_id: string; program_id: string; email: string; password_hash: string | null; status: string; preferred_locale: string | null };
+    const resetColumns = "id, org_id, program_id, email, password_hash, status, preferred_locale";
+    const resetOrder = "(CASE WHEN status = 'active' THEN 0 ELSE 1 END), COALESCE(last_seen_at, 0) DESC, created_at DESC LIMIT 5";
+    let accounts = (
+      await db
+        .prepare(
+          `SELECT ${resetColumns} FROM affiliates WHERE +org_id = ? AND LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY ${resetOrder}`,
+        )
+        .bind(ctx.orgId, cleanEmail, resetProgramId, resetProgramId)
+        .all<ResetAccount>()
+    ).results;
+    if (accounts.length === 0 && !hasScopedOrg) {
+      accounts = (
+        await db
+          .prepare(
+            `SELECT ${resetColumns} FROM affiliates WHERE LOWER(email) = LOWER(?) AND (? IS NULL OR program_id = ?) AND gdpr_redacted_at IS NULL ORDER BY ${resetOrder}`,
+          )
+          .bind(cleanEmail, resetProgramId, resetProgramId)
+          .all<ResetAccount>()
+      ).results;
     }
-    if (!aff) {
-      // Never leak email existence
-      return c.json({ ok: true, message: "If an account exists, a password reset link has been sent." });
+    // Every program has its own password. With none named, each active account gets a mail from and about
+    // its own program (the answer here can't say that there are several).
+    const active = accounts.filter((a) => a.status === "active");
+    for (const aff of active.length > 0 ? active : accounts.slice(0, 1)) {
+      const ph = (await sha256Hex(aff.password_hash ?? "none")).slice(0, 16);
+      const resetToken = await signPayloadToken(
+        { sub: aff.id, email: cleanEmail, orgId: aff.org_id, ph, scope: "portal_pw_reset", exp: Date.now() + 30 * 60_000 },
+        secretRes.secret,
+      );
+      const origin = new URL(c.req.url).origin;
+      const resetUrl = withLinkParams(await service.partnerPortalUrl(aff.org_id, { id: aff.program_id }, { portalOrigin: origin }), { reset: resetToken });
+      const brand = await loadPartnerEmailBrand(db, service, { orgId: aff.org_id, programId: aff.program_id, origin, locale: aff.preferred_locale });
+      await service.dispatchAndLogEmail(db, {
+        orgId: aff.org_id,
+        programId: aff.program_id,
+        template: "partner.password_reset",
+        to: aff.email,
+        fromName: partnerSenderName(brand.brandName),
+        ...renderPasswordResetEmail(brand, { resetUrl, audienceLabel: brand.brandName }),
+      });
     }
-    const ph = (await sha256Hex(aff.password_hash ?? "none")).slice(0, 16);
-    const resetToken = await signPayloadToken(
-      { sub: aff.id, email: cleanEmail, orgId: aff.org_id, ph, scope: "portal_pw_reset", exp: Date.now() + 30 * 60_000 },
-      secretRes.secret,
-    );
-    const resetUrl = `${new URL(c.req.url).origin}/portal?reset=${encodeURIComponent(resetToken)}`;
-    const brand = await loadPartnerEmailBrand(db, service, {
-      orgId: aff.org_id,
-      programId: aff.program_id,
-      origin: new URL(c.req.url).origin,
-      locale: aff.preferred_locale,
-    });
-    await service.dispatchAndLogEmail(db, {
-      orgId: aff.org_id || ctx.orgId,
-      template: "partner.password_reset",
-      to: aff.email,
-      fromName: partnerSenderName(brand.brandName),
-      ...renderPasswordResetEmail(brand, { resetUrl, audienceLabel: brand.brandName }),
-    });
+    // Never leak email existence
     return c.json({ ok: true, message: "If an account exists, a password reset link has been sent." });
   });
 
@@ -9270,10 +9385,11 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       return c.json({ error: { code: "invalid_token", message: "Reset link is invalid or expired" } }, 401);
     }
     const aff = await db
-      .prepare("SELECT id, org_id, email, password_hash FROM affiliates WHERE id = ? AND org_id = ? LIMIT 1")
+      .prepare("SELECT id, org_id, program_id, email, password_hash FROM affiliates WHERE id = ? AND org_id = ? LIMIT 1")
       .bind(claims.sub, claims.orgId)
-      .first<{ id: string; org_id: string; email: string; password_hash: string | null }>();
-    if (!aff) {
+      .first<{ id: string; org_id: string; program_id: string; email: string; password_hash: string | null }>();
+    const resetBound = await boundPortalProgram(c.req.raw);
+    if (!aff || (resetBound && aff.program_id !== resetBound)) {
       return c.json({ error: { code: "not_found", message: "Partner account not found" } }, 404);
     }
     if (claims.ph) {
@@ -9284,14 +9400,12 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
     const pwHash = await hashPassword(body.newPassword);
     const nowReset = Date.now();
-    // Strictly update ONLY this organization's partner memberships (never cross-org accounts sharing an email!)
+    // Only the account the link was made for: sign-in checks each program's own password, so changing the
+    // password of one brand must not change (or reveal) the account at another. The emailed single-use link
+    // proves control of the address, and this account now has a password chosen by that owner: verified.
     await db
-      .prepare(
-        // The emailed single-use link proves control of the address, and every membership now
-        // carries a password chosen by that owner — so they are all verified from here on.
-        "UPDATE affiliates SET password_hash = ?, password_updated_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE +org_id = ? AND LOWER(email) = LOWER(?)",
-      )
-      .bind(pwHash, nowReset, nowReset, aff.org_id, aff.email)
+      .prepare("UPDATE affiliates SET password_hash = ?, password_updated_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND org_id = ?")
+      .bind(pwHash, nowReset, nowReset, aff.id, aff.org_id)
       .run();
     return c.json({ ok: true, message: "Password updated! You can now sign in." });
   });
@@ -9960,6 +10074,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         await service
           .dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: row.program_id,
             template: `partner.brief_application_${decision}`,
             to: row.email,
             fromName: partnerSenderName(row.program_name),
@@ -10256,8 +10371,10 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
     // If previously rejected by finance reviewer, require merchant re-verification (`pending_review`) instead of bypassing review.
     // A form already waiting for that review stays there too: re-submitting twice must never turn a rejection into `verified`.
+    // The same goes for a form turned down in another program of this business: signing it again here is not a way around the review.
+    const standing = (await loadPayeeTaxStanding(db, { orgId: claims.orgId, affiliateIds: [claims.sub], now })).get(claims.sub);
     const nextTaxStatus =
-      prevProfile?.status === "rejected" || prevProfile?.status === "pending_review" ? "pending_review" : "verified";
+      prevProfile?.status === "rejected" || prevProfile?.status === "pending_review" || standing?.formRejected ? "pending_review" : "verified";
 
     const rawLlcClass = body.llcTaxClassification ? String(body.llcTaxClassification).trim().toUpperCase() : null;
     const llcTaxClassification =
@@ -10728,9 +10845,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const { ctx, db, bindings, ports, service } = await initRequest(c.req.raw);
     const programId = c.req.param("id");
     const progOwned = await db
-      .prepare("SELECT id FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, min_payout_minor FROM programs WHERE id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
-      .first<{ id: string }>();
+      .first<{ id: string; min_payout_minor: number | null }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
     if (!secretRes.ok) return c.json({ error: { code: secretRes.code, message: secretRes.message } }, secretRes.status);
@@ -10797,17 +10914,27 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         return c.json({ error: { code: "plan_upgrade_required", message: gate.reason, upgradeTier: gate.upgradeTier } }, 403);
       }
     }
-    // No mode sent: keep the saved one (saving a credential must not switch a CSV-export program to
-    // automatic payouts). A first save uses the platform default only when the plan includes it.
+    // A setting that isn't sent keeps its saved value: saving one credential must not reset the schedule, the
+    // threshold or the tax form rule, nor switch a CSV-export program to automatic payouts. A first save uses
+    // the defaults, and the platform's payout mode only when the plan includes it.
+    const saved = await db
+      .prepare(
+        `SELECT execution_mode, schedule_frequency, require_verified_tax_form, auto_settle_threshold_minor, paypal_sandbox
+         FROM payout_rail_configs WHERE program_id = ? AND org_id = ?`,
+      )
+      .bind(programId, ctx.orgId)
+      .first<{
+        execution_mode: PayoutExecutionMode;
+        schedule_frequency: string;
+        require_verified_tax_form: number;
+        auto_settle_threshold_minor: number;
+        paypal_sandbox: number;
+      }>()
+      .catch(nullIfMissingSchema);
     let effectiveExecutionMode: PayoutExecutionMode;
     if (body.executionMode) {
       effectiveExecutionMode = body.executionMode as PayoutExecutionMode;
     } else {
-      const saved = await db
-        .prepare(`SELECT execution_mode FROM payout_rail_configs WHERE program_id = ? AND org_id = ?`)
-        .bind(programId, ctx.orgId)
-        .first<{ execution_mode: PayoutExecutionMode }>()
-        .catch(nullIfMissingSchema);
       if (saved?.execution_mode) {
         effectiveExecutionMode = saved.execution_mode;
       } else {
@@ -10828,9 +10955,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     // The saved gateway key is sent to this address. A new address needs the key entered again, so
     // changing the address alone can't make us send the saved key somewhere else.
     const savedUsdc = await db
-      .prepare("SELECT usdc_api_base, (usdc_api_key_enc IS NOT NULL) AS has_key FROM payout_provider_webhooks WHERE program_id = ? AND org_id = ?")
+      .prepare("SELECT usdc_api_base, usdc_network, (usdc_api_key_enc IS NOT NULL) AS has_key FROM payout_provider_webhooks WHERE program_id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
-      .first<{ usdc_api_base: string | null; has_key: number }>();
+      .first<{ usdc_api_base: string | null; usdc_network: string | null; has_key: number }>();
     const trimBase = (v: string | null | undefined) => (v ?? "").trim().replace(/\/+$/, "");
     const usdcBaseChanged = Boolean(body.usdcApiBase?.trim()) && trimBase(body.usdcApiBase) !== trimBase(savedUsdc?.usdc_api_base);
     if (usdcBaseChanged && savedUsdc?.has_key && !body.usdcApiKey?.trim()) {
@@ -10913,9 +11040,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         programId,
         ctx.orgId,
         effectiveExecutionMode,
-        body.scheduleFrequency ?? DEFAULT_PAYOUT_SETTINGS.scheduleFrequency,
-        body.requireVerifiedTaxForm === false ? 0 : 1,
-        body.autoSettleThresholdMinor ?? 5000,
+        body.scheduleFrequency ?? saved?.schedule_frequency ?? DEFAULT_PAYOUT_SETTINGS.scheduleFrequency,
+        body.requireVerifiedTaxForm == null ? (saved?.require_verified_tax_form ?? 1) : body.requireVerifiedTaxForm === false ? 0 : 1,
+        body.autoSettleThresholdMinor ?? saved?.auto_settle_threshold_minor ?? progOwned.min_payout_minor ?? 5000,
         encStripe,
         // Only the kind of key ("restricted" / "secret"), never the key: the settings page shows it
         // without decrypting anything.
@@ -10924,7 +11051,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         body.wiseProfileId || null,
         body.paypalClientId || null,
         encPaypal,
-        body.paypalSandbox ? 1 : 0,
+        body.paypalSandbox == null ? (saved?.paypal_sandbox ?? 0) : body.paypalSandbox ? 1 : 0,
         now,
       )
       .run();
@@ -10969,7 +11096,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         encPaypalWh,
         encUsdc,
         encUsdcWh,
-        body.usdcNetwork ?? "base",
+        body.usdcNetwork ?? savedUsdc?.usdc_network ?? "base",
         body.usdcApiBase?.trim() || null,
         now,
         now,
@@ -11380,6 +11507,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       await service
         .dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId,
           template: "partner.stripe_account_link_proposed",
           to: aff.email,
           fromName: `${prog?.name ?? "OpenFiliate"} Security`,
@@ -11587,26 +11715,45 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
             `SELECT pi.id
              FROM payout_items pi
              JOIN payout_batches pb ON pb.id = pi.batch_id
-             WHERE pi.org_id = ? AND pb.program_id = ? AND pi.external_transfer_id = ?
+             WHERE pi.org_id = ? AND pi.external_transfer_id = ?
+             ORDER BY pb.program_id = ? DESC
              LIMIT 1`,
           )
-          .bind(wh.org_id, wh.program_id, evt.externalTransferId)
+          .bind(wh.org_id, evt.externalTransferId, wh.program_id)
           .first<{ id: string }>();
         targetItemId = match?.id ?? null;
       }
 
-      const itemRow = targetItemId
+      let itemRow = targetItemId
         ? await db
             .prepare(
-              `SELECT pi.status, pi.external_transfer_id, a.env_mode
+              `SELECT pi.status, pi.external_transfer_id, pb.program_id, a.env_mode
                FROM payout_items pi
                JOIN payout_batches pb ON pb.id = pi.batch_id
                JOIN affiliates a ON a.id = pi.affiliate_id
-               WHERE pi.id = ? AND pi.org_id = ? AND pb.program_id = ?`,
+               WHERE pi.id = ? AND +pi.org_id = ?`,
             )
-            .bind(targetItemId, wh.org_id, wh.program_id)
-            .first<{ status: string; external_transfer_id: string | null; env_mode: "live" | "test" }>()
+            .bind(targetItemId, wh.org_id)
+            .first<{ status: string; external_transfer_id: string | null; program_id: string; env_mode: "live" | "test" }>()
         : null;
+      // Programs that pay from one provider account get all its events at one address, whichever program it was
+      // set up for. Someone who can only change one program's webhook secret must not be able to settle another's
+      // payouts, so the event has to name the transfer that paid the item, or both programs must share the secret.
+      if (itemRow && itemRow.program_id !== wh.program_id && (!evt.externalTransferId || itemRow.external_transfer_id !== evt.externalTransferId)) {
+        const other = await db
+          .prepare(`SELECT ${providerSecretColumn} AS secret FROM payout_provider_webhooks WHERE program_id = ? AND org_id = ?`)
+          .bind(itemRow.program_id, wh.org_id)
+          .first<{ secret: string | null }>();
+        const otherSecret = other?.secret
+          ? await decryptStoredField(
+              db,
+              { table: "payout_provider_webhooks", column: providerSecretColumn, idColumn: "program_id", id: itemRow.program_id, orgId: wh.org_id },
+              other.secret,
+              encKey,
+            ).catch(() => null)
+          : null;
+        if (!effectiveSigningSecret || otherSecret !== effectiveSigningSecret) itemRow = null;
+      }
       // A reversal only counts for the transfer that paid the item, not for an earlier attempt's.
       const otherTransfer = Boolean(
         evt.action === "fail_unlock" &&
@@ -12090,6 +12237,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     });
     await service.dispatchAndLogEmail(db, {
       orgId: ctx.orgId,
+      programId: existing.program_id,
       template: "partner.withdrawal_rejected",
       to: existing.email,
       fromName: partnerSenderName(existing.program_name),
@@ -13095,7 +13243,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         now,
       });
       const autoCode = (prog.auto_coupon_template || "{HANDLE}20").replace(/\{HANDLE\}/gi, handle.toUpperCase()).slice(0, 24);
-      await service.createAndSyncCoupon(db, ctx, { programId: prog.id, affiliateId: affId, code: autoCode }).catch(() => {});
+      await service.createAndSyncCoupon(db, ctx, { programId: prog.id, affiliateId: affId, code: autoCode, generated: true }).catch(() => {});
       aff = (await db.prepare("SELECT * FROM affiliates WHERE id = ?").bind(affId).first<AffiliateRow>())!;
     }
     const expiresAt = now + 3_600_000;

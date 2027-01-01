@@ -5,6 +5,11 @@ export interface OpenFiliateWebConfig {
   autoDecorateDomains?: string[];
   shopifyDomains?: string[];
   attributionModel?: "last_touch" | "first_touch";
+  /**
+   * `"opt-in"` stores nothing in the browser until `setConsent(true)`. Otherwise ids are stored, except where
+   * OpenFiliate answers that this visitor must be asked first (programs that ask EEA, UK and Swiss visitors) or
+   * the partner link says so (`of_c=1` in the address): then they also wait for `setConsent(true)`.
+   */
   consentMode?: "granted" | "opt-in";
 }
 
@@ -15,6 +20,8 @@ export interface CouponValidationResponse {
   cookieWindowDays?: number;
   clickId?: string | null;
   reason?: string;
+  /** This visitor must agree first: until `setConsent(true)` the code is only kept in memory. */
+  consentRequired?: boolean;
   affiliate?: { displayName: string; referralHandle?: string };
   rewardPayload?: {
     stripePromotionCodeId?: string | null;
@@ -42,8 +49,14 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
   assertPublishableKey(config.publishableKey);
   const baseUrl = (config.endpoint ?? "https://t.openfiliate.com").replace(/\/$/, "");
   let consentGranted = config.consentMode !== "opt-in";
+  /** The visitor said yes on this page: an answer that asks for consent in their region can't take it back. */
+  let consentStated = false;
   let memoryClickId: string | null = null;
+  let memoryFirstClickId: string | null = null;
   let memoryCouponCode: string | null = null;
+  /** How long each may still be stored: the program's window, or what was left of it when read from the browser. */
+  let clickDays = 30;
+  let couponDays = 30;
 
   function safeDecodeUri(raw: string): string {
     try {
@@ -70,14 +83,28 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     return typeof cid === "string" && /^[a-zA-Z0-9_-]{4,64}$/.test(cid);
   }
 
+  function askFirst(needed: unknown): void {
+    if (needed && !consentStated) consentGranted = false;
+  }
+  if (typeof location !== "undefined") askFirst(new URLSearchParams(location.search).get("of_c"));
+
+  function readCookie(name: string): string | null {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    return match?.[1] ? safeDecodeUri(match[1]) : null;
+  }
+
+  function writeCookie(name: string, value: string, maxAge: number): void {
+    const secureAttr = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+    const base = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}`;
+    document.cookie = config.cookieDomain ? `${base}; Domain=${config.cookieDomain}` : base;
+    if (!maxAge && config.cookieDomain) document.cookie = base;
+  }
+
   function getClickId(): string | null {
     if (memoryClickId) return memoryClickId;
     if (typeof document === "undefined") return null;
-    const match =
-      document.cookie.match(/(?:^|; )_of_clk=([^;]*)/) ??
-      document.cookie.match(/(?:^|; )_of_clk_js=([^;]*)/);
-    if (match?.[1]) {
-      const decoded = safeDecodeUri(match[1]);
+    const decoded = readCookie("_of_clk") ?? readCookie("_of_clk_js");
+    if (decoded) {
       const norm = decoded.startsWith("of_clk_") ? decoded.slice(3) : decoded;
       if (isValidClickId(norm)) {
         memoryClickId = norm;
@@ -92,6 +119,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
         const cpn = parsed.code ?? parsed.c;
         if (parsed.exp > Date.now() && isValidClickId(cid)) {
           memoryClickId = cid;
+          clickDays = (parsed.exp - Date.now()) / 86_400_000;
           if (cpn && !memoryCouponCode) memoryCouponCode = cpn;
           return cid;
         }
@@ -105,11 +133,8 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
   function getCoupon(): string | null {
     if (memoryCouponCode) return memoryCouponCode;
     if (typeof document === "undefined") return null;
-    const match = document.cookie.match(/(?:^|; )_of_cpn=([^;]*)/);
-    if (match?.[1]) {
-      memoryCouponCode = safeDecodeUri(match[1]);
-      return memoryCouponCode;
-    }
+    memoryCouponCode = readCookie("_of_cpn");
+    if (memoryCouponCode) return memoryCouponCode;
     try {
       const raw = localStorage.getItem("_of_cpn");
       if (raw) {
@@ -117,6 +142,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
         const code = parsed.code ?? parsed.v;
         if (parsed.exp > Date.now() && code) {
           memoryCouponCode = code;
+          couponDays = (parsed.exp - Date.now()) / 86_400_000;
           return code;
         }
       }
@@ -130,14 +156,12 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
   function setClickId(clickId: string, cookieDays = 30): void {
     if (!isValidClickId(clickId)) return;
     memoryClickId = clickId;
+    memoryFirstClickId ??= clickId;
+    clickDays = cookieDays;
     if (!consentGranted || typeof document === "undefined") return;
-    const maxAge = Math.max(86400, cookieDays * 86400);
-    const domainAttr = config.cookieDomain ? `; Domain=${config.cookieDomain}` : "";
-    const secureAttr = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `_of_clk=${encodeURIComponent(clickId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}${domainAttr}`;
-    if (!document.cookie.match(/(?:^|; )_of_fclk=([^;]*)/)) {
-      document.cookie = `_of_fclk=${encodeURIComponent(clickId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}${domainAttr}`;
-    }
+    const maxAge = Math.max(86400, Math.floor(cookieDays * 86400));
+    writeCookie("_of_clk", clickId, maxAge);
+    if (!readCookie("_of_fclk")) writeCookie("_of_fclk", memoryFirstClickId, maxAge);
     try {
       localStorage.setItem("_of_clk", JSON.stringify({ id: clickId, exp: Date.now() + maxAge * 1000, code: memoryCouponCode }));
     } catch {
@@ -149,11 +173,10 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     const normalized = code.trim().toUpperCase();
     if (!normalized) return;
     memoryCouponCode = normalized;
+    couponDays = cookieDays;
     if (!consentGranted || typeof document === "undefined") return;
-    const maxAge = Math.max(86400, cookieDays * 86400);
-    const domainAttr = config.cookieDomain ? `; Domain=${config.cookieDomain}` : "";
-    const secureAttr = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `_of_cpn=${encodeURIComponent(normalized)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}${domainAttr}`;
+    const maxAge = Math.max(86400, Math.floor(cookieDays * 86400));
+    writeCookie("_of_cpn", normalized, maxAge);
     try {
       localStorage.setItem("_of_cpn", JSON.stringify({ code: normalized, exp: Date.now() + maxAge * 1000 }));
     } catch {
@@ -164,12 +187,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
   function clearCoupon(): void {
     memoryCouponCode = null;
     if (typeof document === "undefined") return;
-    const secureAttr = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
-    const domainAttr = config.cookieDomain ? `; Domain=${config.cookieDomain}` : "";
-    document.cookie = `_of_cpn=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}${domainAttr}`;
-    if (domainAttr) {
-      document.cookie = `_of_cpn=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
-    }
+    writeCookie("_of_cpn", "", 0);
     try {
       localStorage.removeItem("_of_cpn");
       const rawClk = localStorage.getItem("_of_clk");
@@ -182,11 +200,28 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     }
   }
 
+  /**
+   * The visitor's answer. `true` stores what this page knows, for the days it has left; `false` removes the stored
+   * ids (a server-set HttpOnly cookie is out of a script's reach) and keeps them only until the page is closed.
+   */
   function setConsent(granted: boolean): void {
-    consentGranted = granted;
+    consentGranted = consentStated = granted;
+    if (typeof document === "undefined") return;
+    const clickId = getClickId();
+    const couponCode = getCoupon();
     if (granted) {
-      if (memoryClickId) setClickId(memoryClickId);
-      if (memoryCouponCode) setCoupon(memoryCouponCode);
+      if (clickId && clickId !== (readCookie("_of_clk") ?? readCookie("_of_clk_js"))) setClickId(clickId, clickDays);
+      if (couponCode && couponCode !== readCookie("_of_cpn")) setCoupon(couponCode, couponDays);
+      return;
+    }
+    memoryFirstClickId = readCookie("_of_fclk") ?? memoryFirstClickId;
+    for (const name of ["_of_clk", "_of_clk_js", "_of_fclk", "_of_cpn"]) {
+      writeCookie(name, "", 0);
+      try {
+        localStorage.removeItem(name);
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -200,7 +235,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     sub4?: string;
     sub5?: string;
     isLegacyTap?: boolean;
-  }): Promise<{ clickId: string; cookieWindowDays: number; attributionModel?: "last_touch" | "first_touch" }> {
+  }): Promise<{ clickId: string; cookieWindowDays: number; attributionModel?: "last_touch" | "first_touch"; consentRequired?: boolean }> {
     const res = await fetch(`${baseUrl}/v1/sdk/clicks`, {
       method: "POST",
       headers: {
@@ -218,8 +253,10 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
       clickId: string;
       cookieWindowDays: number;
       attributionModel?: "last_touch" | "first_touch";
+      consentRequired?: boolean;
       banner?: { couponCode?: string | null };
     };
+    askFirst(data.consentRequired);
     const priorClickId = getClickId();
     const isFirstTouch = config.attributionModel === "first_touch" || data.attributionModel === "first_touch";
     if (!(isFirstTouch && priorClickId)) {
@@ -282,6 +319,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
         throw new Error(`OpenFiliate redeemCoupon failed: ${res.status}`);
       }
       const json = (await res.json()) as CouponValidationResponse;
+      askFirst(json.consentRequired);
       if (json.valid && json.code && options?.redeem === true) setCoupon(json.code);
       return json;
     }
@@ -301,7 +339,9 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     if (!res.ok && res.status >= 500) {
       throw new Error(`OpenFiliate validateCoupon failed: ${res.status}`);
     }
-    return (await res.json()) as CouponValidationResponse;
+    const json = (await res.json()) as CouponValidationResponse;
+    askFirst(json.consentRequired);
+    return json;
   }
 
   async function applyCoupon(code: string): Promise<CouponValidationResponse> {
@@ -339,7 +379,9 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
       expiresAt?: number | null;
       discountLabel?: string | null;
       cookieWindowDays?: number;
+      consentRequired?: boolean;
     };
+    askFirst(data.consentRequired);
     if (data.valid && data.code) {
       setCoupon(data.code, data.cookieWindowDays ?? 1);
       if (data.clickId && !getClickId()) setClickId(data.clickId, data.cookieWindowDays ?? 30);

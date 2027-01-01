@@ -10,6 +10,7 @@ import {
   ApplicationScreeningCard,
   CurrencyAmountInput,
   humanizeStatusLabel,
+  monthsToCapDays,
   PercentBpsInput,
   SlideOverDrawer,
   useActionLock,
@@ -714,6 +715,7 @@ export function PartnerDetailDrawer({
                             renewalRateBps: overrideCalcType !== "flat" ? overrideRenewalBps : 0,
                             flatAmountMinor: overrideCalcType !== "percentage" ? overrideFlatMinor : 0,
                             recurrenceMode: overrideRecurrence,
+                            maxRecurringDays: overrideRecurrence === "recurring_capped" ? monthsToCapDays(12) : null,
                           }),
                         });
                         qc.invalidateQueries({ queryKey: ["comm-rules"] });

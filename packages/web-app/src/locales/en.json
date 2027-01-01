@@ -38,7 +38,6 @@
     "tplSettingsTitle": "Template settings: change anything before you create the program",
     "tplDuration": "Commission is paid on",
     "tplDurLifetime": "Every payment, for as long as the customer pays",
-    "tplDurCapped": "The first payments only",
     "tplDurOnce": "The first payment only",
     "tplDurMonths": "Number of payments",
     "tplCookie": "Click window (days)",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "Remove this custom domain? Links, the portal or tracking on it stop working immediately.",
     "disconnectIntegration": "Disconnect this integration? Syncing stops immediately.",
     "unbanReason": "This partner was banned for fraud. Why are you lifting the ban? (recorded in the audit log)",
-    "settleOpenRequestsAmount": "Pay all {{count}} open {{count|request|requests}}, {{amount}} in total, now? The money goes to each partner's payout account and can't be pulled back once sent."
+    "settleOpenRequestsAmount": "Pay all {{count}} open {{count|request|requests}}, {{amount}} in total, now? The money goes to each partner's payout account and can't be pulled back once sent.",
+    "pauseProgram": "Pause {{program}}? Its partners get an email, and new clicks and customers aren't credited until you turn it on again. Commissions already earned are still paid.",
+    "archiveProgram": "Archive {{program}}? Its partners get an email that the program has closed, and its links and codes stop crediting new customers. Commissions already earned are still paid."
   },
   "table": {
     "filterPlaceholder": "Filter rows…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "Cancel invite for {{email}}",
     "cancelInvite": "Cancel invite",
     "partnersEmptyTitle": "Add your first partner",
-    "partnersEmptyBody": "Paste their email and we'll invite them. Each partner gets a referral link, a promo code and their own portal.",
+    "partnersEmptyBody": "Paste their email and we'll invite them. Each partner gets a referral link and their own portal.",
     "emptySignupHint": "Partners can also apply on their own:",
     "copySignupLinkLower": "copy your signup link",
     "filterByStatus": "Filter by status",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "months",
     "capUnitPayments": "payments",
     "capPaymentsAria": "Number of payments",
+    "exactDays": "{{text}} ({{count}} {{count|day|days}})",
+    "exactDaysHelp": "Saved as {{count}} {{count|day|days}}. It stays that way unless you change the number of months.",
     "ruleRecurPayments": "for {{payments}} payments",
     "rulePaymentsShort": "{{payments}} payments",
     "reviewLabel": "Approve commissions",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "No events from a connected payment provider in the last 30 days.",
     "health_sales_not_recorded_warn": "Some events from your payment provider weren't recorded ({{value}}). Find them in the Recent events list where you connected the provider, fix the reason shown, then process them again.",
     "healthNoData": "Nothing to check yet. This fills in once clicks, sign-ups and sales arrive.",
-    "healthWaiting": "No data yet."
+    "healthWaiting": "No data yet.",
+    "health_clicks_on_other_sites_title": "Clicks land on this program's website",
+    "health_clicks_on_other_sites_ok": "All clicks landed on this program's own website.",
+    "health_clicks_on_other_sites_info": "{{value}} of clicks landed on a website that isn't set on any of your programs.",
+    "health_clicks_on_other_sites_warn": "{{value}} of clicks landed on other websites, including another of your programs' sites. Check that each site uses its own program's tracking code."
   },
   "reviewReasons": {
     "manual_review": "Waiting for your approval (program setting)",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "Bought within seconds of the click (possible cookie stuffing)",
     "paid_search_brand_bidding": "Partner bid on your brand in search ads",
     "paid_social_ad_click": "Came from a paid social ad, which your terms forbid",
-    "shared_payout_destination": "Payout account shared with another partner"
+    "shared_payout_destination": "Payout account shared with another partner",
+    "banned_in_another_program": "You banned this partner in another of your programs"
+  },
+  "brandPage": {
+    "logo": "Logo address (optional)",
+    "logoHint": "A square image on your website, starting with https://. Without one, partners see the initials.",
+    "supportEmail": "Support email for partners (optional)",
+    "supportEmailHint": "Shown in this program's partner portal."
   }
 }

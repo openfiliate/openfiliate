@@ -143,7 +143,7 @@ async function setup() {
     signingSecret,
   );
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${ownerJwt}` };
-  const prog = (await (await call("/v1/programs", { method: "POST", headers: H, body: JSON.stringify({ name: "Program A", primaryLandingUrl: "https://acme.io", currency: "USD" }) })).json()) as J;
+  const prog = (await (await call("/v1/programs", { method: "POST", headers: H, body: JSON.stringify({ name: "Program A", primaryLandingUrl: "https://acme.io", currency: "USD", autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 }) })).json()) as J;
   const programId: string = prog.data?.id ?? prog.id;
   const join = async (email: string, name: string) =>
     call("/portal/api/join", {
@@ -170,7 +170,7 @@ async function invited(opts: { code?: string; locale?: string } = {}) {
   const t = await setup();
   await new Promise((r) => setTimeout(r, 5));
   const b = await read(
-    await t.call("/v1/programs", { method: "POST", headers: t.H, body: JSON.stringify({ name: "Program B", primaryLandingUrl: "https://b.acme.io", currency: "USD" }) }),
+    await t.call("/v1/programs", { method: "POST", headers: t.H, body: JSON.stringify({ name: "Program B", primaryLandingUrl: "https://b.acme.io", currency: "USD", autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 }) }),
   );
   t.sq.prepare("UPDATE programs SET terms_markdown = 'TERMS OF A', auto_coupon_template = '{HANDLE}20' WHERE id = ?").run(t.programId);
   const inv = await read(
@@ -211,8 +211,8 @@ const IPHONE = { ...HTML, "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0
 describe("invitations", () => {
   it("the link names the invited program, so its terms are shown and not the newest program's", async () => {
     const t = await invited();
-    expect(t.inviteUrl.searchParams.get("programId")).toBe(t.programId);
-    const page = await read(await t.call(`/portal/api/public-program?programId=${t.inviteUrl.searchParams.get("programId")}`));
+    expect(t.inviteUrl.searchParams.get("program")).toBe(t.programId);
+    const page = await read(await t.call(`/portal/api/public-program?programId=${t.inviteUrl.searchParams.get("program")}`));
     expect(page.json.data.name).toBe("Program A");
     expect(page.json.data.terms_markdown).toBe("TERMS OF A");
   });

@@ -809,7 +809,7 @@ export function PartnersTab({
               {t(
                 "partnerFlows.partnersEmptyBody",
                 undefined,
-                "Paste their email and we'll invite them. Each partner gets a referral link, a promo code and their own portal.",
+                "Paste their email and we'll invite them. Each partner gets a referral link and their own portal.",
               )}
             </p>
             {rbac.canWriteAffiliates && (

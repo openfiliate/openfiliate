@@ -45,14 +45,21 @@ export async function fetchWhoami(c, ctx) {
   }
 }
 
-function programLabel(p) {
+export function programLabel(p) {
   return `${p.name || p.slug || p.id} (${p.id})${p.status && p.status !== "active" ? ` — ${p.status}` : ""}`;
 }
 
-export async function pickProgram(c, ctx, { preferred } = {}) {
+/** The programs a command could mean, as the hint of a "which program?" error. */
+export function programChoices(programs) {
+  const shown = programs.slice(0, 20).map((p) => `  --program ${p.id}   ${p.name || p.slug || ""}`.trimEnd());
+  return `This workspace has ${programs.length} programs. Add one of:\n${shown.join("\n")}${programs.length > 20 ? "\n  … see `openfiliate programs list`" : ""}`;
+}
+
+/** `known`: the workspace's programs, when the caller has read them already. */
+export async function pickProgram(c, ctx, { preferred, known } = {}) {
   let programs = [];
   try {
-    programs = rowsOf((await request(c.io, ctx, "GET", "/v1/programs")).body);
+    programs = known || rowsOf((await request(c.io, ctx, "GET", "/v1/programs")).body);
   } catch (err) {
     c.out.warn(`Could not list programs: ${err.message}`);
     return null;
@@ -316,9 +323,20 @@ export async function whoami(c) {
         info.programLimit = who.credential.programId || null;
         if (who.credential.email) info.email = who.credential.email;
       }
-      info.programCount = Array.isArray(who.programs) ? who.programs.length : undefined;
-      info.programId = info.programId || who.defaultProgramId || null;
+      const programs = Array.isArray(who.programs) ? who.programs : [];
+      info.programCount = Array.isArray(who.programs) ? programs.length : undefined;
+      // With several programs the server has no default (an older one named the oldest): only a chosen one counts.
+      const several = !info.programLimit && programs.filter((p) => p.status !== "archived").length > 1;
+      const chosen = info.programId;
+      info.programId = chosen || (several ? null : who.defaultProgramId) || null;
+      const program = programs.find((p) => p.id === info.programId);
+      if (program) info.programName = program.name || null;
       info.publishableKey = who.publishableKey || null;
+      if (several && (chosen || who.defaultProgramId)) {
+        // That key may be another program's.
+        const pk = chosen ? await request(c.io, ctx, "GET", "/v1/publishable-key", { query: { programId: chosen }, allowError: true }).catch(() => null) : null;
+        info.publishableKey = (pk && pk.status < 400 && pk.body && pk.body.data && pk.body.data.publishableKey) || null;
+      }
       if (who.links) info.links = who.links;
     } else {
       const programs = rowsOf((await request(c.io, ctx, "GET", "/v1/programs")).body);
@@ -344,7 +362,7 @@ export async function whoami(c) {
     ...(info.email ? [["User", info.email]] : []),
     ...(info.orgId ? [["Workspace", info.orgId]] : []),
     ...(info.role ? [["Role", info.role]] : []),
-    ["Program", `${info.programId || p.dim("none (openfiliate programs use <id>)")}${info.programLimit ? p.dim(" (credential limited to this program)") : ""}`],
+    ["Program", `${info.programId ? (info.programName ? `${info.programName} ${p.dim(`(${info.programId})`)}` : info.programId) : p.dim(info.programCount > 1 ? "none chosen: pass --program <id>, or openfiliate programs use <id>" : "none (openfiliate programs use <id>)")}${info.programLimit ? p.dim(" (credential limited to this program)") : ""}`],
     ...(info.programCount !== undefined ? [["Programs", String(info.programCount)]] : []),
     ...(info.publishableKey ? [["Browser key", info.publishableKey]] : []),
   ];

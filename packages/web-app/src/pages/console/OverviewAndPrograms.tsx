@@ -34,13 +34,15 @@ import {
   capDaysToMonths,
   CommissionLimitFields,
   CommissionLimitsDisclosure,
+  commissionCapBody,
   commissionLimitLabels,
   commissionLimitsBody,
   commissionLimitsError,
   commissionLimitsOf,
+  ExactDaysHelp,
   LandingPageEditor,
-  monthsToCapDays,
   NO_COMMISSION_LIMITS,
+  withExactDays,
   type CommissionLimitContext,
   type CommissionLimits,
   TrademarkMonitorCard,
@@ -1392,6 +1394,8 @@ export function CreateProgramForm({
   const [rewardType, setRewardType] = useState<"percent" | "flat">("percent");
   const [rateBps, setRateBps] = useState(2500);
   const [flatMinor, setFlatMinor] = useState(2000);
+  const [issueCoupons, setIssueCoupons] = useState(false);
+  const [buyerPercent, setBuyerPercent] = useState(0);
   const [currency, setCurrency] = useState(guessCurrency);
   const [showCurrency, setShowCurrency] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -1467,7 +1471,8 @@ export function CreateProgramForm({
         holdWindowDays: 30,
         autoApproveAffiliates: true,
         defaultRateBps: rewardType === "percent" ? rateBps : 0,
-        autoCouponTemplate: "{HANDLE}20",
+        autoIssueCouponOnApprove: issueCoupons,
+        buyerDiscountPercent: buyerPercent,
       }),
     });
   }
@@ -1680,13 +1685,36 @@ export function CreateProgramForm({
       {template && templateSettings ? (
         <TemplateSettingsFields settings={templateSettings} programName={name} onChange={setTemplateSettings} disabled={!canWrite} />
       ) : (
-        <p className="of-muted" style={{ fontSize: 12, margin: 0 }}>
-          {t(
-            "programsPage.defaultsNote",
-            undefined,
-            "We'll use common defaults for the rest (30-day click window, 30-day refund wait, automatic approval). You can change them after.",
-          )}
-        </p>
+        <>
+          <div className="of-field">
+            <label className="of-label" htmlFor={`${uid}-buyer`}>
+              {t("gapWins.tplBuyerDiscount", undefined, "Discount for referred customers (%, 0 = none)")}
+            </label>
+            <input
+              id={`${uid}-buyer`}
+              className="of-input"
+              style={{ width: 160 }}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={100}
+              value={buyerPercent}
+              disabled={!canWrite}
+              onChange={(e) => setBuyerPercent(Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))))}
+            />
+          </div>
+          <label className="of-row" style={{ gap: 6, fontSize: 12.5 }}>
+            <input type="checkbox" checked={issueCoupons} disabled={!canWrite} onChange={(e) => setIssueCoupons(e.target.checked)} />
+            <span>{t("gapWins.tplCoupons", undefined, "Give each approved partner their own promo code")}</span>
+          </label>
+          <p className="of-muted" style={{ fontSize: 12, margin: 0 }}>
+            {t(
+              "programsPage.defaultsNote",
+              undefined,
+              "We'll use common defaults for the rest (30-day click window, 30-day refund wait, automatic approval). You can change them after.",
+            )}
+          </p>
+        </>
       )}
       <div className="of-row" style={{ gap: 8 }}>
         <button type="submit" id="create-prog-btn" className="of-btn of-btn-primary" disabled={!canWrite || creating}>
@@ -1899,13 +1927,18 @@ type RewardForm = {
   capMonths: string;
   /** What the limit counts: calendar time since the first payment, or a number of payments. */
   capUnit: "months" | "payments";
+  /** The limit as saved, kept while the number of months is unchanged. */
+  savedCap: Pick<CommissionRule, "max_recurring_days" | "max_recurring_payments"> | null;
   limits: CommissionLimits;
 };
+
+const rewardCap = (r: RewardForm) => commissionCapBody({ recurrence: r.recurrence, capUnit: r.capUnit, capCount: Number(r.capMonths) }, r.savedCap);
 
 const rewardLimitContext = (r: RewardForm): CommissionLimitContext => ({
   calcType: r.calcType,
   recurrence: r.recurrence,
   capMonths: r.recurrence === "recurring_capped" && r.capUnit === "months" ? Number(r.capMonths) || null : null,
+  capDays: rewardCap(r).maxRecurringDays,
 });
 
 const parseCountries = (json: string | null | undefined): string[] => {
@@ -1929,6 +1962,7 @@ function ruleToReward(r: CommissionRule | undefined): RewardForm {
       r?.max_recurring_days ? capDaysToMonths(r.max_recurring_days) : (r?.max_recurring_payments ?? 12),
     ),
     capUnit: r?.max_recurring_days || !r?.max_recurring_payments ? "months" : "payments",
+    savedCap: r ?? null,
     limits: commissionLimitsOf(r),
   };
 }
@@ -2094,6 +2128,22 @@ export function ProgramsTab({
       document.getElementById("of-prog-reward-later-after")?.focus();
       return;
     }
+    // Every partner of this program is emailed when it pauses or closes.
+    if (sections.includes("advanced") && form.status !== baseline?.status && form.status !== "active") {
+      const ask =
+        form.status === "archived"
+          ? t(
+              "confirm.archiveProgram",
+              { program: selectedProgram.name },
+              "Archive {{program}}? Its partners get an email that the program has closed, and its links and codes stop crediting new customers. Commissions already earned are still paid.",
+            )
+          : t(
+              "confirm.pauseProgram",
+              { program: selectedProgram.name },
+              "Pause {{program}}? Its partners get an email, and new clicks and customers aren't credited until you turn it on again. Commissions already earned are still paid.",
+            );
+      if (!window.confirm(ask)) return;
+    }
     await runLocked("save-program", async () => {
       try {
         if (sections.length > 0) {
@@ -2113,10 +2163,7 @@ export function ProgramsTab({
               recurrenceMode: reward.recurrence,
               // "12 months" means 12 months from the first payment, also on annual plans (one
               // payment); "12 payments" counts payments whatever the billing period.
-              maxRecurringPayments:
-                reward.recurrence === "recurring_capped" && reward.capUnit === "payments" ? Number(reward.capMonths) : null,
-              maxRecurringDays:
-                reward.recurrence === "recurring_capped" && reward.capUnit === "months" ? monthsToCapDays(Number(reward.capMonths)) : null,
+              ...rewardCap(reward),
               ...commissionLimitsBody(reward.limits, rewardLimitContext(reward)),
             }),
           });
@@ -2215,6 +2262,7 @@ export function ProgramsTab({
           custom_signup_fields_json?: string;
           allow_house_promo_stacking?: number;
           prohibit_paid_social_ads?: number | null;
+          auto_issue_coupon_on_approve?: number;
         } | null;
       }>(`/v1/programs/${selectedProgram!.id}/guardrails`),
   });
@@ -2268,6 +2316,7 @@ export function ProgramsTab({
   const [customQuestions, setCustomQuestions] = useState("");
   const [allowStacking, setAllowStacking] = useState(false);
   const [prohibitPaidSocial, setProhibitPaidSocial] = useState(false);
+  const [autoIssueCouponOnApprove, setAutoIssueCouponOnApprove] = useState(false);
   // Partner agreement form: empty fields with placeholders, never sample text that looks real.
   const [contractTitle, setContractTitle] = useState("");
   const [contractScope, setContractScope] = useState<"program" | "group" | "affiliate">("program");
@@ -2292,10 +2341,12 @@ export function ProgramsTab({
       setBuyerLabel("");
       setAllowStacking(selectedProgram?.allow_house_promo_stacking === 1);
       setProhibitPaidSocial(false);
+      setAutoIssueCouponOnApprove(false);
       setCustomQuestions("");
       return;
     }
     setProhibitPaidSocial(g.prohibit_paid_social_ads === 1);
+    setAutoIssueCouponOnApprove(g.auto_issue_coupon_on_approve !== 0);
     try {
       const arr = g.blocked_utm_terms_json ? (JSON.parse(g.blocked_utm_terms_json) as string[]) : [];
       setBlockedTerms(Array.isArray(arr) && arr.length > 0 ? arr.join(", ") : "");
@@ -2358,7 +2409,10 @@ export function ProgramsTab({
         : r.recurrence === "recurring_capped"
           ? r.capUnit === "payments"
             ? t("programsPage.durationPayments", { payments: r.capMonths }, "for {{payments}} payments")
-            : t("programsPage.durationMonths", { months: r.capMonths }, "for {{months}} months")
+            : withExactDays(t("programsPage.durationMonths", { months: r.capMonths }, "for {{months}} months"), rewardCap(r).maxRecurringDays, t) +
+              (rewardCap(r).maxRecurringPayments
+                ? `, ${t("programsPage.durationPayments", { payments: rewardCap(r).maxRecurringPayments ?? 0 }, "for {{payments}} payments")}`
+                : "")
           : t("programsPage.durationLifetime", undefined, "for as long as the customer pays");
     return [base, dur, ...commissionLimitLabels(r.limits, rewardLimitContext(r), (minor) => formatMoney(minor, currency), t)].join(", ");
   };
@@ -2710,6 +2764,7 @@ export function ProgramsTab({
                         </select>
                       )}
                     </div>
+                    {!errors.capMonths && <ExactDaysHelp days={rewardCap(reward).maxRecurringDays} t={t} />}
                     {fieldError("capMonths")}
                   </div>
                 </div>
@@ -3400,10 +3455,7 @@ export function ProgramsTab({
                           flatAmountMinor: ruleCalcType !== "percentage" ? ruleFlatMinor : 0,
                           maxCommissionPerCustomerMinor: ruleMaxCustomerMinor > 0 ? ruleMaxCustomerMinor : null,
                           recurrenceMode: ruleRecurrence,
-                          maxRecurringPayments: ruleRecurrence === "recurring_capped" && ruleCapUnit === "payments" ? ruleCapMonths : null,
-                          maxRecurringDays:
-                            ruleRecurrence === "recurring_capped" && ruleCapUnit === "months" ? monthsToCapDays(ruleCapMonths) : null,
-                          recurrenceCapMonths: ruleRecurrence === "recurring_capped" ? ruleCapMonths : null,
+                          ...commissionCapBody({ recurrence: ruleRecurrence, capUnit: ruleCapUnit, capCount: ruleCapMonths }),
                           ...commissionLimitsBody(ruleLimits, ruleLimitContext),
                         }),
                       });
@@ -3626,7 +3678,14 @@ export function ProgramsTab({
                       ? t("console.ruleRecurOnce", undefined, "First payment only")
                       : r.recurrence_mode === "recurring_capped"
                         ? r.max_recurring_days
-                          ? t("console.ruleRecurMonths", { months: capDaysToMonths(r.max_recurring_days) }, "for {{months}} months")
+                          ? withExactDays(
+                              t("console.ruleRecurMonths", { months: capDaysToMonths(r.max_recurring_days) }, "for {{months}} months"),
+                              r.max_recurring_days,
+                              t,
+                            ) +
+                            (r.max_recurring_payments
+                              ? ` · ${t("programsPage.ruleRecurPayments", { payments: r.max_recurring_payments }, "for {{payments}} payments")}`
+                              : "")
                           : t("programsPage.ruleRecurPayments", { payments: r.max_recurring_payments ?? 12 }, "for {{payments}} payments")
                         : t("console.ruleRecurLifetime", undefined, "Every payment, forever");
                   const targetName =
@@ -3965,6 +4024,7 @@ export function ProgramsTab({
                       customSignupFields,
                       allowHousePromoStacking: allowStacking,
                       prohibitPaidSocialAds: prohibitPaidSocial,
+                      autoIssueCouponOnApprove,
                     };
                     await apiFetch(`/v1/programs/${selectedProgram.id}/guardrails`, { method: "PUT", body: JSON.stringify(payload) });
                     qc.invalidateQueries({ queryKey: ["guardrails"] });
@@ -4046,6 +4106,7 @@ export function ProgramsTab({
                 {(
                   [
                     [allowStacking, setAllowStacking, t("console.allowStackingLabel", undefined, "Let customers use your own sale codes (e.g. BLACKFRIDAY) and still credit the partner")],
+                    [autoIssueCouponOnApprove, setAutoIssueCouponOnApprove, t("gapWins.tplCoupons", undefined, "Give each approved partner their own promo code")],
                     [
                       prohibitPaidSocial,
                       setProhibitPaidSocial,

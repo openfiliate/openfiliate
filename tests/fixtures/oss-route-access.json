@@ -660,6 +660,9 @@
   "GET /v1/analytics/funnel": {
     "class": "merchant"
   },
+  "GET /v1/analytics/programs": {
+    "class": "merchant"
+  },
   "GET /v1/analytics/tracking-health": {
     "class": "merchant"
   },
@@ -667,6 +670,12 @@
     "class": "merchant"
   },
   "PATCH /v1/customers/:id/assign": {
+    "class": "merchant"
+  },
+  "DELETE /v1/clicks/:id/gdpr-erase": {
+    "class": "merchant"
+  },
+  "POST /v1/clicks/:id/gdpr-erase": {
     "class": "merchant"
   },
   "DELETE /v1/customers/:id/gdpr-erase": {

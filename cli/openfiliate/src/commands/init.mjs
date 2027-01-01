@@ -8,9 +8,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCS_URL, resolveContext, trackingUrl, updateProfile } from "../config.mjs";
+import { DOCS_URL, loadConfig, resolveContext, trackingUrl, updateProfile } from "../config.mjs";
 import { canPrompt, confirm } from "../common.mjs";
-import { request } from "../http.mjs";
+import { request, rowsOf } from "../http.mjs";
 import {
   clientSnippet,
   detectFrameworks,
@@ -30,7 +30,7 @@ import {
   webhookPath,
 } from "../frameworks.mjs";
 import { EXIT, maskSecret, usageError } from "../output.mjs";
-import { pickProgram } from "./auth.mjs";
+import { pickProgram, programChoices } from "./auth.mjs";
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PENDING_KEY = "(a new test secret key, created when the file is written)";
@@ -119,13 +119,52 @@ export async function init(c) {
   const signedIn = Boolean(ctx && ctx.auth);
   const apiUrl = ctx ? ctx.apiUrl : "https://app.openfiliate.com";
   const isCloud = ctx ? ctx.isCloud : true;
-  let programId = ctx ? flags.program || ctx.programId : flags.program || null;
+
+  const envFw = serverFw || clientFw || primaryId;
+  const envFileName = flags["env-file"] || FRAMEWORKS[envFw].envFile || ".env";
+  const envPath = path.resolve(dir, envFileName);
+  let existingEnv = {};
+  try {
+    existingEnv = parseEnvFile(fs.readFileSync(envPath, "utf8"));
+  } catch {
+    existingEnv = {};
+  }
+
+  // One workspace can run a program per website. This project's own file says which is its own, so it goes before
+  // the profile's default, which may be another website's.
+  const projectProgram = isReal(existingEnv.OPENFILIATE_PROGRAM_ID) ? existingEnv.OPENFILIATE_PROGRAM_ID.trim() : null;
+  const asked = flags.program || (io.env.OPENFILIATE_PROGRAM_ID || "").trim() || null;
+  let programId = asked || projectProgram || (ctx && ctx.programId) || null;
+  let program = null;
   let publishableKey = null;
-  if (signedIn && !programId) {
-    const chosen = await pickProgram(c, ctx);
-    if (chosen) {
-      programId = chosen.id;
-      if (ctx.stored) updateProfile(io, ctx.profile, { programId });
+  if (signedIn) {
+    let programs = null; // null: they could not be read
+    try {
+      programs = rowsOf((await request(io, ctx, "GET", "/v1/programs")).body);
+    } catch {
+      programs = null;
+    }
+    if (programId) {
+      program = (programs || []).find((p) => p.id === programId || p.slug === programId) || null;
+      if (programs && programs.length && !program) {
+        throw usageError(
+          `Program ${programId}${asked ? "" : projectProgram ? ` (from ${envFileName})` : " (the profile's default)"} is not in the workspace you are signed in to`,
+          `${programChoices(programs.filter((p) => p.status !== "archived"))}\nOr sign in to its workspace: openfiliate workspaces`,
+        );
+      }
+      if (program) programId = program.id;
+    } else {
+      const active = (programs || []).filter((p) => p.status !== "archived");
+      program = active.length > 1 && !canPrompt(c) ? null : await pickProgram(c, ctx, { known: programs });
+      // Never another website's key: say which programs there are.
+      if (!program && active.length > 1) throw usageError("Which program is this project for?", programChoices(active));
+      if (program) {
+        programId = program.id;
+        if (ctx.stored) updateProfile(io, ctx.profile, { programId });
+      }
+    }
+    if (projectProgram && programId !== projectProgram) {
+      out.warn(`${envFileName} is set up for program ${projectProgram}, and existing values are kept. To move this project to ${programId}, remove its OPENFILIATE lines there and run init again.`);
     }
   }
   if (signedIn) {
@@ -141,16 +180,6 @@ export async function init(c) {
     out.warn(`This profile is signed in to ${ctx.authBlockedBy}, not ${new URL(apiUrl).origin}: placeholders are shown. Run \`openfiliate login --url ${new URL(apiUrl).origin}\` (or set OPENFILIATE_API_KEY) to use another server.`);
   } else if (!out.json) {
     out.info(out.paintErr.dim("Not signed in: placeholders are shown. Run `openfiliate login` first to fill in your real keys."));
-  }
-
-  const envFw = serverFw || clientFw || primaryId;
-  const envFileName = flags["env-file"] || FRAMEWORKS[envFw].envFile || ".env";
-  const envPath = path.resolve(dir, envFileName);
-  let existingEnv = {};
-  try {
-    existingEnv = parseEnvFile(fs.readFileSync(envPath, "utf8"));
-  } catch {
-    existingEnv = {};
   }
 
   // A test secret key is created for the project when the env file has none (test mode, or --create-key).
@@ -203,6 +232,7 @@ export async function init(c) {
     serverFramework: serverFw || null,
     paymentProviders: providers,
     programId: programId || null,
+    program: programId ? { id: programId, name: (program && program.name) || null } : null,
     mode: ctx ? ctx.mode : "test",
     envFile: envFileName,
     env: envVars.map((v) => ({
@@ -220,6 +250,7 @@ export async function init(c) {
   if (!out.json) {
     const p = out.paint;
     out.data(`${p.bold("OpenFiliate setup for")} ${FRAMEWORKS[primaryId].name} ${p.dim(`(${dir})`)}`);
+    if (programId) out.data(`${p.bold("Program:")} ${program && program.name ? `${program.name} ${p.dim(`(${programId})`)}` : programId}`);
     if (detected.length > 1) out.data(p.dim(`Also detected: ${detected.slice(1).map((d) => d.name).join(", ")}`));
     if (providers.length) out.data(p.dim(`Payment provider: ${providers.map((x) => x.name).join(", ")}`));
     out.data("");
@@ -350,6 +381,9 @@ export async function init(c) {
   }
 
   const hookPath = webhookPath(serverFw);
+  // Other commands use the profile's default program, which may be another website's.
+  const defaultProgram = ctx ? (loadConfig(io).profiles[ctx.profile] || {}).programId || null : null;
+  const forProgram = signedIn && programId && programId !== defaultProgram ? ` --program ${programId}` : "";
   const envHint = serverFw ? envLoadingHint(serverFw, envFileName) : null;
   const next = [
     ...(signedIn && !programId
@@ -363,9 +397,9 @@ export async function init(c) {
       ? [`Read the click id (cookie _of_clk) and promo code (_of_cpn) when checkout starts, save them on the order, then call ${saleFunction(serverFw)} once it is paid.`]
       : []),
     ...(envHint ? [envHint] : []),
-    `Only if you want events sent to your server: openfiliate webhooks create --url https://<your-host>${hookPath} --write-env`,
+    `Only if you want events sent to your server: openfiliate webhooks create --url https://<your-host>${hookPath} --write-env${forProgram}`,
     `Test it locally: openfiliate webhooks trigger conversion.created --forward-to http://localhost:3000${hookPath}`,
-    "Check the whole flow: openfiliate test conversion  ·  openfiliate doctor",
+    `Check the whole flow: openfiliate test conversion${forProgram}  ·  openfiliate doctor${forProgram}`,
   ];
   plan.nextSteps = next;
   if (out.json) out.printJson(plan);

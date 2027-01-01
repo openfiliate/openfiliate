@@ -1,4 +1,4 @@
-import { CURRENCY_EXPONENTS } from "@openfiliate/core";
+import { CURRENCY_EXPONENTS, programBrandingErrors } from "@openfiliate/core";
 export { zonedMidnightUtcMs } from "@openfiliate/core";
 
 /**
@@ -55,6 +55,7 @@ function checkUrl(errors: FieldError[], field: string, v: unknown, { nullable }:
 
 export interface ProgramSettingsInput {
   name?: unknown;
+  branding?: unknown;
   status?: unknown;
   currency?: unknown;
   primaryLandingUrl?: unknown;
@@ -77,6 +78,7 @@ export interface ProgramSettingsInput {
   commissionReview?: unknown;
   defaultRateBps?: unknown;
   maxRecurringPayments?: unknown;
+  maxRecurringDays?: unknown;
   termsMarkdown?: unknown;
   customDomain?: unknown;
   protectedSlugTerms?: unknown;
@@ -93,6 +95,7 @@ export function validateProgramSettings(body: ProgramSettingsInput, opts: { part
       errors.push({ field: "name", message: "name is required (1–120 characters)" });
     }
   }
+  errors.push(...programBrandingErrors(body.branding));
   checkEnum(errors, "status", body.status, ["draft", "active", "paused", "archived"]);
   if (body.currency !== undefined && body.currency !== null) {
     const ccy = typeof body.currency === "string" ? body.currency.trim().toUpperCase() : "";
@@ -127,6 +130,7 @@ export function validateProgramSettings(body: ProgramSettingsInput, opts: { part
   }
   checkIntRange(errors, "defaultRateBps", body.defaultRateBps, 0, 10_000, "basis points");
   checkIntRange(errors, "maxRecurringPayments", body.maxRecurringPayments, 1, 1200);
+  checkIntRange(errors, "maxRecurringDays", body.maxRecurringDays, 1, 3650, "days");
   if (body.termsMarkdown !== undefined && body.termsMarkdown !== null) {
     if (typeof body.termsMarkdown !== "string" || body.termsMarkdown.length > 100_000) {
       errors.push({ field: "termsMarkdown", message: "termsMarkdown must be text of at most 100,000 characters" });
@@ -162,6 +166,7 @@ export interface CommissionRuleInput {
   recurrenceMode?: unknown;
   maxRecurringPayments?: unknown;
   maxRecurringDays?: unknown;
+  recurrenceCapMonths?: unknown;
   maxCommissionPerCustomerMinor?: unknown;
   laterRateBps?: unknown;
   laterRateAfterDays?: unknown;
@@ -181,6 +186,7 @@ export function validateCommissionRule(body: CommissionRuleInput): FieldError[] 
   checkEnum(errors, "recurrenceMode", body.recurrenceMode, ["one_time", "recurring_capped", "recurring_lifetime"]);
   checkIntRange(errors, "maxRecurringPayments", body.maxRecurringPayments, 1, 1200);
   checkIntRange(errors, "maxRecurringDays", body.maxRecurringDays, 1, 3650, "days");
+  checkIntRange(errors, "recurrenceCapMonths", body.recurrenceCapMonths, 1, 120, "months");
   checkIntRange(errors, "maxCommissionPerCustomerMinor", body.maxCommissionPerCustomerMinor, 0, 1_000_000_000, "minor units");
   checkIntRange(errors, "laterRateBps", body.laterRateBps, 0, 10_000, "basis points");
   checkIntRange(errors, "laterRateAfterDays", body.laterRateAfterDays, 1, 3650, "days");

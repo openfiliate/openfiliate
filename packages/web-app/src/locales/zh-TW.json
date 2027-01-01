@@ -38,7 +38,6 @@
     "tplSettingsTitle": "範本設定：建立計畫前可修改任何內容",
     "tplDuration": "佣金計算範圍",
     "tplDurLifetime": "客戶持續付款期間的每一筆付款",
-    "tplDurCapped": "僅前幾筆付款",
     "tplDurOnce": "僅首筆付款",
     "tplDurMonths": "付款筆數",
     "tplCookie": "點擊有效期（天）",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "移除此自訂網域？其上的連結、入口網站或追蹤將立即停止運作。",
     "disconnectIntegration": "中斷此整合？同步將立即停止。",
     "unbanReason": "此合作夥伴因詐欺被封鎖。為什麼要解除封鎖？（將記錄在稽核日誌中）",
-    "settleOpenRequestsAmount": "現在支付全部 {{count}} 筆待處理申請，共 {{amount}}？款項會撥到每位合作夥伴的收款帳戶，送出後無法撤回。"
+    "settleOpenRequestsAmount": "現在支付全部 {{count}} 筆待處理申請，共 {{amount}}？款項會撥到每位合作夥伴的收款帳戶，送出後無法撤回。",
+    "pauseProgram": "暫停 {{program}}？其合作夥伴會收到電子郵件，在您重新啟用之前，新的點擊和客戶不會計入。已賺取的佣金仍會支付。",
+    "archiveProgram": "封存 {{program}}？其合作夥伴會收到計畫已關閉的電子郵件，連結和優惠碼不再計入新客戶。已賺取的佣金仍會支付。"
   },
   "table": {
     "filterPlaceholder": "篩選列…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "取消寄給 {{email}} 的邀請",
     "cancelInvite": "取消邀請",
     "partnersEmptyTitle": "新增第一位合作夥伴",
-    "partnersEmptyBody": "貼上對方的電子郵件，我們就會寄出邀請。每位合作夥伴都會取得推薦連結、優惠碼和專屬入口網站。",
+    "partnersEmptyBody": "貼上對方的電子郵件，我們就會寄出邀請。每位合作夥伴都會取得推薦連結和專屬入口網站。",
     "emptySignupHint": "合作夥伴也可以自行申請：",
     "copySignupLinkLower": "複製你的註冊連結",
     "filterByStatus": "依狀態篩選",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "個月",
     "capUnitPayments": "次付款",
     "capPaymentsAria": "付款次數",
+    "exactDays": "{{text}}（{{count}} 天）",
+    "exactDaysHelp": "已儲存為 {{count}} 天。只要你不變更月數，就會維持不變。",
     "ruleRecurPayments": "前 {{payments}} 次付款",
     "rulePaymentsShort": "{{payments}} 次付款",
     "reviewLabel": "審查佣金",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "最近 30 天沒有收到已連接支付服務商的事件。",
     "health_sales_not_recorded_warn": "支付服務商傳來的部分事件未被記錄（{{value}}）。請在連接該服務商的頁面查看「近期事件」清單，解決顯示的原因，然後重新處理。",
     "healthNoData": "目前沒有可檢查的內容。收到點擊、註冊和銷售後，這裡會顯示結果。",
-    "healthWaiting": "尚無資料。"
+    "healthWaiting": "尚無資料。",
+    "health_clicks_on_other_sites_title": "點擊到達此計畫的網站",
+    "health_clicks_on_other_sites_ok": "所有點擊都到達了此計畫自己的網站。",
+    "health_clicks_on_other_sites_info": "{{value}} 的點擊到達了未在您任何計畫中設定的網站。",
+    "health_clicks_on_other_sites_warn": "{{value}} 的點擊到達了其他網站，其中包括您另一個計畫的網站。請檢查每個網站是否使用了各自計畫的追蹤程式碼。"
   },
   "reviewReasons": {
     "manual_review": "等待你審查（計畫設定）",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "點擊後幾秒內就購買（可能是 Cookie 填塞）",
     "paid_search_brand_bidding": "合作夥伴在搜尋廣告中競價你的品牌字",
     "paid_social_ad_click": "來自你的條款禁止的付費社群廣告",
-    "shared_payout_destination": "與其他合作夥伴共用收款帳戶"
+    "shared_payout_destination": "與其他合作夥伴共用收款帳戶",
+    "banned_in_another_program": "您已在另一個計畫中封鎖此合作夥伴"
+  },
+  "brandPage": {
+    "logo": "標誌網址（選填）",
+    "logoHint": "您網站上的正方形圖片，以 https:// 開頭。未設定時，合作夥伴會看到名稱縮寫。",
+    "supportEmail": "合作夥伴支援電子郵件（選填）",
+    "supportEmailHint": "顯示在此計畫的合作夥伴入口網站中。"
   }
 }

@@ -36,7 +36,7 @@ mobile, B2B, EU consent, journeys, webhooks), leading with the script tag and pl
 | Attribute | Effect |
 | --- | --- |
 | `data-consent="opt-in"` | Nothing is stored until your consent banner calls `of("consent", "granted")`. The click is kept in memory until then. |
-| `data-consent="gcm"` | Waits for Google Consent Mode (`ad_storage`, else `analytics_storage`, granted in the `dataLayer`); a later "denied" clears the stored ids. |
+| `data-consent="gcm"` | Waits for Google Consent Mode (`ad_storage`, else `analytics_storage`, granted in the `dataLayer`); "denied" clears the stored ids. The script doesn't know which region a default is for: one region denied by default counts as denied for everyone until an `update`. |
 | `data-consent="tcf"` | Waits for IAB TCF purpose 1 consent (`__tcfapi`). |
 | `data-gpc="respect"` | If the visitor's browser sends a [Global Privacy Control](https://globalprivacycontrol.org/) signal, behave as `opt-in` for that visitor. |
 
@@ -46,7 +46,7 @@ marketing) treat affiliate tracking as needing the visitor's prior consent. Prog
 have the consent policy `auto`: for visitors whose country (from the network edge) is in the EEA, the UK or
 Switzerland, or unknown, the server tells the script (`of_c=1` on short-link redirects, `consentRequired` on
 recorded clicks) and the script stores nothing until consent is given as above. The click stays in memory, so a sale
-on the same page is still credited. Older programs keep `site` (the script tag decides) until you switch them in
+on the same page is still credited. Promo codes follow the same rule. Older programs keep `site` (the script tag decides) until you switch them in
 Console → Customers → Privacy & data or with `PUT /v1/programs/{id}/guardrails { "consentPolicy": "auto" }`;
 Reports → Tracking health warns when EU/UK traffic is stored without consent. You remain responsible for your
 consent banner and privacy notice; this is not legal advice.
@@ -54,6 +54,15 @@ consent banner and privacy notice; this is not legal advice.
 ```html
 <script src="https://t.openfiliate.com/of.js" data-key="of_pk_live_..." data-consent="opt-in" data-gpc="respect" defer></script>
 ```
+
+**`of_c=1` in the address** means "ask this visitor first". Partner links add it next to the click id (`of_cid`) for the
+visitors above. The script, `sdk-web` and `sdk-server`'s `withTrackingCookie` store nothing while it is there, until the
+visitor agrees (`of("consent", "granted")`, `setConsent(true)`, `consentGiven: true`). Keep it if your site or CDN removes
+unknown parameters, and add it to links you build yourself with `of_cid`: a click id alone doesn't say where the visitor
+is, so it is stored. The other server SDKs read the cookies and never set any.
+
+**A page that belongs to a partner:** `data-partner="their-handle"` on the script tag credits visitors of that page to
+the partner, like a `?via=` link, when no other partner brought them before.
 
 ## Keys: publishable in browsers and apps, secret on servers
 
@@ -64,6 +73,20 @@ consent banner and privacy notice; this is not legal advice.
 Every `verifyAndParse` / `verify_webhook_signature` helper needs the request body exactly as received, not JSON you parsed and re-serialized (that changes spacing and key order, so the signature no longer matches). For example `await request.text()` in Workers / Next.js / Hono, or `express.raw({ type: "application/json" })` in Express.
 
 ## Changelog
+
+### Unreleased
+
+- **API: a server's country is never taken for the buyer's.** A sale sent with a secret key takes its country from
+  `countryCode`, else from the click it is credited to, else it has none. A click or promo code sent with a secret key
+  takes it from `visitorCountry`. Before, the country of the server that called the API was used when nothing was sent. If
+  your commission rules depend on the country, send `countryCode` with your sales.
+- `sdk-server`: `withTrackingCookie` sets no cookie while `of_c=1` is in the address, or when the answer for a promo code
+  asks for consent, unless `consentGiven` is set. It sends the visitor's browser (`userAgent`) with clicks, so their device
+  shows in reports.
+- `sdk-web`: clicks and promo codes of visitors who must be asked first are kept in memory until `setConsent(true)`, and
+  then stored for the program's window. `setConsent(false)` removes the stored ids.
+- The script treats promo codes like clicks before consent, and removes stored ids when the page starts with consent
+  denied.
 
 ### First registry release
 

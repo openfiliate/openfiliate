@@ -10,6 +10,7 @@ import { request, rowsOf } from "../http.mjs";
 import { sleep } from "../common.mjs";
 import { detectFrameworks, detectPaymentProviders, envPlan, FRAMEWORKS, parseEnvFile, saleFunction, webhookPath } from "../frameworks.mjs";
 import { CliError, EXIT, usageError } from "../output.mjs";
+import { programChoices } from "./auth.mjs";
 
 const SCAN_SKIP = new Set(["node_modules", ".git", "dist", "build", ".next", ".nuxt", ".svelte-kit", ".output", "vendor", ".venv", "venv", "__pycache__", "coverage", ".turbo"]);
 const SCAN_EXT = /\.(html?|tsx?|jsx?|mjs|vue|svelte|astro|erb|php|liquid|hbs|njk|jinja2?)$/;
@@ -112,15 +113,18 @@ export async function doctor(c) {
     else {
       program = ctx.programId ? programs.find((p) => p.id === ctx.programId) : programs.length === 1 ? programs[0] : null;
       if (ctx.programId && !program) add("Program", "fail", `${ctx.programId} not found`, "Run `openfiliate programs list` and `openfiliate programs use <id>`.");
-      else if (!program) add("Program", "warn", `${programs.length} programs, none chosen`, "Pick one: openfiliate programs use <id>");
+      else if (!program) add("Program", "warn", `${programs.length} programs, none chosen`, "Check one: openfiliate doctor --program <id> (or pick a default: openfiliate programs use <id>)");
       else add("Program", program.status === "active" || !program.status ? "ok" : "warn", `${program.name || program.id} (${program.id})${program.status ? `, ${program.status}` : ""}`);
     }
-    try {
-      const pk = (await request(io, ctx, "GET", "/v1/publishable-key", { query: { programId: program ? program.id : undefined } })).body;
-      if (pk && pk.data && pk.data.publishableKey) add("Publishable key", "ok", `${ctx.mode} key available`);
-      else add("Publishable key", "fail", `no ${ctx.mode} publishable key`, `openfiliate keys create --key-type publishable --${ctx.mode}`);
-    } catch (err) {
-      add("Publishable key", "warn", err.message, err.hint);
+    // Each program has its own key: without one chosen there is nothing to check.
+    if (program || programs.length < 2) {
+      try {
+        const pk = (await request(io, ctx, "GET", "/v1/publishable-key", { query: { programId: program ? program.id : undefined } })).body;
+        if (pk && pk.data && pk.data.publishableKey) add("Publishable key", "ok", `${ctx.mode} key available`);
+        else add("Publishable key", "fail", `no ${ctx.mode} publishable key`, `openfiliate keys create --key-type publishable --${ctx.mode}${program ? ` --program ${program.id}` : ""}`);
+      } catch (err) {
+        add("Publishable key", "warn", err.message, err.hint);
+      }
     }
     try {
       const hooks = rowsOf((await request(io, ctx, "GET", "/v1/webhooks")).body);
@@ -185,6 +189,12 @@ export async function doctor(c) {
     const missing = plan.filter((v) => !v.optional && (!vars[v.name] || /REPLACE_ME/.test(vars[v.name])));
     if (missing.length) add(`Project env (${fw.name})`, "warn", `missing ${missing.map((m) => m.name).join(", ")}`, "openfiliate init --yes");
     else add(`Project env (${fw.name})`, "ok", plan.map((v) => v.name).join(", ") || "nothing needed");
+    const projectProgram = vars.OPENFILIATE_PROGRAM_ID && !/REPLACE_ME/.test(vars.OPENFILIATE_PROGRAM_ID) ? vars.OPENFILIATE_PROGRAM_ID.trim() : null;
+    if (authed && projectProgram && programs.length) {
+      const own = programs.find((p) => p.id === projectProgram);
+      if (!own) add("Project program", "fail", `OPENFILIATE_PROGRAM_ID is ${projectProgram}, which is not in this workspace`, "Sign in to its workspace, or set the right program in the env file.");
+      else if (!program || program.id !== own.id) add("Project program", "warn", `this project is for ${own.name || own.id} (${own.id})${program ? `; the checks above are for ${program.name || program.id}` : ""}`, `openfiliate doctor --program ${own.id}`);
+    }
     if (hasEndpoint && def.lang && !vars.OPENFILIATE_WEBHOOK_SECRET) {
       add("Webhook secret", "warn", "OPENFILIATE_WEBHOOK_SECRET is not set here", "Make a new one and save it: openfiliate webhooks rotate-secret <id> --write-env");
     }
@@ -268,8 +278,10 @@ export async function testCommand(c) {
   let program;
   try {
     const programs = rowsOf((await request(io, ctx, "GET", "/v1/programs")).body);
-    program = programs.find((p) => p.id === (c.flags.program || ctx.programId)) || (programs.length === 1 ? programs[0] : null);
-    if (!program) throw usageError(programs.length ? "Choose a program first" : "No programs yet", programs.length ? "openfiliate programs use <id>  (or pass --program)" : 'openfiliate programs create --name "My program" --site-url https://example.com');
+    const wanted = c.flags.program || ctx.programId;
+    program = programs.find((p) => p.id === wanted) || (programs.length === 1 && !c.flags.program ? programs[0] : null);
+    if (!program && programs.length && c.flags.program) throw usageError(`Program ${c.flags.program} was not found in this workspace`, programChoices(programs));
+    if (!program) throw usageError(programs.length ? "Choose a program first" : "No programs yet", programs.length ? programChoices(programs) : 'openfiliate programs create --name "My program" --site-url https://example.com');
     step("Program", true, `${program.name || program.id} (${program.id})`);
   } catch (err) {
     return fail("Program", err);
@@ -369,6 +381,6 @@ export async function testCommand(c) {
   if (earned > 0) step("Commission", true, `${money(earned, commission.currency || conversion.base_currency || program.currency)} for ${handle}`);
   else step("Commission", false, "none: no commission rule covers this sale (see Program → Commission in the console)");
   if (out.json) out.printJson({ ok: true, programId: program.id, partnerId: partner.id, clickId, conversionId: conversion.id, orderId, commission, steps });
-  else out.success(`Round trip works: click ${clickId} → conversion ${conversion.id} credited to ${handle} (test mode).`);
+  else out.success(`Round trip works: click ${clickId} → conversion ${conversion.id} credited to ${handle} in ${program.name || program.id} (test mode).`);
   return EXIT.OK;
 }

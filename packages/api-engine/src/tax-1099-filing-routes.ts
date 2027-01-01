@@ -356,11 +356,13 @@ export async function buildTax1099FilingReview(
     const w9Address = parseUsAddressLine(p.address_line);
     const address = editAddress ?? w9Address;
     const box1 = e?.box1_override_minor != null ? e.box1_override_minor : agg.box1UsdMinor;
+    // A corrected amount replaces this program's part only: what the workspace's other programs paid still counts.
+    const payerWideBox1 = Math.max(box1, wide.box1UsdMinor - agg.box1UsdMinor + box1);
     const cls = classify1099Recipient({
       box1UsdMinor: box1,
       box4UsdMinor: agg.box4UsdMinor,
       tpsoUsdMinor: agg.tpsoUsdMinor,
-      payerWideBox1UsdMinor: e?.box1_override_minor != null ? box1 : wide.box1UsdMinor,
+      payerWideBox1UsdMinor: payerWideBox1,
       thresholdUsdMinor,
       unconvertibleCurrencies: agg.unconvertibleCurrencies,
       taxFormType: p.tax_form_type,
@@ -398,7 +400,7 @@ export async function buildTax1099FilingReview(
       box1UsdMinor: box1,
       box4UsdMinor: agg.box4UsdMinor,
       tpsoUsdMinor: agg.tpsoUsdMinor,
-      payerWideBox1UsdMinor: wide.box1UsdMinor,
+      payerWideBox1UsdMinor: payerWideBox1,
       currencies: agg.currencies,
       status: cls.status,
       reportable: cls.reportable,

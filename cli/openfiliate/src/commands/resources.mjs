@@ -263,7 +263,7 @@ async function createResource(c, ctx, key, def) {
   else {
     const obj = res.body && res.body.data && !Array.isArray(res.body.data) ? res.body.data : res.body;
     const id = obj && (obj.id || obj.keyId || (obj.conversion && obj.conversion.id) || (obj.affiliate && obj.affiliate.id));
-    c.out.success(`Created ${key.replace(/s$/, "")}${id ? ` ${id}` : ""}.`);
+    c.out.success(`Created ${key.replace(/s$/, "")}${id ? ` ${id}` : ""}${body.programId ? ` in program ${body.programId}` : ""}.`);
     if (key === "keys" && obj && (obj.key || obj.fullKey)) {
       c.out.warn("Copy the key now; it is not shown again. Store it as a secret (e.g. OPENFILIATE_SECRET_KEY), never in client code.");
       c.out.data(obj.key || obj.fullKey);

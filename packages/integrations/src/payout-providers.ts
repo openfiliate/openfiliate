@@ -1,5 +1,5 @@
 import {
-  taxYearBoundsMs,
+  loadPayeeTaxStanding,
   taxYearOf,
   convertCurrencyMinor,
   createId,
@@ -1893,14 +1893,11 @@ export async function executeMerchantByokBatch(opts: {
     {
       status: string;
       expires_at: number | null;
-      backup_withholding_bps?: number;
       country_code?: string | null;
       tax_form_type?: string | null;
     }
   >();
-  const ytdNonTpsoUsdByAffId = new Map<string, number>();
-  const curTaxYear = taxYearOf(Date.now());
-  const { startMs: yearStartMs, endMs: yearEndMs } = taxYearBoundsMs(curTaxYear);
+  const curTaxYear = taxYearOf(now);
   const us1099NecThresholdUsdMinor = getFederal1099NecThresholdUsdMinor(curTaxYear);
   const TPSO_1099K_RAILS = new Set<string>(["stripe_connect", "paypal", "stripe_customer_credit"]);
 
@@ -1925,7 +1922,7 @@ export async function executeMerchantByokBatch(opts: {
 
     const taxRows = await opts.db
       .prepare(
-        `SELECT affiliate_id, status, expires_at, backup_withholding_bps, country_code, tax_form_type
+        `SELECT affiliate_id, status, expires_at, country_code, tax_form_type
          FROM affiliate_tax_profiles WHERE org_id = ? AND affiliate_id IN (${placeholders})`,
       )
       .bind(opts.orgId, ...idChunk)
@@ -1933,40 +1930,18 @@ export async function executeMerchantByokBatch(opts: {
         affiliate_id: string;
         status: string;
         expires_at: number | null;
-        backup_withholding_bps?: number;
         country_code?: string | null;
         tax_form_type?: string | null;
       }>()
       .catch(() => ({ results: [] }));
     for (const t of taxRows.results ?? []) taxByAffId.set(t.affiliate_id, t);
-
-    if (requireTax) {
-      const ytdRows = await opts.db
-        .prepare(
-          `SELECT pi.affiliate_id, pi.currency, pi.amount_minor
-           FROM payout_items pi
-           JOIN payout_batches pb ON pb.id = pi.batch_id
-           WHERE pi.org_id = ?
-             AND pi.affiliate_id IN (${placeholders})
-             AND pi.status IN ('settled', 'sent')
-             AND COALESCE(pb.env_mode, 'live') = 'live'
-             AND pi.payout_rail NOT IN ('stripe_connect', 'paypal', 'stripe_customer_credit')
-             AND COALESCE(pi.settled_at, pi.created_at) >= ?
-             AND COALESCE(pi.settled_at, pi.created_at) < ?`,
-        )
-        .bind(opts.orgId, ...idChunk, yearStartMs, yearEndMs)
-        .all<{ affiliate_id: string; currency: string; amount_minor: number }>()
-        .catch(() => ({ results: [] }));
-      for (const yr of ytdRows.results ?? []) {
-        const ccy = (yr.currency || "USD").trim().toUpperCase();
-        const usdMinor =
-          ccy === "USD"
-            ? yr.amount_minor
-            : convertCurrencyMinor(yr.amount_minor, ccy, "USD", resolveFxRateMicros(ccy, "USD"));
-        ytdNonTpsoUsdByAffId.set(yr.affiliate_id, (ytdNonTpsoUsdByAffId.get(yr.affiliate_id) ?? 0) + usdMinor);
-      }
-    }
   }
+  // Yearly total, turned-down forms and backup withholding count across the workspace's programs: the same
+  // person paid by two of its brands is one payee. When this can't be read, nothing is sent (see the loop below).
+  const standingByAffId = await loadPayeeTaxStanding(opts.db, { orgId: opts.orgId, affiliateIds: uniqueAffIds, now }).catch((err: unknown) => {
+    console.error(JSON.stringify({ message: "payout_tax_standing_unreadable", batchId: opts.batchId, error: err instanceof Error ? err.message : "error" }));
+    return null;
+  });
 
   const results: PayoutDispatchResult[] = [];
   const netMinorByItemId = new Map<string, number>();
@@ -2072,8 +2047,18 @@ export async function executeMerchantByokBatch(opts: {
       });
       continue;
     }
+    if (!standingByAffId) {
+      netMinorByItemId.set(item.payoutItemId, item.amountMinor);
+      results.push({
+        payoutItemId: item.payoutItemId,
+        status: "failed_unlocked",
+        failureReason: "Payout not sent: the partner's tax status could not be checked — funds returned to available balance",
+      });
+      continue;
+    }
     const aff = affById.get(item.affiliateId) ?? null;
     const tax = taxByAffId.get(item.affiliateId) ?? null;
+    const standing = standingByAffId.get(item.affiliateId);
     const decryptedAffDest = aff?.payout_details_encrypted
       ? await decryptField(aff.payout_details_encrypted, opts.signingSecret, { orgId: opts.orgId, purpose: "affiliates.payout_details_encrypted" })
       : null;
@@ -2092,7 +2077,7 @@ export async function executeMerchantByokBatch(opts: {
         });
         continue;
       }
-      if (!tax || tax.status !== "verified") {
+      if (!tax || tax.status !== "verified" || standing?.formRejected) {
         let affCountry = (tax?.country_code ?? "").trim().toUpperCase();
         if (!affCountry && typeof aff?.application_answers_json === "string" && aff.application_answers_json.trim()) {
           try {
@@ -2112,11 +2097,12 @@ export async function executeMerchantByokBatch(opts: {
             : convertCurrencyMinor(item.amountMinor, itemCcy, "USD", resolveFxRateMicros(itemCcy, "USD"));
         const isTpsoRail = TPSO_1099K_RAILS.has(effectiveRail);
         const priorNecUsd =
-          (ytdNonTpsoUsdByAffId.get(item.affiliateId) ?? 0) + (batchNonTpsoUsdByAffId.get(item.affiliateId) ?? 0);
+          (standing ? standing.paidUsdMinor + standing.storeCreditUsdMinor : 0) + (batchNonTpsoUsdByAffId.get(item.affiliateId) ?? 0);
         const projectedNecUsd = priorNecUsd + itemUsdMinor;
         const isUsExemptBelowThreshold =
           affCountry === "US" &&
           tax?.status !== "rejected" &&
+          !standing?.formRejected &&
           projectedNecUsd < us1099NecThresholdUsdMinor;
 
         if (!isUsExemptBelowThreshold) {
@@ -2124,7 +2110,10 @@ export async function executeMerchantByokBatch(opts: {
           results.push({
             payoutItemId: item.payoutItemId,
             status: "held_missing_tax",
-            failureReason: "Missing verified W-9 / W-8BEN / DAC7 tax form — funds returned to available balance",
+            failureReason:
+              standing?.formRejected && tax?.status === "verified"
+                ? "This partner's tax form was rejected in another program of this workspace — funds returned to available balance until a corrected form is approved"
+                : "Missing verified W-9 / W-8BEN / DAC7 tax form — funds returned to available balance",
           });
           continue;
         }
@@ -2152,7 +2141,7 @@ export async function executeMerchantByokBatch(opts: {
     }
 
     // Apply IRS 24% B-Notice Backup Withholding (or configured `backup_withholding_bps`) before external disbursement
-    const withholdingBps = Math.max(0, Math.min(10_000, Math.round(tax?.backup_withholding_bps ?? 0)));
+    const withholdingBps = Math.max(0, Math.min(10_000, Math.round(standing?.backupWithholdingBps ?? 0)));
     const taxWithheldMinor = withholdingBps > 0 ? mulBps(item.amountMinor, withholdingBps) : 0;
     const netDisburseItem: PayoutDispatchItem =
       taxWithheldMinor > 0

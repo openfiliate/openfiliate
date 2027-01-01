@@ -1,3 +1,5 @@
+import { pickProgram, programPickProblem } from "@openfiliate/db";
+
 /**
  * Program references in URLs and API inputs.
  *
@@ -19,6 +21,8 @@ export interface ResolvedProgramRef {
   /** How the reference matched: callers echo the canonical `id` back so clients can switch to it. */
   matchedBy: ProgramRefMatch;
 }
+
+export { portalJoinUrl, withLinkParams, withPortalProgram } from "@openfiliate/core";
 
 const MAX_REF_LENGTH = 200;
 
@@ -71,6 +75,26 @@ export async function resolveProgramRef(
     .bind(opts.orgId, value)
     .first<Row>();
   return toResult(bySlug, "slug");
+}
+
+/**
+ * The program of a write that doesn't name one: the key's own program, or the workspace's only one. Sets
+ * `body.programId` and returns null, or returns what to answer when none or several fit.
+ */
+export async function fillBodyProgram(
+  db: D1Database,
+  ctx: { orgId: string; restrictedProgramId?: string | null },
+  body: { programId?: string },
+): Promise<ReturnType<typeof programPickProblem> | null> {
+  if (cleanRef(body.programId)) return null;
+  if (ctx.restrictedProgramId) {
+    body.programId = ctx.restrictedProgramId;
+    return null;
+  }
+  const pick = await pickProgram(db, ctx.orgId);
+  if (!pick.program) return programPickProblem(pick, { listChoices: true });
+  body.programId = pick.program.id;
+  return null;
 }
 
 /**

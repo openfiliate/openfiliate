@@ -127,6 +127,12 @@ export const CONSENT_REQUIRED_COUNTRIES: readonly string[] = [
   "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "GB", "CH",
 ];
 
+/** A country code someone sent us (ISO 3166-1 alpha-2, or the edge's `XX` / `T1`), in capitals; anything else is null. */
+export function statedCountryCode(value: unknown): string | null {
+  const c = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z][A-Z0-9]$/.test(c) ? c : null;
+}
+
 /**
  * Whether a visitor's click id may only be stored after consent, from the edge's country code
  * (Cloudflare `CF-IPCountry`). Unknown (`XX`) and Tor (`T1`) count as needing consent; a request with

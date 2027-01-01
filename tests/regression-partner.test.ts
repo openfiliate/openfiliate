@@ -253,7 +253,7 @@ describe("regression: custom domains in partner links", () => {
     const { OpenFiliateService } = await import("../packages/api-engine/src/service.js");
     const { sendBrandMessage } = await import("../packages/api-engine/src/partner-message-routes.js");
     const selfHosted = new OpenFiliateService({} as never, {} as never);
-    expect(await selfHosted.partnerPortalUrl("org_x", { id: "prg_x", custom_domain: "partners.acme.io" })).toBe("https://partners.acme.io/portal");
+    expect(await selfHosted.partnerPortalUrl("org_x", { id: "prg_x", custom_domain: "partners.acme.io" })).toBe("https://partners.acme.io/portal?program=prg_x");
     const raw = await selfHosted.partnerPortalUrl("org_x", { id: "prg_x", custom_domain: "evil.example/phish?x=" });
     expect(raw).not.toContain("evil.example");
 
@@ -263,7 +263,7 @@ describe("regression: custom domains in partner links", () => {
     const verified = new OpenFiliateService({} as never, {
       email: { send: async () => ({ delivered: true }), resolvePartnerPortalUrl: async () => "https://go.acme.io/portal" },
     } as never);
-    expect(await verified.partnerPortalUrl("org_x", { id: "prg_x", custom_domain: "evil.example" })).toBe("https://go.acme.io/portal");
+    expect(await verified.partnerPortalUrl("org_x", { id: "prg_x", custom_domain: "evil.example" })).toBe("https://go.acme.io/portal?program=prg_x");
 
     const { db, sq } = createMemoryD1();
     await applyDataPlaneSchema(db);

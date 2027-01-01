@@ -38,7 +38,6 @@
     "tplSettingsTitle": "Réglages du modèle : modifiez ce que vous voulez avant de créer le programme",
     "tplDuration": "La commission est versée sur",
     "tplDurLifetime": "Chaque paiement, tant que le client paie",
-    "tplDurCapped": "Les premiers paiements uniquement",
     "tplDurOnce": "Le premier paiement uniquement",
     "tplDurMonths": "Nombre de paiements",
     "tplCookie": "Fenêtre de clic (jours)",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "Retirer ce domaine personnalisé ? Les liens, le portail ou le suivi qui l’utilisent cessent immédiatement de fonctionner.",
     "disconnectIntegration": "Déconnecter cette intégration ? La synchronisation s’arrête immédiatement.",
     "unbanReason": "Ce partenaire a été banni pour fraude. Pourquoi levez-vous le bannissement ? (consigné dans le journal d’audit)",
-    "settleOpenRequestsAmount": "Payer {{count|maintenant |maintenant les }}{{count}} {{count|demande|demandes}} en attente, {{amount}} au total ? L'argent est envoyé sur le compte de versement de chaque partenaire et ne peut pas être récupéré une fois envoyé."
+    "settleOpenRequestsAmount": "Payer {{count|maintenant |maintenant les }}{{count}} {{count|demande|demandes}} en attente, {{amount}} au total ? L'argent est envoyé sur le compte de versement de chaque partenaire et ne peut pas être récupéré une fois envoyé.",
+    "pauseProgram": "Mettre {{program}} en pause ? Ses partenaires reçoivent un e-mail, et les nouveaux clics et clients ne sont plus crédités jusqu’à la réactivation. Les commissions déjà gagnées sont toujours payées.",
+    "archiveProgram": "Archiver {{program}} ? Ses partenaires sont informés par e-mail de la fermeture du programme, et ses liens et codes ne créditent plus de nouveaux clients. Les commissions déjà gagnées sont toujours payées."
   },
   "table": {
     "filterPlaceholder": "Filtrer les lignes…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "Annuler l'invitation de {{email}}",
     "cancelInvite": "Annuler l'invitation",
     "partnersEmptyTitle": "Ajoutez votre premier partenaire",
-    "partnersEmptyBody": "Collez son adresse e-mail et nous l'inviterons. Chaque partenaire reçoit un lien de parrainage, un code promo et son propre portail.",
+    "partnersEmptyBody": "Collez son adresse e-mail et nous l'inviterons. Chaque partenaire reçoit un lien de parrainage et son propre portail.",
     "emptySignupHint": "Les partenaires peuvent aussi postuler d'eux-mêmes :",
     "copySignupLinkLower": "copiez votre lien d'inscription",
     "filterByStatus": "Filtrer par statut",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "mois",
     "capUnitPayments": "paiements",
     "capPaymentsAria": "Nombre de paiements",
+    "exactDays": "{{text}} ({{count}} {{count|jour|jours}})",
+    "exactDaysHelp": "Enregistré comme {{count}} {{count|jour|jours}}. Cela ne change pas tant que vous ne modifiez pas le nombre de mois.",
     "ruleRecurPayments": "pour {{payments}} paiements",
     "rulePaymentsShort": "{{payments}} paiements",
     "reviewLabel": "Valider les commissions",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "Aucun événement d'un prestataire de paiement connecté au cours des 30 derniers jours.",
     "health_sales_not_recorded_warn": "Certains événements de votre prestataire de paiement n'ont pas été enregistrés ({{value}}). Retrouvez-les dans la liste Événements récents, là où vous avez connecté le prestataire, corrigez la raison indiquée, puis traitez-les à nouveau.",
     "healthNoData": "Rien à vérifier pour l’instant. Cette section se remplira à l’arrivée des clics, inscriptions et ventes.",
-    "healthWaiting": "Pas encore de données."
+    "healthWaiting": "Pas encore de données.",
+    "health_clicks_on_other_sites_title": "Les clics arrivent sur le site de ce programme",
+    "health_clicks_on_other_sites_ok": "Tous les clics sont arrivés sur le site de ce programme.",
+    "health_clicks_on_other_sites_info": "{{value}} des clics sont arrivés sur un site qui n’est défini dans aucun de vos programmes.",
+    "health_clicks_on_other_sites_warn": "{{value}} des clics sont arrivés sur d’autres sites, dont celui d’un autre de vos programmes. Vérifiez que chaque site utilise le code de suivi de son propre programme."
   },
   "reviewReasons": {
     "manual_review": "En attente de votre validation (réglage du programme)",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "Achat quelques secondes après le clic (possible bourrage de cookies)",
     "paid_search_brand_bidding": "Le partenaire a enchéri sur votre marque dans les annonces de recherche",
     "paid_social_ad_click": "Provient d'une publicité sociale payante, interdite par vos conditions",
-    "shared_payout_destination": "Compte de paiement partagé avec un autre partenaire"
+    "shared_payout_destination": "Compte de paiement partagé avec un autre partenaire",
+    "banned_in_another_program": "Vous avez banni ce partenaire dans un autre de vos programmes"
+  },
+  "brandPage": {
+    "logo": "Adresse du logo (facultatif)",
+    "logoHint": "Une image carrée sur votre site, commençant par https://. Sans logo, les partenaires voient les initiales.",
+    "supportEmail": "E-mail d’assistance pour les partenaires (facultatif)",
+    "supportEmailHint": "Affiché dans le portail partenaire de ce programme."
   }
 }

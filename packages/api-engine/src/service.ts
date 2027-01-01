@@ -45,7 +45,6 @@ import {
   isPartnerEmailCategory,
   parseEmailPreferences,
   PARTNER_EMAIL_CATEGORIES,
-  EMAIL_CATEGORY_LABELS,
   EMAIL_UNSUBSCRIBE_TOKEN_SCOPE,
   signPayloadToken as signEmailPrefsToken,
   formatMinorCurrency,
@@ -98,7 +97,6 @@ import {
   isNonOrganisationEmailDomain,
   redactCustomerMentions,
   systemTenantContext,
-  isMissingSchemaError,
   nullIfMissingSchema,
   appStoreOf,
   partnerShareUrl,
@@ -106,6 +104,7 @@ import {
   SHOPIFY_CODE_NEEDS_PERCENTAGE_PREFIX,
   SHOPIFY_CODE_NOT_CREATED_PREFIX,
   SHOPIFY_DISCOUNT_WAITING_MESSAGE,
+  consoleLink,
 } from "@openfiliate/core";
 import {
   deliverPartnerPostback,
@@ -132,7 +131,7 @@ import type {
   CustomerRow,
   ProgramRow,
 } from "@openfiliate/db";
-import { PARTNER_COMMISSION_TOTAL_SQL, type LedgerIntent, ledgerIntent, partnerCommissionTotal, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
+import { couponCodeInOtherProgram, generatedCouponCode, otherProgramCodeMessage, PARTNER_COMMISSION_TOTAL_SQL, type LedgerIntent, ledgerIntent, partnerCommissionTotal, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resolvePayoutItemLedgerReference } from "@openfiliate/db";
 import type {
   CouponCoordinatorDO,
   LiveStreamDO,
@@ -149,8 +148,10 @@ import {
   type EffectivePayoutSettings,
   type NormalizedBillingEvent,
 } from "@openfiliate/integrations";
-import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
+import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactClick, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
 import { insertDefaultReferralLink, partnerDefaultSlug } from "./short-slugs.js";
+import { withLinkParams, withPortalProgram } from "./program-ref.js";
+import { emailOptOutFooter, isEmailOptedOut } from "./email-optouts.js";
 import { normalizeCustomHostname } from "./validation.js";
 
 /**
@@ -1139,16 +1140,21 @@ export class OpenFiliateService {
   }
 
   /**
-   * The partner portal address used in every partner email: the request's portal origin when the
-   * caller has one (as the approval email does), else the host's per-workspace portal (Cloud: the
-   * custom portal domain or `partners.openfiliate.com/<org>`), the program's custom domain, the
-   * self-hosted public origin. Never the brand's marketing site. `tab` deep-links to a portal tab
+   * The partner portal address used in every partner email and portal link. The host's portal for this
+   * program comes first (Cloud: the program's own portal domain, a domain bound to no program, or
+   * `partners.openfiliate.com/<org>`), then the request's portal origin, the program's custom domain and
+   * the self-hosted public origin. Never the brand's marketing site. The link names its program
+   * (`?program=`), because several brands can share one portal address. `tab` deep-links to a portal tab
    * (`?tab=earnings`) and `anchor` to a section on it (e.g. `payout-settings`).
    */
   async partnerPortalUrl(
     orgId: string,
     program: { id?: string | null; custom_domain?: string | null },
     opts?: {
+      /**
+       * The origin of the request. Used when the host has no portal of its own for the program, and as it
+       * is on a local address, so links in a development setup open the local portal.
+       */
       portalOrigin?: string | null;
       /** Used after the host's portal and a valid custom domain, before the platform default. */
       fallbackOrigin?: string | null;
@@ -1157,18 +1163,21 @@ export class OpenFiliateService {
     },
   ): Promise<string> {
     let base: string | null = null;
-    if (opts?.portalOrigin) base = this.getPortalUrl({}, opts.portalOrigin);
+    if (opts?.portalOrigin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(opts.portalOrigin)) {
+      base = this.getPortalUrl({}, opts.portalOrigin);
+    }
     const resolvePortal = this.ports.email?.resolvePartnerPortalUrl;
     if (!base && program.id && resolvePortal) {
       base = (await resolvePortal.call(this.ports.email, orgId, program.id).catch(() => null))?.replace(/\/+$/, "") || null;
     }
+    if (!base && opts?.portalOrigin) base = this.getPortalUrl({}, opts.portalOrigin);
     // The program's custom domain only when the host has no verified resolver and it is a clean hostname.
     const customHost = resolvePortal ? null : normalizeCustomHostname(program.custom_domain);
     if (!base && customHost) base = `https://${customHost}/portal`;
     if (!base && opts?.fallbackOrigin) base = this.getPortalUrl({}, opts.fallbackOrigin);
     if (!base) base = this.getPortalUrl({});
-    const query = opts?.tab && opts.tab !== "home" ? `${base.includes("?") ? "&" : "?"}tab=${opts.tab}` : "";
-    return `${base}${query}${opts?.anchor ? `#${opts.anchor}` : ""}`;
+    const url = withLinkParams(withPortalProgram(base, program.id), { tab: opts?.tab && opts.tab !== "home" ? opts.tab : null });
+    return `${url}${opts?.anchor ? `#${opts.anchor}` : ""}`;
   }
 
   /**
@@ -1240,8 +1249,8 @@ export class OpenFiliateService {
       const to = await this.resolveMerchantAlertEmail(db, orgId).catch(() => null);
       if (to) {
         const mail = renderWebhookPausedEmail(
-          { brandName: "OpenFiliate", portalUrl: outcome.settingsUrl ?? "" },
-          { endpointUrl: before.url, failures, gone, settingsUrl: outcome.settingsUrl },
+          { brandName: "OpenFiliate", portalUrl: consoleLink(outcome.settingsUrl ?? "", { orgId }) },
+          { endpointUrl: before.url, failures, gone, settingsUrl: outcome.settingsUrl && consoleLink(outcome.settingsUrl, { orgId }) },
         );
         await this.dispatchAndLogEmail(db, {
           orgId,
@@ -1303,7 +1312,7 @@ export class OpenFiliateService {
     const expiring = (
       await db
         .prepare(
-          `SELECT a.id, a.org_id, a.program_id, a.email, a.display_name, a.preferred_locale, p.name as program_name, g.pending_auto_expire_days as days
+          `SELECT a.id, a.org_id, a.program_id, a.email, a.display_name, a.preferred_locale, p.name as program_name, p.custom_domain, g.pending_auto_expire_days as days
            FROM affiliates a
            JOIN programs p ON p.id = a.program_id
            JOIN program_guardrails g ON g.program_id = a.program_id
@@ -1312,7 +1321,7 @@ export class OpenFiliateService {
            LIMIT 200`,
         )
         .bind(now)
-        .all<{ id: string; org_id: string; program_id: string; email: string; display_name: string; preferred_locale: string | null; program_name: string; days: number }>()
+        .all<{ id: string; org_id: string; program_id: string; email: string; display_name: string; preferred_locale: string | null; program_name: string; custom_domain: string | null; days: number }>()
         .catch(() => ({ results: [] as never[] }))
     ).results;
     for (const a of expiring) {
@@ -1324,11 +1333,16 @@ export class OpenFiliateService {
       if ((upd.meta?.changes ?? 0) === 0) continue;
       expired++;
       const mail = renderPartnerRejectedEmail(
-        { brandName: a.program_name, portalUrl: opts.reviewOrigin ? `${opts.reviewOrigin}/portal` : "", locale: a.preferred_locale },
+        {
+          brandName: a.program_name,
+          portalUrl: await this.partnerPortalUrl(a.org_id, { id: a.program_id, custom_domain: a.custom_domain }, { fallbackOrigin: opts.reviewOrigin }),
+          locale: a.preferred_locale,
+        },
         { displayName: a.display_name, reason },
       );
       await this.dispatchAndLogEmail(db, {
         orgId: a.org_id,
+        programId: a.program_id,
         template: "partner.application_expired",
         to: a.email,
         fromName: partnerSenderName(a.program_name),
@@ -1373,7 +1387,7 @@ export class OpenFiliateService {
         opts.reviewOrigin ??
         (w.custom_domain ? `https://${w.custom_domain}` : "")
       ).replace(/\/+$/, "");
-      const reviewUrl = origin ? `${origin}/app/partners?status=pending` : "";
+      const reviewUrl = origin ? consoleLink(`${origin}/app/partners?status=pending`, { orgId: w.org_id, programId: w.program_id }) : "";
       const mail = renderMerchantPendingDigestEmail(
         { brandName: "OpenFiliate", portalUrl: reviewUrl },
         {
@@ -1424,7 +1438,7 @@ export class OpenFiliateService {
         opts.reviewOrigin ??
         (h.custom_domain ? `https://${h.custom_domain}` : "")
       ).replace(/\/+$/, "");
-      const reviewUrl = origin ? `${origin}/app/orders?status=flagged_hold` : "";
+      const reviewUrl = origin ? consoleLink(`${origin}/app/orders?status=flagged_hold`, { orgId: h.org_id, programId: h.program_id }) : "";
       const mail = renderMerchantHeldSalesDigestEmail(
         { brandName: "OpenFiliate", portalUrl: reviewUrl },
         { programName: h.program_name, heldCount: Number(h.n), oldestDays: Math.max(1, Math.floor((now - h.oldest) / 86_400_000)), reviewUrl },
@@ -1556,7 +1570,7 @@ export class OpenFiliateService {
       const origin = (this.ports.email.merchantConsoleOrigin ?? opts.consoleOrigin ?? "").replace(/\/+$/, "");
       const mail = renderMerchantTrademarkAlertEmail(
         { brandName: "OpenFiliate", portalUrl: origin },
-        { programName: r.programName, findings: r.findings, reviewUrl: origin ? `${origin}/app/programs` : "" },
+        { programName: r.programName, findings: r.findings, reviewUrl: origin ? consoleLink(`${origin}/app/programs`, { orgId: r.orgId, programId: r.programId }) : "" },
       );
       await this.dispatchAndLogEmail(db, { orgId: r.orgId, template: "merchant.trademark_alert", to, fromName: "OpenFiliate", ...mail }).catch(() => {});
     }
@@ -1629,14 +1643,15 @@ export class OpenFiliateService {
           .bind(a.id, s.step, now)
           .run();
         if (!claim.meta?.changes) continue;
-        const portalUrl =
+        const portalBase =
           (await opts.portalUrlFor?.(a.org_id, a.program_id).catch(() => null)) ??
           (normalizeCustomHostname(a.custom_domain) ? `https://${normalizeCustomHostname(a.custom_domain)}/portal` : opts.portalOrigin ? `${opts.portalOrigin.replace(/\/+$/, "")}/portal` : null);
         // Without a portal address the email would send partners to the wrong place: skip (and retry next run).
-        if (!portalUrl) {
+        if (!portalBase) {
           await db.prepare("DELETE FROM partner_onboarding_emails WHERE affiliate_id = ? AND step = ?").bind(a.id, s.step).run().catch(() => {});
           continue;
         }
+        const portalUrl = withPortalProgram(portalBase, a.program_id);
         const referralUrl = a.primary_landing_url
           ? await this.partnerReferralUrl(db, a.org_id, { id: a.program_id, primary_landing_url: a.primary_landing_url }, a, portalUrl)
           : portalUrl;
@@ -1651,6 +1666,7 @@ export class OpenFiliateService {
         );
         await this.dispatchAndLogEmail(db, {
           orgId: a.org_id,
+          programId: a.program_id,
           template: s.step === "share" ? "partner.onboarding_share" : "partner.onboarding_checkin",
           to: a.email,
           fromName: partnerSenderName(a.program_name),
@@ -1675,15 +1691,17 @@ export class OpenFiliateService {
    * Fills in the payout keys that are missing: a database trigger clears a partner's key whenever their
    * payout details change, so no writer has to remember it. Runs before the shared-account check and hourly.
    */
-  async indexPayoutDestinations(db: D1Database, opts: { programId?: string; limit: number }): Promise<{ indexed: number }> {
+  async indexPayoutDestinations(db: D1Database, opts: { programId?: string; /** All programs of one workspace. */ orgId?: string; limit: number }): Promise<{ indexed: number }> {
     const todo = (
       await db
         .prepare(
           opts.programId
             ? "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id = ? LIMIT ?"
-            : "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id > ? LIMIT ?",
+            : opts.orgId
+              ? "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id IN (SELECT id FROM programs WHERE org_id = ?) LIMIT ?"
+              : "SELECT id, org_id, payout_details_encrypted FROM affiliates WHERE payout_details_encrypted IS NOT NULL AND payout_dest_key IS NULL AND program_id > ? LIMIT ?",
         )
-        .bind(opts.programId ?? "", opts.limit)
+        .bind(opts.programId ?? opts.orgId ?? "", opts.limit)
         .all<{ id: string; org_id: string; payout_details_encrypted: string }>()
     ).results;
     if (todo.length === 0) return { indexed: 0 };
@@ -1901,7 +1919,9 @@ export class OpenFiliateService {
     const to = await this.resolveMerchantAlertEmail(db, input.orgId).catch(() => null);
     if (!to) return;
     const origin = (this.ports.email.merchantConsoleOrigin ?? input.reviewOrigin ?? "").replace(/\/+$/, "");
-    const replyUrl = origin ? `${origin}/app/partners/${encodeURIComponent(input.affiliateId)}/messages` : "";
+    const replyUrl = origin
+      ? consoleLink(`${origin}/app/partners/${encodeURIComponent(input.affiliateId)}/messages`, { orgId: input.orgId, programId: input.programId })
+      : "";
     const mail = renderMerchantPartnerMessageEmail(
       { brandName: "OpenFiliate", portalUrl: replyUrl },
       { partnerName: input.partnerName, programName: input.programName, preview: input.preview, replyUrl },
@@ -1985,15 +2005,6 @@ export class OpenFiliateService {
     }
   }
 
-  /** Another program of the workspace already has this code (same mode): a checkout can't tell them apart. */
-  async couponCodeUsedByOtherProgram(db: D1Database, orgId: string, programId: string, code: string, envMode: "live" | "test"): Promise<boolean> {
-    const row = await db
-      .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id != ? AND env_mode = ? AND code = ? LIMIT 1")
-      .bind(orgId, programId, envMode, code)
-      .first<{ id: string }>();
-    return Boolean(row);
-  }
-
   private async readStripeConnectorConfig(
     db: D1Database,
     orgId: string,
@@ -2043,6 +2054,15 @@ export class OpenFiliateService {
     return merged as { stripeApiKey?: string; stripeCouponId?: string; stripeApiBase?: string };
   }
 
+  /** Where the "Stop these emails" page opens: the program's own portal host, "" when this deployment has no public address. */
+  private async emailSettingsOrigin(orgId: string, program: { id: string; custom_domain: string | null }): Promise<string> {
+    const email = this.ports.email;
+    const hostPortal = (await email.resolvePartnerPortalUrl?.(orgId, program.id).catch(() => null)) ?? null;
+    if (hostPortal && URL.canParse(hostPortal)) return new URL(hostPortal).origin;
+    const customHost = normalizeCustomHostname(program.custom_domain);
+    return (email.merchantConsoleOrigin ?? (customHost ? `https://${customHost}` : (this.publicPortalUrl() ?? "").replace(/\/portal$/, ""))).replace(/\/+$/, "");
+  }
+
   /**
    * Sends a transactional email through `ports.email` AND persists the full rendered
    * HTML/Text record into `email_deliveries` D1 table for auditability & UI inspection.
@@ -2057,31 +2077,38 @@ export class OpenFiliateService {
     const category = emailCategoryForTemplate(msg.template);
     if (category && isPartnerEmailCategory(category)) {
       const recipient = msg.to.trim().toLowerCase();
+      const mailProgramId = msg.programId?.trim() || null;
       // An opt-out made from the emailed unsubscribe link proves the person reads this mailbox, so it
       // always applies, whatever memberships (verified or not) exist under the address.
-      const optedOut = await db
-        .prepare("SELECT 1 AS ok FROM email_optouts WHERE org_id = ? AND email = ? AND category = ? LIMIT 1")
-        .bind(msg.orgId, recipient, category)
-        .first()
-        .catch((err: unknown) => {
-          // Without the opt-out list an optional email stays unsent, rather than reach someone who said no.
-          if (isMissingSchemaError(err)) return null;
-          console.warn(JSON.stringify({ message: "email_optout_unreadable", orgId: msg.orgId, template: msg.template }));
-          return { ok: 1 };
-        });
+      const optedOut = await isEmailOptedOut(db, { orgId: msg.orgId, email: recipient, category }, mailProgramId).catch(() => {
+        // Without the opt-out list an optional email stays unsent, rather than reach someone who said no.
+        console.warn(JSON.stringify({ message: "email_optout_unreadable", orgId: msg.orgId, template: msg.template }));
+        return true;
+      });
       if (optedOut) return { delivered: false, emailId: "", suppressed: true };
+      // The settings of this program's membership: each program of a workspace has its own.
       // Verified memberships first, then oldest, so the same rows are read every time.
       const prefRows = (
         await db
           .prepare(
-            `SELECT a.id, a.org_id, a.email_prefs_json, a.email_verified_at, p.custom_domain
-             FROM affiliates a LEFT JOIN programs p ON p.id = a.program_id
-             WHERE a.org_id = ? AND LOWER(a.email) = ?
+            `SELECT a.id, a.org_id, a.program_id, a.email_prefs_json, a.email_verified_at, a.preferred_locale, p.name AS program_name, p.custom_domain, g.default_locale
+             FROM affiliates a LEFT JOIN programs p ON p.id = a.program_id LEFT JOIN program_guardrails g ON g.program_id = a.program_id
+             WHERE +a.org_id = ? AND LOWER(a.email) = ? AND (? IS NULL OR a.program_id = ?)
              ORDER BY (CASE WHEN a.email_verified_at IS NULL THEN 1 ELSE 0 END), a.created_at ASC, a.id ASC
              LIMIT 50`,
           )
-          .bind(msg.orgId, recipient)
-          .all<{ id: string; org_id: string; email_prefs_json: string | null; email_verified_at: number | null; custom_domain: string | null }>()
+          .bind(msg.orgId, recipient, mailProgramId, mailProgramId)
+          .all<{
+            id: string;
+            org_id: string;
+            program_id: string;
+            email_prefs_json: string | null;
+            email_verified_at: number | null;
+            preferred_locale: string | null;
+            program_name: string | null;
+            custom_domain: string | null;
+            default_locale: string | null;
+          }>()
           // Unknown settings hold an optional email back, like an unreadable opt-out list.
           .catch(() => ({ results: null }))
       ).results;
@@ -2094,20 +2121,31 @@ export class OpenFiliateService {
         return { delivered: false, emailId: "", suppressed: true };
       }
       const first = prefRows[0];
-      const firstHost = normalizeCustomHostname(first?.custom_domain);
-      const origin = (this.ports.email.merchantConsoleOrigin ?? (firstHost ? `https://${firstHost}` : "")).replace(/\/+$/, "");
+      const origin = first ? await this.emailSettingsOrigin(msg.orgId, { id: first.program_id, custom_domain: first.custom_domain }) : "";
       if (first && origin && this.bindings.SIGNING_SECRET) {
-        // The link is for this address in this workspace, not for one particular membership.
+        // The link is for this address and this program, not for one particular membership.
         const token = await signEmailPrefsToken(
-          { scope: EMAIL_UNSUBSCRIBE_TOKEN_SCOPE, orgId: msg.orgId, email: recipient, category, exp: Date.now() + 365 * 86_400_000 },
+          {
+            scope: EMAIL_UNSUBSCRIBE_TOKEN_SCOPE,
+            orgId: msg.orgId,
+            ...(mailProgramId ? { programId: mailProgramId } : {}),
+            email: recipient,
+            category,
+            exp: Date.now() + 365 * 86_400_000,
+          },
           this.bindings.SIGNING_SECRET,
         );
         const unsubscribeUrl = `${origin}/portal/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}`;
-        const label = EMAIL_CATEGORY_LABELS[category];
+        const footer = emailOptOutFooter({
+          brandName: first.program_name ?? msg.fromName,
+          category,
+          locale: first.preferred_locale ?? first.default_locale,
+          unsubscribeUrl,
+        });
         msg = {
           ...msg,
-          html: `${msg.html}<p style="color:#686862;font-size:12px">You get emails about ${escapeHtml(label)} because you're a partner of this program. <a href="${escapeHtml(unsubscribeUrl)}">Stop these emails</a> or change all email settings in your partner portal.</p>`,
-          text: `${msg.text}\n\nYou get emails about ${label} because you're a partner of this program. Stop these emails: ${unsubscribeUrl}`,
+          html: `${msg.html}${footer.html}`,
+          text: `${msg.text}\n\n${footer.text}`,
           headers: {
             ...(msg.headers ?? {}),
             "List-Unsubscribe": `<${unsubscribeUrl}>`,
@@ -2297,6 +2335,7 @@ export class OpenFiliateService {
         const plainBody = cfg.body ?? `Trigger "${trig.name}" fired for event ${eventType}.`;
         await this.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: programId,
           template: `trigger.${trig.id}`,
           to,
           // Always the program's own sender name: a trigger can't pose as someone else.
@@ -2328,6 +2367,7 @@ export class OpenFiliateService {
             programId,
             affiliateId: contextData.affiliateId,
             code: rawCode,
+            generated: true,
             buyerDiscountLabel: cfg.discountLabel ?? (cfg as { buyerDiscountLabel?: string }).buyerDiscountLabel ?? "Automated Partner Code",
           });
           executed++;
@@ -2662,6 +2702,7 @@ export class OpenFiliateService {
         );
         await this.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: program.id,
           template: "partner.tier_or_bonus_unlocked",
           to: affiliate.email,
           fromName: partnerSenderName(program.name),
@@ -2735,6 +2776,7 @@ export class OpenFiliateService {
           );
           await this.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: program.id,
             template: "partner.tier_or_bonus_unlocked",
             to: affiliate.email,
             fromName: partnerSenderName(program.name),
@@ -3557,13 +3599,24 @@ export class OpenFiliateService {
       isSafelink?: boolean;
       parentCouponId?: string | null;
       skipStripeSync?: boolean;
+      /** The code comes from a template, not from a person: letters are added when another program has it. */
+      generated?: boolean;
     },
   ): Promise<CouponRow> {
     const now = Date.now();
     const id = createId("cpn", now);
-    const code = normalizeCouponCode(input.code);
+    let code = normalizeCouponCode(input.code);
     if (code.length < 3 || code.length > 24) {
       throw new Error("Coupon code must be 3-24 alphanumeric characters");
+    }
+    // A checkout can't tell two programs' identical codes apart, so one brand's sale would be credited to the
+    // other brand's partner. SafeLink codes are random and need no check.
+    const codeScope = { orgId: ctx.orgId, programId: input.programId, envMode: ctx.envMode === "test" ? "test" : "live" } as const;
+    if (input.generated) {
+      code = await generatedCouponCode(db, { ...codeScope, affiliateId: input.affiliateId }, code);
+    }
+    if (!input.isSafelink && (await couponCodeInOtherProgram(db, codeScope, code))) {
+      throw Object.assign(new Error(otherProgramCodeMessage(code)), { code: "coupon_code_taken" });
     }
 
     // Bi-directional Stripe Promotion Code Sync when merchant configured Stripe API credentials on billing_connectors!
@@ -3701,6 +3754,9 @@ export class OpenFiliateService {
     if (codeTaken) {
       throw Object.assign(new Error(`${nextCode} is already used in this program (or was retired); pick a different code.`), { code: "coupon_code_taken" });
     }
+    if (await couponCodeInOtherProgram(db, { orgId: ctx.orgId, programId: oldCoupon.program_id, envMode: oldCoupon.env_mode === "test" ? "test" : "live" }, nextCode)) {
+      throw Object.assign(new Error(otherProgramCodeMessage(nextCode)), { code: "coupon_code_taken" });
+    }
 
     const now = Date.now();
     const claimed = await db
@@ -3771,6 +3827,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: progRow.id,
         template: "partner.coupon_rotated",
         to: aff.email,
         fromName: partnerSenderName(progRow.name),
@@ -3976,6 +4033,12 @@ export class OpenFiliateService {
       /** Hold any credit for manual review (e.g. the event came from an unsigned webhook source). */
       holdForReview?: { ruleCode: string; detail: string } | null;
       nowMs?: number;
+      /**
+       * When the customer paid, for a sale reported later. It decides what depends on the payment: whether the
+       * click or code was still valid, and how long after the first payment this one came. The record, the refund
+       * wait and payouts go by when the sale arrived.
+       */
+      paidAtMs?: number;
     },
   ): Promise<{
     duplicate?: boolean;
@@ -3986,6 +4049,7 @@ export class OpenFiliateService {
     riskScore?: number;
   }> {
     const now = input.nowMs ?? Date.now();
+    const soldAt = Math.min(input.paidAtMs ?? now, now);
     // Every ingestion path (API, SDK, webhooks, imports, MCP) gets the same money bounds: whole minor
     // units in 0…MAX_MONEY_AMOUNT_MINOR. Anything else is not recorded (refunds have their own path).
     {
@@ -4192,7 +4256,7 @@ export class OpenFiliateService {
               ctx.orgId,
               program.id,
               ctx.envMode,
-              now,
+              soldAt,
               buyerEmailHash ?? "__none__",
               corporateBuyerDomain ?? "__none__",
               buyerEmailHash ?? "__none__",
@@ -4266,7 +4330,7 @@ export class OpenFiliateService {
         program.allow_reattribution_after_churn_days != null &&
         existingCustomer.subscription_status === "canceled" &&
         existingCustomer.churned_at != null &&
-        now - existingCustomer.churned_at >= program.allow_reattribution_after_churn_days * 86_400_000,
+        soldAt - existingCustomer.churned_at >= program.allow_reattribution_after_churn_days * 86_400_000,
     );
 
     // Enforce `new_customers_only`: an active already-paying customer (not eligible for post-churn win-back) cannot claim a new-customer-only coupon from a different partner
@@ -4335,7 +4399,7 @@ export class OpenFiliateService {
           customerExternalId: input.customerExternalId,
           candidateCustomerIds,
           mode: "confirm",
-          nowMs: now,
+          nowMs: soldAt,
         });
         if (!quotaClaim.valid) {
           couponRow = null;
@@ -4481,7 +4545,7 @@ export class OpenFiliateService {
 
     // 4. Resolve Attribution Priority & Conflict Matrix
     let decision = resolveAttribution({
-      nowMs: now,
+      nowMs: soldAt,
       policy: {
         attributionModel: program.attribution_model,
         couponVsClickPriority: program.coupon_vs_click_priority,
@@ -4642,7 +4706,7 @@ export class OpenFiliateService {
           effectiveClickRow?.sub4 ?? null,
           effectiveClickRow?.sub5 ?? null,
           isUnpaidLead ? "lead" : "active",
-          isUnpaidLead ? null : now,
+          isUnpaidLead ? null : soldAt,
           now,
           now,
         )
@@ -4696,7 +4760,7 @@ export class OpenFiliateService {
           storedGoogleObfId,
           buyerEmailHash,
           isUnpaidLead ? "lead" : "active",
-          isUnpaidLead ? null : now,
+          isUnpaidLead ? null : soldAt,
           now,
           existingCustomer.id,
         )
@@ -4719,7 +4783,7 @@ export class OpenFiliateService {
              sub5 = COALESCE(sub5, ?),
              subscription_status = CASE WHEN ? = 1 THEN subscription_status ELSE 'active' END,
              churned_at = CASE WHEN ? = 1 THEN churned_at ELSE NULL END,
-             first_paid_at = CASE WHEN ? = 1 THEN first_paid_at ELSE COALESCE(first_paid_at, ?) END,
+             first_paid_at = CASE WHEN ? = 1 THEN first_paid_at ELSE COALESCE(MIN(first_paid_at, ?), ?) END,
              updated_at = ?
            WHERE id = ?`,
         )
@@ -4737,7 +4801,9 @@ export class OpenFiliateService {
           isUnpaidLead ? 1 : 0,
           isUnpaidLead ? 1 : 0,
           isUnpaidLead ? 1 : 0,
-          now,
+          // Payments reported out of order: the earliest one is the first.
+          input.paidAtMs == null ? Number.MAX_SAFE_INTEGER : soldAt,
+          soldAt,
           now,
           existingCustomer.id,
         )
@@ -4858,22 +4924,44 @@ export class OpenFiliateService {
       return { email: normalizedDest?.includes("@") ? dec.replace(/^(usdc|ach):/i, "").trim() : null, normalizedDest };
     };
 
-    const findSharedPayoutAffiliateIds = async (targetAffId: string, normalizedDest: string | null): Promise<string[]> => {
-      if (!normalizedDest || normalizedDest.length < 4) return [];
+    // Across all programs of the workspace: a partner banned in one brand often comes back in another with a new
+    // address and the same payout account. The same person's own account in another brand is not a match.
+    const findSharedPayoutPeers = async (
+      aff: AffiliateRow,
+      normalizedDest: string | null,
+    ): Promise<{ sharedPayoutAffiliateIds: string[]; sharedPayoutOnlyInOtherPrograms: boolean }> => {
+      if (!normalizedDest || normalizedDest.length < 4) return { sharedPayoutAffiliateIds: [], sharedPayoutOnlyInOtherPrograms: false };
       await this.indexPayoutDestinations(db, { programId: program.id, limit: 60 });
-      const peers = await db
-        .prepare(
-          `SELECT id FROM affiliates
-           WHERE payout_dest_key = ? AND +org_id = ? AND +program_id = ? AND +env_mode = ? AND id != ? AND status != 'rejected' LIMIT 20`,
-        )
-        .bind(await this.payoutDestinationKey(ctx.orgId, normalizedDest), ctx.orgId, program.id, ctx.envMode, targetAffId)
-        .all<{ id: string }>();
-      return peers.results.map((p) => p.id);
+      await this.indexPayoutDestinations(db, { orgId: ctx.orgId, limit: 60 });
+      const peers = (
+        await db
+          .prepare(
+            `SELECT id, program_id, status FROM affiliates
+             WHERE payout_dest_key = ?1 AND +org_id = ?2 AND +env_mode = ?3 AND id != ?4 AND status != 'rejected'
+               AND (+program_id = ?5 OR (normalized_email != ?6 AND (?7 IS NULL OR creator_passport_id IS NOT ?7)))
+             ORDER BY (+program_id = ?5) DESC, (status = 'banned_fraud') DESC LIMIT 20`,
+          )
+          .bind(
+            await this.payoutDestinationKey(ctx.orgId, normalizedDest),
+            ctx.orgId,
+            ctx.envMode,
+            aff.id,
+            program.id,
+            aff.normalized_email,
+            aff.creator_passport_id ?? null,
+          )
+          .all<{ id: string; program_id: string; status: string }>()
+      ).results;
+      return {
+        sharedPayoutAffiliateIds: peers.map((p) => p.id),
+        sharedPayoutOnlyInOtherPrograms: peers.length > 0 && peers.every((p) => p.program_id !== program.id && p.status !== "banned_fraud"),
+      };
     };
 
     const primaryPayoutInfo = await resolveAffPayoutInfo(primaryAff);
-    const primarySharedIds = await findSharedPayoutAffiliateIds(primaryAff.id, primaryPayoutInfo.normalizedDest);
+    const primaryShared = await findSharedPayoutPeers(primaryAff, primaryPayoutInfo.normalizedDest);
     let fraudResult = await this.ports.fraud.evaluate({
+      orgId: ctx.orgId,
       buyerEmail: input.buyerEmail,
       buyerExternalId: input.customerExternalId,
       buyerIpSubnet: input.buyerIpSubnet,
@@ -4886,14 +4974,14 @@ export class OpenFiliateService {
       referrerDomain: input.referrerDomain ?? effectiveClickRow?.referrer_domain,
       landingUrl: effectiveClickRow?.landing_url,
       clickToConversionMs:
-        effectiveClickRow && effectiveClickRow.sub1 !== "referral_handle" ? now - effectiveClickRow.clicked_at : null,
+        effectiveClickRow && effectiveClickRow.sub1 !== "referral_handle" ? soldAt - effectiveClickRow.clicked_at : null,
       couponHourlyRedemptions,
       couponHourlyClicks,
       prohibitBrandBidding: effectiveBrandTerms.length > 0,
       brandTerms: effectiveBrandTerms,
       prohibitPaidSocialAds: guardrail?.prohibit_paid_social_ads === 1,
       customBlockedReferrers,
-      sharedPayoutAffiliateIds: primarySharedIds,
+      ...primaryShared,
     });
 
     // Also evaluate secondary winner in split_50_50 so self-referral by co-winner cannot slip through!
@@ -4902,8 +4990,9 @@ export class OpenFiliateService {
         const extraAff = affiliatesMap[extraWinner.affiliateId];
         if (!extraAff) continue;
         const extraPayoutInfo = await resolveAffPayoutInfo(extraAff);
-        const extraSharedIds = await findSharedPayoutAffiliateIds(extraAff.id, extraPayoutInfo.normalizedDest);
+        const extraShared = await findSharedPayoutPeers(extraAff, extraPayoutInfo.normalizedDest);
         const extraFraud = await this.ports.fraud.evaluate({
+          orgId: ctx.orgId,
           buyerEmail: input.buyerEmail,
           buyerExternalId: input.customerExternalId,
           buyerIpSubnet: input.buyerIpSubnet,
@@ -4913,7 +5002,7 @@ export class OpenFiliateService {
           affiliateExternalId: extraAff.external_legacy_id,
           affiliateLastIpSubnet: extraAff.last_portal_ip_subnet,
           affiliateIsApprovedAgency: extraAff.is_approved_agency === 1,
-          sharedPayoutAffiliateIds: extraSharedIds,
+          ...extraShared,
         });
         if (extraFraud.riskScore > fraudResult.riskScore) {
           fraudResult = extraFraud;
@@ -4934,6 +5023,7 @@ export class OpenFiliateService {
           .first<AffiliateRow>();
         if (!parent) continue;
         const parentFraud = await this.ports.fraud.evaluate({
+          orgId: ctx.orgId,
           buyerEmail: input.buyerEmail,
           buyerExternalId: input.customerExternalId,
           buyerIpSubnet: input.buyerIpSubnet,
@@ -5103,7 +5193,7 @@ export class OpenFiliateService {
           shareBps: winner.shareBps,
           couponCommissionOverrideBps: winner.couponCommissionOverrideBps,
           campaignBoostBps,
-          nowMs: now,
+          nowMs: soldAt,
           mlm: {
             enabled: program.mlm_enabled === 1 && (await this.planIncludes(ctx, "enable_mlm")),
             tier2Mode: program.mlm_tier2_mode,
@@ -5362,9 +5452,16 @@ export class OpenFiliateService {
           }
         }
         if (guardrail?.auto_rotate_leaked_coupons === 1 && couponRow.is_safelink !== 1) {
-          const rotatedSuffix = String((now % 899) + 101);
-          const nextCode = `${couponRow.code.replace(/[0-9]+$/, "").slice(0, 12) || "PARTNER"}${rotatedSuffix}`;
-          await this.rotateCoupon(db, ctx, couponRow.id, nextCode, "auto_rotated_leak_guardrail").catch(() => {});
+          const stem = couponRow.code.replace(/[0-9]+$/, "").slice(0, 12) || "PARTNER";
+          // A number this partner or another program already has must not leave the leaked code running.
+          for (let i = 0; i < 5; i++) {
+            const nextCode = `${stem}${((now + i * 131) % 899) + 101}`;
+            const failed = await this.rotateCoupon(db, ctx, couponRow.id, nextCode, "auto_rotated_leak_guardrail").then(
+              () => null,
+              (err: unknown) => (err as { code?: unknown })?.code ?? "error",
+            );
+            if (failed !== "coupon_code_taken") break;
+          }
         }
       }
     }
@@ -5459,7 +5556,7 @@ export class OpenFiliateService {
           customerExternalId: input.customerExternalId,
           candidateCustomerIds,
           mode: "confirm",
-          nowMs: now,
+          nowMs: soldAt,
         });
         // Only paid orders count here: a reservation expires in the coupon coordinator, but a count
         // saved here never goes down by itself.
@@ -5555,6 +5652,7 @@ export class OpenFiliateService {
           );
           await this.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: program.id,
             template: "partner.commission_earned",
             to: targetAff.email,
             fromName: partnerSenderName(program.name),
@@ -5834,6 +5932,7 @@ export class OpenFiliateService {
             );
             await this.dispatchAndLogEmail(db, {
               orgId: ctx.orgId,
+              programId: program.id,
               template: "partner.commission_earned",
               to: targetAff.email,
               fromName: partnerSenderName(program.name),
@@ -6281,6 +6380,7 @@ export class OpenFiliateService {
         );
         await this.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: conv.program_id,
           template: "partner.clawback_notice",
           to: aff.email,
           fromName: `${progRow?.name ?? "Partner"} Accounting`,
@@ -7006,6 +7106,7 @@ export class OpenFiliateService {
           );
           await this.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: program.id,
             template: "partner.dispute_reinstated",
             to: aff.email,
             fromName: partnerSenderName(program.name),
@@ -8090,6 +8191,7 @@ export class OpenFiliateService {
           );
           await this.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: programId,
             template: "partner.first_trial",
             to: aff.email,
             fromName: partnerSenderName(progRow?.name ?? "OpenFiliate"),
@@ -8804,9 +8906,10 @@ export class OpenFiliateService {
         : "";
       const baseCode = preferredRaw.length >= 3 ? preferredRaw : templateRaw;
       if (baseCode.length >= 3) {
+        // Taken by any program of the workspace counts: a checkout can't tell two brands' codes apart.
         const existingCode = await db
-          .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND code = ?")
-          .bind(ctx.orgId, program.id, aff.env_mode, baseCode)
+          .prepare("SELECT id FROM coupons WHERE org_id = ? AND env_mode = ? AND code = ? LIMIT 1")
+          .bind(ctx.orgId, aff.env_mode, baseCode)
           .first();
         const finalCode = existingCode ? `${baseCode}${aff.id.slice(-2).toUpperCase()}` : baseCode;
         // The suffixed code can be taken too; then no code is issued (never someone else's) rather
@@ -8814,8 +8917,8 @@ export class OpenFiliateService {
         const suffixTaken =
           existingCode &&
           (await db
-            .prepare("SELECT id FROM coupons WHERE org_id = ? AND program_id = ? AND env_mode = ? AND code = ?")
-            .bind(ctx.orgId, program.id, aff.env_mode, finalCode)
+            .prepare("SELECT id FROM coupons WHERE org_id = ? AND env_mode = ? AND code = ? LIMIT 1")
+            .bind(ctx.orgId, aff.env_mode, finalCode)
             .first());
         // A code that would be invalid (over 24 characters once suffixed, e.g. a long template or a
         // preferred code stored before the 22-character cap) is skipped, and any failure to issue it
@@ -8901,6 +9004,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: program.id,
         template: "partner.welcome_approved",
         to: aff.email,
         fromName: partnerSenderName(program.name),
@@ -9190,6 +9294,16 @@ export class OpenFiliateService {
     return { erased: true };
   }
 
+  /** GDPR erase of one click, within the caller's mode and (for a key limited to one) program. */
+  async gdprEraseClick(db: D1Database, ctx: TenantContext, clickId: string): Promise<"erased" | "not_found" | "other_program"> {
+    const res = await redactClick(db, { orgId: ctx.orgId, envMode: ctx.envMode, programId: ctx.restrictedProgramId ?? null }, clickId);
+    if (typeof res === "string") return res;
+    // Stored stream events of its sale or customer carry the same sub ids.
+    if (res.copied) await this.purgeStoredStreamEvents(ctx.orgId);
+    await this.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "privacy_officer", "click.gdpr_erased", "click", clickId, { programId: res.programId });
+    return "erased";
+  }
+
   /**
    * Erasure of customer identifiers inside ledger memos ("Re-attributed customer <id> …"): in the
    * program's ledger Durable Object (journal and pending outbox) and in the D1 ledger projection.
@@ -9343,6 +9457,7 @@ export class OpenFiliateService {
           );
           await this.dispatchAndLogEmail(db, {
             orgId: ctx.orgId,
+            programId: program.id,
             template: "partner.tier_or_bonus_unlocked",
             to: s.email,
             fromName: partnerSenderName(program.name),
@@ -9455,6 +9570,7 @@ export class OpenFiliateService {
         );
         await this.dispatchAndLogEmail(db, {
           orgId: ctx.orgId,
+          programId: program.id,
           template: `creator.deliverable_${decision}`,
           to: aff.email,
           fromName: `${program.name} Creator Studio`,
@@ -9571,6 +9687,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: program.id,
         template: "creator.bounty_approved",
         to: aff.email,
         fromName: `${program.name} Creator Studio`,
@@ -9840,7 +9957,11 @@ export class OpenFiliateService {
       .first<{ display_name: string; email: string; preferred_locale: string | null }>();
     if (aff) {
       const mail = renderPayoutDisbursedEmail(
-        { brandName: item.program_name, portalUrl: `${originUrl}/portal`, locale: normalizeLocale(aff.preferred_locale) },
+        {
+          brandName: item.program_name,
+          portalUrl: await this.partnerPortalUrl(ctx.orgId, { id: item.program_id }, { portalOrigin: originUrl, tab: "earnings" }),
+          locale: normalizeLocale(aff.preferred_locale),
+        },
         {
           displayName: aff.display_name,
           amountMinor: item.amount_minor,
@@ -9851,6 +9972,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: item.program_id,
         template: "partner.payout_disbursed",
         to: aff.email,
         fromName: `${item.program_name} Payouts`,
@@ -10018,6 +10140,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: item.program_id,
         template: "partner.payout_bounced",
         to: aff.email,
         fromName: `${prog.name} Payouts`,
@@ -10218,6 +10341,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: item.program_id,
         template: "partner.payout_bounced",
         to: aff.email,
         fromName: `${prog.name} Payouts`,
@@ -10481,6 +10605,7 @@ export class OpenFiliateService {
       );
       await this.dispatchAndLogEmail(db, {
         orgId: ctx.orgId,
+        programId: program.id,
         template: "partner.manual_bonus",
         to: aff.email,
         fromName: partnerSenderName(program.name),

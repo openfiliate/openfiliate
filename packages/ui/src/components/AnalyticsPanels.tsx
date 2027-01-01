@@ -353,6 +353,12 @@ const HEALTH_TEXT: Record<string, { title: string; ok: string; warn: string; inf
     warn: "Most credited sign-ups had no click. Pass the click id (OpenFiliate.getClickId()) at sign-up so journeys are complete.",
   },
   clicks_without_referrer: { title: "Clicks without a referrer", ok: "{{value}} of clicks came without a referring site (apps, email, privacy settings).", warn: "" },
+  clicks_on_other_sites: {
+    title: "Clicks land on this program's website",
+    ok: "All clicks landed on this program's own website.",
+    info: "{{value}} of clicks landed on a website that isn't set on any of your programs.",
+    warn: "{{value}} of clicks landed on other websites, including another of your programs' sites. Check that each site uses its own program's tracking code.",
+  },
   bot_filtered: {
     title: "Bot traffic",
     ok: "{{value}} of clicks were filtered out as bots or link previews.",

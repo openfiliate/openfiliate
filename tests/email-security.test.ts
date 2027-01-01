@@ -23,6 +23,7 @@ import {
   sanitizePartnerDisplayName,
   signPayloadToken,
 } from "../packages/core/src/index.js";
+import { isEmailOptedOut } from "../packages/api-engine/src/email-optouts.js";
 import { OpenFiliateService } from "../packages/api-engine/src/service.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
 
@@ -310,7 +311,7 @@ describe("audit follow-up: opt-outs from the emailed unsubscribe link", () => {
   });
 
   it("only the partner's own sign-in can undo an unsubscribe; a brand-signed-in session can't", async () => {
-    const { sq, call, programId } = await setup();
+    const { sq, db, call, programId } = await setup();
     const now = Date.now();
     sq.prepare(
       "INSERT INTO affiliates (id, org_id, program_id, env_mode, referral_handle, email, normalized_email, display_name, status, created_at, email_verified_at) VALUES ('aff_opt', 'org_default', ?, 'live', 'optee', 'opt@creator.test', 'opt@creator.test', 'O', 'active', ?, ?)",
@@ -325,17 +326,18 @@ describe("audit follow-up: opt-outs from the emailed unsubscribe link", () => {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ preferences: { announcements: true } }),
       });
-    const optouts = () => sq.prepare("SELECT category FROM email_optouts WHERE email = 'opt@creator.test'").all();
+    const stopped = (program: string) => isEmailOptedOut(db, { orgId: "org_default", email: "opt@creator.test", category: "announcements" }, program);
     // The brand's server signed the partner in (single sign-on): the unsubscribe stays.
     await put(await session({ mintedBy: "api_key:key_1" }));
-    expect(optouts()).toEqual([{ category: "announcements" }]);
+    expect(await stopped(programId)).toBe(true);
     // A "view as" preview by the brand's team: the unsubscribe stays.
     await put(await session({ impersonatedBy: "adm_es" }));
-    expect(optouts()).toEqual([{ category: "announcements" }]);
-    // The partner signed in themselves: they may turn it back on.
+    expect(await stopped(programId)).toBe(true);
+    // The partner signed in themselves: they may turn it back on, for this program only.
     const own = await put(await session({}));
     expect(own.status).toBe(200);
-    expect(optouts()).toEqual([]);
+    expect(await stopped(programId)).toBe(false);
+    expect(await stopped("prg_another_brand")).toBe(true);
   });
 
   it("still honours links sent before (signed for a membership)", async () => {

@@ -24,6 +24,8 @@ export const DEFAULT_COUPON_SCRAPER_DOMAINS = [
 export const COMMON_FREEMAIL_DOMAINS: ReadonlySet<string> = FREEMAIL_DOMAINS;
 
 export interface FraudEvaluationInput {
+  /** The workspace the order belongs to, so a check across workspaces can leave it out. */
+  orgId?: string | null;
   buyerEmail?: string | null;
   buyerExternalId?: string | null;
   buyerIpSubnet?: string | null;
@@ -33,7 +35,10 @@ export interface FraudEvaluationInput {
   affiliatePayoutNormalizedEmail?: string | null;
   affiliateExternalId?: string | null;
   affiliateLastIpSubnet?: string | null;
+  /** Other partners of the workspace (any program) paid to the same account; never the same person's own accounts. */
   sharedPayoutAffiliateIds?: string[];
+  /** All of them are in other programs and none was banned: worth a look, not a reason to reject by itself. */
+  sharedPayoutOnlyInOtherPrograms?: boolean;
   affiliateIsApprovedAgency?: boolean;
   referrerDomain?: string | null;
   landingUrl?: string | null;
@@ -235,11 +240,12 @@ export function evaluateConversionFraud(input: FraudEvaluationInput): FraudEvalu
   }
 
   // 8. Multi-Account Payout Destination Ring (+85)
-  // Flags affiliates sharing an identical payout account/email with another affiliate in the workspace
+  // Flags affiliates sharing an identical payout account/email with another affiliate in the workspace.
+  // One person may join two brands with two addresses, so a match only in other programs holds for review (+45).
   if (input.sharedPayoutAffiliateIds && input.sharedPayoutAffiliateIds.length > 0) {
     signals.push({
       ruleCode: "shared_payout_destination",
-      points: 85,
+      points: input.sharedPayoutOnlyInOtherPrograms ? 45 : 85,
       evidence: {
         sharedAffiliateIds: input.sharedPayoutAffiliateIds.slice(0, 10),
         sharedCount: input.sharedPayoutAffiliateIds.length,

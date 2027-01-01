@@ -148,11 +148,12 @@ export async function apiFetch<T = unknown>(
     parsed = { raw: text };
   }
   if (!res.ok) {
-    const errObj = parsed as { error?: { message?: string; code?: string }; message?: string };
+    const errObj = parsed as { error?: { message?: string; code?: string; programs?: Array<{ id: string; name: string }> }; message?: string };
     const msg = errObj?.error?.message ?? errObj?.message ?? `Request failed (${res.status})`;
-    const err = new Error(msg) as Error & { status?: number; code?: string };
+    const err = new Error(msg) as Error & { status?: number; code?: string; programs?: Array<{ id: string; name: string }> };
     err.status = res.status;
     err.code = errObj?.error?.code;
+    if (Array.isArray(errObj?.error?.programs)) err.programs = errObj.error.programs;
     redirectToTwoFactorSetupIfRequired(err.code);
     throw err;
   }

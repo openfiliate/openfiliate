@@ -94,7 +94,7 @@ import {
   clearStoredAuthState,
   scrubSensitiveUrlParams,
 } from "../lib/auth-client";
-import { appStoreOf, defaultLinkMode, withLinkLabels } from "@openfiliate/ui";
+import { appStoreOf, defaultLinkMode, ProgramChooser, programPageHref, type ProgramChoice, readProgramBranding, withLinkLabels } from "@openfiliate/ui";
 import { applyBootTheme, formatMoney, getBootConfig } from "../lib/boot";
 import { extractLocaleFromPath, getActiveLocale, useI18n, type CustomI18nOverrides } from "../lib/i18n";
 
@@ -823,7 +823,11 @@ export function PortalPage({
         if (res.email) localStorage.setItem("of_creator_email", res.email);
       })
       .catch((err) => {
-        if (!cancelled) setAuthError(err instanceof Error ? err.message : t("portal.googleSignInFailed", undefined, "Google sign-in didn't work. Try again or use your email."));
+        if (cancelled || askWhichAccount(err, (programId) => {
+          // The Google sign-in is still fresh: only the portal's own step runs again, for the chosen program.
+          window.location.assign(programPageHref(programId, window.location, { oauth_google: "login" }));
+        })) return;
+        setAuthError(err instanceof Error ? err.message : t("portal.googleSignInFailed", undefined, "Google sign-in didn't work. Try again or use your email."));
       })
       .finally(() => {
         if (!cancelled) {
@@ -988,6 +992,7 @@ export function PortalPage({
           defaultRatePct?: number | null;
           recurrenceMode?: string | null;
           commissionSummary?: string | null;
+          branding_json?: string | null;
           terms_markdown: string | null;
           buyerDiscountLabel: string | null;
           customSignupFields: Array<{ key: string; label: string; required?: boolean }>;
@@ -998,8 +1003,14 @@ export function PortalPage({
           landingPage?: LandingPageData | null;
           commissionTerms?: { calcType?: string; flatAmountMinor?: number } | null;
         } | null;
+        /** Several brands share this address and the link names none: the visitor chooses. */
+        programs?: ProgramChoice[];
       }>(`/portal/api/public-program${publicProgramId ? `?programId=${encodeURIComponent(publicProgramId)}` : ""}`, {}, publicPortalCtx),
   });
+
+  // What a sign-in sends: the program of the link, invitation or domain. One the page only shows because it is
+  // the address's single open program is left out, so a partner of a paused program still gets in.
+  const signInProgram = publicProgramId ? { programId: publicProgQuery.data?.data?.id || undefined, programSlug: publicProgramId } : {};
 
   // Old links name the program by its slug (`?program=acme`, `?slug=acme`). Once the server has
   // resolved it (inside this workspace only), show the canonical `?program=<programId>` so copies of
@@ -1043,6 +1054,19 @@ export function PortalPage({
     }
   }, [invitePreviewQuery.data?.email]);
 
+  /** Opens this page for one program, with that brand's own name, colors, terms and texts. */
+  function openProgram(programId: string) {
+    window.location.assign(programPageHref(programId, window.location));
+  }
+  // The address has several accounts behind the same sign-in: the partner says which one to open.
+  const [accountChoice, setAccountChoice] = useState<{ programs: ProgramChoice[]; open: (programId: string) => void } | null>(null);
+  function askWhichAccount(err: unknown, open: (programId: string) => void): boolean {
+    const programs = (err as { code?: string; programs?: ProgramChoice[] } | null)?.code === "program_required" ? (err as { programs?: ProgramChoice[] }).programs : undefined;
+    if (!programs?.length) return false;
+    setAccountChoice({ programs, open });
+    return true;
+  }
+
   const meQuery = useQuery({
     queryKey: ["portal-me", portalToken],
     enabled: !!portalToken,
@@ -1060,15 +1084,49 @@ export function PortalPage({
   // Tax and account settings belong to the partner only (not team members or a brand preview).
   const visibleTabIds: PortalTab[] = OSS_PORTAL_TABS.filter((id) => !((memberViewer || brandPreview) && (id === "recruit" || id === "account")));
 
+  // A link names its program. Signed in to another one, the partner gets the named program: switched to when
+  // it's theirs too, else its sign-in page. A team member or a brand preview stays on the account it was opened for.
+  const namesOtherProgram = Boolean(
+    me?.program && queryProgramId && !memberViewer && !brandPreview && me.program.id !== queryProgramId && me.program.slug !== queryProgramId,
+  );
+  const linkedMembership = namesOtherProgram
+    ? me?.joinedPrograms?.find((jp) => jp.programId === queryProgramId || jp.programSlug === queryProgramId)
+    : undefined;
+  const wantsOtherProgramSignIn = namesOtherProgram && !linkedMembership && publicProgQuery.data?.data != null && publicProgQuery.data.data.id !== me?.program.id;
+  const [linkedSwitchFailed, setLinkedSwitchFailed] = useState(false);
+  useEffect(() => {
+    if (!linkedMembership || linkedSwitchFailed) return;
+    void switchToMembership(linkedMembership.affiliateId).catch(() => setLinkedSwitchFailed(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedMembership?.affiliateId]);
+
+  /** Opens another of the partner's programs. The page loads again, so nothing of the previous brand stays on it. */
+  async function switchToMembership(affiliateId: string): Promise<void> {
+    const res = await apiFetch<{ token: string; programId: string }>(
+      "/portal/api/switch-program",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${portalToken}` },
+        body: JSON.stringify({ affiliateId }),
+      },
+    );
+    localStorage.setItem("of_portal_token", res.token);
+    openProgram(res.programId);
+  }
+
   // Email verification: confirm an emailed link once on arrival, then refresh the session view.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const verifyTok = new URLSearchParams(window.location.search).get("verify_email");
     if (!verifyTok) return;
     scrubSensitiveUrlParams(["verify_email"]);
-    apiFetch("/portal/api/verify-email/confirm", { method: "POST", body: JSON.stringify({ token: verifyTok }) })
-      .then(() => {
-        notify(t("portal.verifyEmailSuccess"));
+    apiFetch<{ signInAgain?: boolean }>("/portal/api/verify-email/confirm", { method: "POST", body: JSON.stringify({ token: verifyTok }) })
+      .then((res) => {
+        notify(
+          res.signInAgain
+            ? t("portal.verifyEmailSignInAgain", undefined, "Email address confirmed. To keep your account safe, sign in with an emailed link or set a new password.")
+            : t("portal.verifyEmailSuccess"),
+        );
         void meQuery.refetch();
       })
       .catch(() => notify(t("portal.verifyEmailFailed"), "error"));
@@ -1150,14 +1208,20 @@ export function PortalPage({
     }
   }, [me?.affiliate?.id, me?.balance?.payable_minor, me?.campaigns?.length]);
 
-  const brandColor = useMemo(() => {
-    try {
-      const parsed = me?.program?.branding_json ? (JSON.parse(me.program.branding_json) as { primaryColor?: string }) : {};
-      return parsed.primaryColor || boot.primaryColorHex || "#5b6f00";
-    } catch {
-      return boot.primaryColorHex || "#5b6f00";
-    }
-  }, [me, boot.primaryColorHex]);
+  // The colors of the program on screen: the partner's own, or the one they are about to sign in to.
+  const shownBranding = (namesOtherProgram ? null : me?.program?.branding_json) || publicProgQuery.data?.data?.branding_json || null;
+  const branding = useMemo(() => readProgramBranding(shownBranding), [shownBranding]);
+  const brandColor = branding.primaryColor || boot.primaryColorHex || "#5b6f00";
+  /** The program's own contact, for questions only the brand can answer. */
+  const supportLine = (program: string) =>
+    branding.supportEmail ? (
+      <p className="of-muted" style={{ textAlign: "center", fontSize: 12.5, margin: 0 }}>
+        {t("portal.supportContact", { program }, "Questions about {{program}}? Write to")}{" "}
+        <a href={`mailto:${branding.supportEmail}`}>
+          <bdi>{branding.supportEmail}</bdi>
+        </a>
+      </p>
+    ) : null;
 
   useEffect(() => {
     applyBootTheme({ ...boot, primaryColorHex: brandColor });
@@ -1218,8 +1282,8 @@ export function PortalPage({
     });
   }
 
-  async function handlePortalAuth(e: React.FormEvent) {
-    e.preventDefault();
+  async function handlePortalAuth(e?: React.FormEvent, chosenProgramId?: string) {
+    e?.preventDefault();
     await runLocked("portal-auth", async () => {
       setAuthError(null);
       setBusy(true);
@@ -1292,18 +1356,19 @@ export function PortalPage({
               body: JSON.stringify({
                 email,
                 password,
-                programId: publicProgQuery.data?.data?.id || undefined,
-                programSlug: queryProgramId || undefined,
+                ...(chosenProgramId ? { programId: chosenProgramId } : signInProgram),
               }),
             },
             publicPortalCtx,
           );
           localStorage.setItem("of_portal_token", res.token);
           if (email.trim()) localStorage.setItem("of_creator_email", email.trim().toLowerCase());
+          if (chosenProgramId) return openProgram(chosenProgramId);
           setPortalToken(res.token);
           notify(t("portal.signedIn", undefined, "You're signed in."));
         }
       } catch (err) {
+        if (askWhichAccount(err, (programId) => void handlePortalAuth(undefined, programId))) return;
         setAuthError(err instanceof Error ? err.message : t("portal.authFailed", undefined, "We couldn't sign you in. Check your email and password and try again."));
       } finally {
         setBusy(false);
@@ -1566,14 +1631,15 @@ export function PortalPage({
     );
   }
 
-  if (!portalToken || meUnauthorized || wantsProgramJoin) {
+  if (!portalToken || meUnauthorized || wantsProgramJoin || wantsOtherProgramSignIn) {
     const pubProg = publicProgQuery.data?.data;
+    const sharedPrograms = !inviteToken && !magicToken ? publicProgQuery.data?.programs : undefined;
     return (
       <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
         <div className="of-macos-window of-stack" style={{ padding: 26, background: "var(--surface)" }}>
           <div className="of-row" style={{ justifyContent: "space-between", gap: 8 }}>
             <div className="of-brand" style={{ padding: 0 }}>
-              <TenantProgramMark brandName={pubProg?.name ?? boot.brandName} primaryColorHex={brandColor} size={32} />
+              <TenantProgramMark brandName={pubProg?.name ?? boot.brandName} primaryColorHex={brandColor} logoUrl={branding.logoUrl} size={32} />
               <span>{pubProg?.name ?? boot.brandName}</span>
             </div>
             <div className="of-row" style={{ gap: 6 }}>
@@ -1668,6 +1734,23 @@ export function PortalPage({
             </div>
           )}
 
+          {accountChoice ? (
+            <ProgramChooser
+              title={t("portal.chooseAccountTitle", undefined, "Which program do you want to open?")}
+              hint={t("portal.chooseAccountHint", undefined, "You're a partner of several programs with this email. Each one has its own account.")}
+              programs={accountChoice.programs}
+              disabled={busy}
+              onChoose={accountChoice.open}
+            />
+          ) : sharedPrograms?.length ? (
+            <ProgramChooser
+              title={t("portal.chooseProgramTitle", undefined, "Choose a partner program")}
+              hint={t("portal.chooseProgramHint", undefined, "Several brands use this page. Choose the one you work with or want to join.")}
+              programs={sharedPrograms}
+              onChoose={openProgram}
+            />
+          ) : (
+          <>
           <h1 className="of-sr-only">
             {authView === "join"
               ? t("portal.joinHeading", { program: pubProg?.name ?? boot.brandName }, "Join the {{program}} partner program")
@@ -1697,8 +1780,7 @@ export function PortalPage({
                     method: "POST",
                     body: JSON.stringify({
                       email: target,
-                      programId: publicProgQuery.data?.data?.id || undefined,
-                      programSlug: queryProgramId || undefined,
+                      ...signInProgram,
                       returnTo: `${window.location.pathname}${window.location.search}`,
                     }),
                   },
@@ -1939,7 +2021,7 @@ export function PortalPage({
                           "/portal/api/forgot-password",
                           {
                             method: "POST",
-                            body: JSON.stringify({ email: email.trim() }),
+                            body: JSON.stringify({ email: email.trim(), ...signInProgram }),
                           },
                           publicPortalCtx,
                         );
@@ -1974,7 +2056,10 @@ export function PortalPage({
               )}
             </form>
           )}
+          </>
+          )}
 
+          {supportLine(pubProg?.name ?? boot.brandName)}
           {!boot.hidePoweredBy && (
             <div className="of-muted" style={{ textAlign: "center", fontSize: 11.5 }}>
               {t("portal.poweredBy")}
@@ -1997,6 +2082,17 @@ export function PortalPage({
               )}
           </pre>
         </ModalDialog>
+      </main>
+    );
+  }
+
+  // The link is for another of the partner's programs: nothing of this one is shown while it opens.
+  if (linkedMembership && !linkedSwitchFailed) {
+    return (
+      <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
+        <p role="status" className="of-muted">
+          {t("portal.openingProgram", { program: linkedMembership.programName }, "Opening {{program}}…")}
+        </p>
       </main>
     );
   }
@@ -2349,7 +2445,7 @@ export function PortalPage({
     <main id="main" tabIndex={-1} className="of-portal-wrap">
       <div className="of-row" style={{ justifyContent: "space-between", marginBottom: 18 }}>
         <div className="of-brand" style={{ padding: 0 }}>
-          <TenantProgramMark brandName={me?.program.name ?? boot.brandName} primaryColorHex={brandColor} size={34} />
+          <TenantProgramMark brandName={me?.program.name ?? boot.brandName} primaryColorHex={brandColor} logoUrl={branding.logoUrl} size={34} />
           <div>
             <h1 style={{ margin: 0, fontFamily: "inherit", fontWeight: 700, fontSize: 16, lineHeight: "inherit", letterSpacing: "inherit" }}>
               {me?.program.name ?? boot.brandName}
@@ -2411,16 +2507,7 @@ export function PortalPage({
                 if (!targetAffiliateId || targetAffiliateId === me!.affiliate.id) return;
                 void runLocked("portal-switch-program", async () => {
                   try {
-                    const res = await apiFetch<{ token: string; programName: string }>("/portal/api/switch-program", {
-                      method: "POST",
-                      headers: { Authorization: `Bearer ${portalToken}` },
-                      body: JSON.stringify({ affiliateId: targetAffiliateId }),
-                    }, portalCtx);
-                    localStorage.setItem("of_portal_token", res.token);
-                    setSelectedCampaignId("");
-                    setDeepUrl("");
-                    setPortalToken(res.token);
-                    notify(t("portal.switchedProgram", { name: res.programName }, "Switched to {{name}}."));
+                    await switchToMembership(targetAffiliateId);
                   } catch (err) {
                     notify(
                       err instanceof Error ? err.message : t("portal.switchProgramFailed", undefined, "Couldn't switch programs. Please try again."),
@@ -4837,6 +4924,7 @@ export function PortalPage({
       )}
       </div>
 
+      {me && supportLine(me.program.name)}
       {!boot.hidePoweredBy && (
         <div style={{ textAlign: "center", fontSize: 12, color: "var(--muted)", paddingTop: 12, paddingBottom: 8 }}>
           {t("portal.poweredBy")}

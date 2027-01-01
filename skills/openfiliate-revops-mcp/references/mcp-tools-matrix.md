@@ -10,7 +10,7 @@
 | `list_top_affiliates` | `affiliates:read` | `readOnly`, `idempotent` | Paginated leaderboard of partners by pending + payable + lifetime paid balances. |
 | `inspect_fraud_queue` | `conversions:read` | `readOnly`, `idempotent` | Paginated open fraud flags with composite risk points and rule codes. |
 | `draft_payout_batch_preview` | `ledger:read` | `readOnly`, `ui://` | Dry-run preview of eligible payable balances and pending withdrawal requests. |
-| `approve_affiliate_application` | `affiliates:write` | `idempotent` | Approve pending partner and auto-provision welcome coupon + referral link. |
+| `approve_affiliate_application` | `affiliates:write` | `idempotent` | Approve pending partner and create their referral link (and a promo code when the program gives each partner one). |
 | `mint_creator_coupon` | `coupons:write` | `write` | Mint promo code in D1 + `CouponCoordinatorDO` (+ 2-way Stripe/Shopify sync). |
 | `rotate_leaked_coupon` | `coupons:write` | `destructive` | Expire leaked promo code atomically and issue a replacement code. |
 | `create_creator_campaign` | `affiliates:write` | `write` | Launch UGC sponsorship campaign brief with optional flat bounty (`*Minor`). |

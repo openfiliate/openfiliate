@@ -38,7 +38,6 @@
     "tplSettingsTitle": "テンプレートの設定：プログラムを作成する前に自由に変更できます",
     "tplDuration": "コミッションの対象",
     "tplDurLifetime": "顧客が支払いを続ける限り、すべての支払い",
-    "tplDurCapped": "最初の数回の支払いのみ",
     "tplDurOnce": "最初の支払いのみ",
     "tplDurMonths": "支払い回数",
     "tplCookie": "クリック有効期間（日）",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "このカスタムドメインを削除しますか？そのドメインのリンク、ポータル、トラッキングはすぐに機能しなくなります。",
     "disconnectIntegration": "この連携を切断しますか？同期はすぐに停止します。",
     "unbanReason": "このパートナーは不正により停止されています。停止を解除する理由は？（監査ログに記録されます）",
-    "settleOpenRequestsAmount": "未処理のリクエスト {{count}} 件（合計 {{amount}}）を今すぐ支払いますか？各パートナーの受取口座に送金され、送金後は取り消せません。"
+    "settleOpenRequestsAmount": "未処理のリクエスト {{count}} 件（合計 {{amount}}）を今すぐ支払いますか？各パートナーの受取口座に送金され、送金後は取り消せません。",
+    "pauseProgram": "{{program}} を一時停止しますか？パートナーにメールが届き、再開するまで新しいクリックと顧客は成果に計上されません。獲得済みのコミッションは引き続き支払われます。",
+    "archiveProgram": "{{program}} をアーカイブしますか？パートナーにプログラム終了のメールが届き、リンクとコードは新しい顧客を成果に計上しなくなります。獲得済みのコミッションは引き続き支払われます。"
   },
   "table": {
     "filterPlaceholder": "行を絞り込む…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "{{email}} への招待を取り消す",
     "cancelInvite": "招待を取り消す",
     "partnersEmptyTitle": "最初のパートナーを追加しましょう",
-    "partnersEmptyBody": "メールアドレスを貼り付けるだけで招待できます。各パートナーには紹介リンク、プロモーションコード、専用ポータルが用意されます。",
+    "partnersEmptyBody": "メールアドレスを貼り付けるだけで招待できます。各パートナーには紹介リンクと専用ポータルが用意されます。",
     "emptySignupHint": "パートナーが自分で申請することもできます：",
     "copySignupLinkLower": "登録リンクをコピー",
     "filterByStatus": "ステータスで絞り込む",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "か月",
     "capUnitPayments": "回の支払い",
     "capPaymentsAria": "支払い回数",
+    "exactDays": "{{text}}（{{count}}日）",
+    "exactDaysHelp": "{{count}}日として保存されています。月数を変更しない限り、このまま変わりません。",
     "ruleRecurPayments": "{{payments}} 回の支払いまで",
     "rulePaymentsShort": "{{payments}} 回",
     "reviewLabel": "コミッションの承認",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "過去 30 日間、接続済みの決済サービスからイベントは届いていません。",
     "health_sales_not_recorded_warn": "決済サービスからのイベントの一部が記録されませんでした（{{value}}）。決済サービスを接続した画面の「最近のイベント」で該当するものを探し、表示された原因を解決してから再処理してください。",
     "healthNoData": "まだ確認できるデータがありません。クリック、登録、売上が届くと表示されます。",
-    "healthWaiting": "まだデータがありません。"
+    "healthWaiting": "まだデータがありません。",
+    "health_clicks_on_other_sites_title": "クリックがこのプログラムのサイトに届いている",
+    "health_clicks_on_other_sites_ok": "すべてのクリックがこのプログラムのサイトに届きました。",
+    "health_clicks_on_other_sites_info": "クリックの {{value}} は、どのプログラムにも設定されていないサイトに届きました。",
+    "health_clicks_on_other_sites_warn": "クリックの {{value}} は、別のプログラムのサイトを含むほかのサイトに届きました。各サイトがそれぞれのプログラムのトラッキングコードを使っているか確認してください。"
   },
   "reviewReasons": {
     "manual_review": "承認待ち（プログラムの設定）",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "クリックから数秒で購入（Cookie スタッフィングの可能性）",
     "paid_search_brand_bidding": "パートナーが検索広告であなたのブランドに入札",
     "paid_social_ad_click": "規約で禁止されている有料ソーシャル広告から来ています",
-    "shared_payout_destination": "支払い先口座を別のパートナーと共有"
+    "shared_payout_destination": "支払い先口座を別のパートナーと共有",
+    "banned_in_another_program": "このパートナーは別のプログラムで禁止済みです"
+  },
+  "brandPage": {
+    "logo": "ロゴの URL（任意）",
+    "logoHint": "ウェブサイト上の正方形の画像（https:// で始まる URL）。未設定の場合、パートナーには頭文字が表示されます。",
+    "supportEmail": "パートナー向けサポートメール（任意）",
+    "supportEmailHint": "このプログラムのパートナーポータルに表示されます。"
   }
 }

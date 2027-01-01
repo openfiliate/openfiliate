@@ -8,6 +8,7 @@ import {
   renderApplicationReceivedEmail,
   resolveRequestLocale,
   type TenantContext,
+  consoleLink,
 } from "@openfiliate/core";
 import type { OpenFiliateService } from "./service.js";
 
@@ -113,7 +114,7 @@ export async function announcePendingPartnerApplication(
   const mail = renderApplicationReceivedEmail(
     {
       brandName: program.name,
-      portalUrl: `${origin}/portal`,
+      portalUrl: await service.partnerPortalUrl(ctx.orgId, { id: program.id }, { portalOrigin: origin }),
       locale: input.locale,
       i18nOverrides: parseCustomI18nOverridesJson(input.i18nOverridesJson ?? null),
     },
@@ -122,6 +123,7 @@ export async function announcePendingPartnerApplication(
   await service
     .dispatchAndLogEmail(db, {
       orgId: ctx.orgId,
+      programId: program.id,
       template: "partner.application_received",
       to: input.email,
       fromName: partnerSenderName(program.name),
@@ -153,7 +155,7 @@ export async function announcePendingPartnerApplication(
     affiliateId: input.affiliateId,
     displayName: input.displayName,
     email: input.email,
-    reviewUrl: `${origin}/app/partners?status=pending`,
+    reviewUrl: consoleLink(`${origin}/app/partners?status=pending`, { orgId: ctx.orgId, programId: program.id }),
     source: input.source,
   });
   // Advisory AI fit score, in the background so applying stays fast (only when the brand set criteria).

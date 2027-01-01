@@ -20,7 +20,7 @@ afterEach(() => {
 
 async function shop() {
   const e = await boot();
-  const prg = await e.mkProgram("Shop");
+  const prg = await e.mkProgram("Shop", { autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 });
   const [honest, evil] = [await e.partner(prg, "honest"), await e.partner(prg, "evil")];
   const now = Date.now();
   e.insert("attributed_clicks", { id: "clk_evil", org_id: "org_default", program_id: prg, env_mode: "live", affiliate_id: evil, clicked_at: now - 1000, expires_at: now + 86_400_000 });

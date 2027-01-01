@@ -13,7 +13,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   w.__ofLoaded = 1;
   const ls = (k: string, v?: string | 0): any => {
     try {
-      return v === 0 ? localStorage.removeItem(k) : v ? localStorage.setItem(k, v) : localStorage.getItem(k);
+      return v == 0 ? localStorage.removeItem(k) : v ? localStorage.setItem(k, v) : localStorage.getItem(k);
     } catch {}
   };
   const up = (s: string) => s.trim().toUpperCase();
@@ -38,8 +38,8 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   const W_Q = "of_w";
   const cpBtn = (p: Node, v: string) =>
     on(ce("button", p, v), EV_C, (e) => {
-      navigator.clipboard?.writeText(v).catch(() => {});
       e.currentTarget.textContent = "✓";
+      navigator.clipboard?.writeText(v).catch(() => {});
     });
 
   const pubKey = da("key");
@@ -67,22 +67,23 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       split("code,state,token,access_token,id_token,sso,reset,invite,email,e,password,pw,auth,key,secret,sig,signature,session,sid"),
       1,
     );
-  const isT = (k: string) => da(k) === "true";
-  const showBanner = isT("welcome-banner");
-  const cleanUrl = isT("clean-url");
-  const stripeAuto = da("stripe-auto") !== "false";
+  const showBanner = da("welcome-banner") == "true";
+  const cleanUrl = da("clean-url") == "true";
+  const stripeAuto = da("stripe-auto") != "false";
 
   // data-consent="opt-in": store nothing until `of("consent","granted")`; "gcm" waits for Google Consent
   // Mode (ad_storage, else analytics_storage, granted in the dataLayer); "tcf" for TCF purpose 1 (__tcfapi).
   // data-gpc="respect": a browser Global Privacy Control signal also defers storage until consent.
   const cm = da("consent");
-  const gpc = da("gpc") === "respect" && (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+  const gpc = da("gpc") == "respect" && !!(navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl;
   let consent = !/^(opt-in|gcm|tcf)$/.test(cm) && !gpc;
-  let memCid: string | null = null;
-  let memCpn: string | null = null;
-  let memD = 30;
-  let memSv: unknown;
-  let memBnr: Record<string, string | undefined> | null = null;
+  // The visitor said yes on this page: an answer that asks for consent in their region can't take it back.
+  let said: boolean | undefined;
+  const ask = (x: unknown) => x && !said && (consent = !1);
+  // What this page knows, by storage key: the value, the code or mark kept with it, and the days it has left.
+  // Without consent this is all there is; consent writes it to the browser, and a denial only empties the browser.
+  type Known = { val?: string | null; c?: string | null; d: number };
+  const mem: Record<string, Known | 0> = {};
 
   const readCk = (k: string) => {
     try {
@@ -101,7 +102,8 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       if (!dm || !readCk(k)) d.cookie = b;
     } catch {}
   };
-  const clr = (k: string) => (setCk(k, "", 0), ls(k, 0));
+  const wipe = (k: string) => (setCk(k, "", 0), ls(k, 0));
+  const clr = (k: string) => ((mem[k] = 0), wipe(k));
 
   const post = (p: string, b: unknown) =>
     fetch(`${endpoint}/v1/sdk/${p}`, {
@@ -110,82 +112,72 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       body: JSON.stringify(b),
       keepalive: !0,
     });
-  const postJ = (p: string, b: unknown) => post(p, b).then((r) => r.json());
+  // consentRequired: the visitor's region needs consent and the program asks for it. Checked before anything
+  // in the answer is stored, whichever call it came from (a click, a promo code).
+  const postJ = (p: string, b: unknown) => post(p, b).then((r) => r.json()).then((j) => (ask(j?.consentRequired), j));
 
-  const save = (k: string, v: string, days = 30, extra?: string | null) => {
+  const save = (k: string, val: string, d = 30, c?: string | null) => {
+    mem[k] = { val, c, d };
     if (!consent) return;
-    const age = (days * 86400) | 0;
-    setCk(k, v, age);
-    ls(k, JSON.stringify({ v, c: extra, exp: Date.now() + age * 1e3 }));
+    setCk(k, val, (d * 86400) | 0);
+    ls(k, JSON.stringify({ v: val, c, exp: Date.now() + d * 864e5 }));
   };
 
-  const saveCpn = (code: string, days = 30) => {
-    const n = up(code);
-    if (n) save(K_CPN, (memCpn = n), days);
-  };
+  const saveCpn = (code: string, days?: number) => up(code) && save(K_CPN, up(code), days);
 
-  const loadSt = (k: string) => {
-    const c = readCk(k) || (k === K_CLK ? readCk(K_CLK + "_js") : null);
+  const known = (k: string): Known => {
+    // The first click is read again every time: another tab may have dropped one the server didn't know.
+    if (mem[k] && (!consent || k != K_F)) return mem[k];
+    let s: Known = { val: readCk(k) || readCk(k + "_js"), d: 30 };
     try {
       const p = JSON.parse(ls(k) || "0");
-      const nw = Date.now();
-      if (p.exp > nw) {
+      const d = (p.exp - Date.now()) / 864e5;
+      if (d > 0) {
         const val = p.v || p.id || p.code;
-        const dLeft = (((p.exp - nw) / 864e5) | 0) + 1;
-        if (!c && consent && val) save(k, val, dLeft, p.c);
-        return { val: val as string, c: (p.c || p.code) as string | undefined, d: dLeft };
-      }
-      if (p) ls(k, 0);
+        if (!s.val && consent && val) save(k, val, d, p.c);
+        s = { val, c: p.c || p.code, d };
+      } else if (p) ls(k, 0);
     } catch {}
-    return { val: c, d: 30 };
+    return s.val ? (mem[k] = s) : s;
   };
-
-  const clrCpn = () => {
-    memCpn = null;
-    clr(K_CPN);
-    if (memCid) save(K_CLK, memCid, loadSt(K_CLK).d);
-  };
-
-  // sv: the window came from our API (clicks/coupon cookieWindowDays). Nothing in the URL (of_w, of_m) marks
-  // a click: a URL click id is stored unmarked and, on first-touch sites, confirmed once with the server.
-  const saveClk = (cid: string, days = 30, code?: string | null, sv?: unknown) => {
-    memCid = cid;
-    memD = days;
-    memSv = sv;
-    if (code) saveCpn(code, days);
-    save(K_CLK, cid, days, memCpn);
-    // First touch: written once and never replaced while it is still valid; "s" marks a server window.
-    if (!loadSt(K_F).val) {
-      save(K_F, cid, days, sv ? "s" : null);
-      if (!sv && ftA && pubKey && consent)
-        postJ("clicks/confirm", { clickId: cid }).then(
-          (j) => (j?.windowSeconds > 0 ? save(K_F, cid, j.windowSeconds / 86400, "s") : j?.error?.code == "click_not_found" && clr(K_F)),
-          () => {},
-        );
-    }
-    dispatchEvent(new CustomEvent("openfiliate:attributed", { detail: { clickId: cid, couponCode: memCpn } }));
-  };
-
-  const getCid = (): string | null => {
-    if (memCid) return memCid;
-    const s = loadSt(K_CLK);
-    if (s.c && !memCpn) memCpn = s.c;
-    memD = s.d;
-    return (memCid = s.val);
-  };
-
-  const getF = (): string | null => loadSt(K_F).val;
+  const getCid = () => known(K_CLK).val || null;
+  const getF = () => known(K_F).val;
+  const getCpn = () => known(K_CPN).val || known(K_CLK).c || null;
   // The click put on single-id checkout links / cart attributes: on first-touch sites the first click,
   // only while its unexpired window is server-derived; otherwise (and never outranking it) the latest.
-  const pc = () => (ftA && ((f) => f.c == "s" && f.val)(loadSt(K_F))) || getCid();
+  const pc = () => (ftA && known(K_F).c == "s" && getF()) || getCid();
 
-  const getCpn = (): string | null => memCpn || (memCpn = loadSt(K_CPN).val) || (getCid(), memCpn);
+  const clrCpn = () => {
+    clr(K_CPN);
+    const s = known(K_CLK);
+    if (s.val) save(K_CLK, s.val, s.d);
+  };
+
+  // A click is known (again): on first-touch sites an unmarked first click is confirmed with the server.
+  const told = () => {
+    const f = known(K_F);
+    if (f.val && f.c != "s" && ftA && pubKey && consent)
+      postJ("clicks/confirm", { clickId: f.val }).then(
+        (j) => (j?.windowSeconds > 0 ? save(K_F, f.val!, j.windowSeconds / 86400, "s") : j?.error?.code == "click_not_found" && clr(K_F)),
+        () => {},
+      );
+    dispatchEvent(new CustomEvent("openfiliate:attributed", { detail: { clickId: getCid(), couponCode: getCpn() } }));
+  };
+  // sv: the window came from our API (clicks/coupon cookieWindowDays). Nothing in the URL (of_w, of_m) marks
+  // a click: a URL click id is stored unmarked and, on first-touch sites, confirmed once with the server.
+  const saveClk = (cid: string, days?: number, code?: string | null, sv?: unknown) => {
+    if (code) saveCpn(code, days);
+    save(K_CLK, cid, days, getCpn());
+    // First touch: written once and never replaced while it is still valid; "s" marks a server window.
+    if (!getF()) save(K_F, cid, days, sv ? "s" : null);
+    told();
+  };
 
   const decA = (a: HTMLAnchorElement, cid: string | null, cpn: string | null) => {
     if (!stripeAuto || (!cid && !cpn)) return;
     try {
       const hr = ga(a, "href");
-      if (!hr || hr[0] === "#") return;
+      if (!hr || hr[0] == "#") return;
       const u = new URL(a.href);
       if (!/^https?:/.test(u.protocol)) return;
       const sp = u.searchParams;
@@ -237,7 +229,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
           i.value = v;
         }
     for (const i of qsa<HTMLInputElement>(`input[${DOF}coupon-input],input[${DOF}auto-fill]`)) {
-      const v = ga(i, DOF + "auto-fill") === "click_id" ? cid : cpn;
+      const v = ga(i, DOF + "auto-fill") == "click_id" ? cid : cpn;
       if (v && !i.value) i.value = v;
     }
   };
@@ -267,11 +259,11 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
           saveCpn(c, days);
           if (j.clickId && !getCid()) saveClk(j.clickId, days, c, j.cookieWindowDays);
           decDom(pc(), c);
-          renderBnr((memBnr = bnr));
+          renderBnr(bnr);
           dispatchEvent(new CustomEvent("openfiliate:coupon", { detail: j }));
           return { ...bnr, valid: !0, code: c, stripePromotionCodeId: j.rewardPayload?.stripePromotionCodeId || null };
         }
-        if (getCpn() === code) clrCpn();
+        if (getCpn() == code) clrCpn();
         renderBnr({ affiliateName: code + " ✕" });
         return { valid: !1, code, reason: j?.reason };
       } catch {}
@@ -279,7 +271,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   };
 
   const mountW = async (t: string | HTMLElement, u: Record<string, unknown>) => {
-    const el = typeof t === "string" ? qs(t) : t;
+    const el = (t as any)?.trim ? qs(t as string) : (t as HTMLElement);
     if (el && pubKey && u?.email)
       try {
         const dta = await postJ("referral-widget", u);
@@ -312,34 +304,35 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       if (v) void applyCpn(v).then((r) => st && (st.textContent = r.valid ? r.code + " ✓" : "✕"));
     }
   });
-  if (w.MutationObserver && d.documentElement) {
+  if (w.MutationObserver) {
     let qd = 0;
-    new MutationObserver(() => qd || ((qd = 1), requestAnimationFrame(() => ((qd = 0), decDom())))).observe(
-      d.documentElement,
-      { childList: !0, subtree: !0 },
-    );
+    new MutationObserver(() => qd || ((qd = 1), requestAnimationFrame(() => ((qd = 0), decDom())))).observe(d, {
+      childList: !0,
+      subtree: !0,
+    });
   }
 
   const track = async () => {
     if (d.readyState[0] === "l") await new Promise((r) => on(d, "DOMContentLoaded", r));
     const sp = new URLSearchParams(loc.search);
     const gp = (k: string) => sp.get(k);
-    const exCid = (gp(CID_Q) || gp(K_CLK) || "").replace(/^of_(?=clk_)/, "").match(/^[\w-]{4,64}$/)?.[0] || null;
+    const exCid = (gp(CID_Q) || gp(K_CLK))?.match(/^(?:of_(?=clk_))?([\w-]{4,64})$/)?.[1] || null;
     // An earlier click or code is kept (no new promo applied) only when the site's tag says first touch.
-    const keep = ftA && (getCid() || getF() || getCpn());
+    const keep = ftA && (getF() || getCid() || getCpn());
     // Every new click is stored as the latest (_of_clk); only _of_fclk is written once. Nothing in the URL
     // can stop a later click from being stored: of_m is not read, and of_w only sets how long the browser
     // keeps the id (1-365 days). The server checks every id and its own expiry before crediting it.
     // of_c: the server knows this visitor is in a region where storing a click id needs consent
     // (EEA, UK, Switzerland) and the program asks for it: keep ids in memory until consent is given.
-    if (gp("of_c")) consent = !1;
+    ask(gp("of_c"));
     const winDays = Math.min(365, Math.max(1, +gp(W_Q)! || 30));
     const urlPromo = couponParams.map(gp).find(Boolean) || null;
     const mp = paramNames.find(gp);
-    const handle = mp && gp(mp);
     const s1 = gp("sub1") || gp("tm_subid1");
     // The click this browser had before: the server chains a visitor's clicks into one conversion path.
     const prev = getCid();
+    // data-partner: the page belongs to this partner. Like a ?via= link, but only for visitors no click brought before.
+    const handle = mp ? gp(mp) : !prev && da("partner");
     if (exCid) {
       if (prev && prev != exCid && pubKey && consent) post("clicks/confirm", { clickId: exCid, previousClickId: prev }).catch(() => {});
       saveClk(exCid, winDays, urlPromo);
@@ -349,7 +342,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       try {
         const j = await postJ("clicks", {
           handle,
-          isLegacyTap: mp === "tap_s",
+          isLegacyTap: mp == "tap_s",
           landingUrl: cleanLoc(),
           referrer: d.referrer,
           sub1: s1,
@@ -359,28 +352,22 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
           sub5: gp("sub5"),
           previousClickId: prev,
         });
-        if (j?.consentRequired) consent = !1;
         if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
-        if (j?.banner && !urlPromo) renderBnr((memBnr = j.banner));
+        if (j?.banner && !urlPromo) renderBnr(j.banner);
       } catch {}
     }
 
     if (urlPromo && pubKey && !keep) await applyCpn(urlPromo, s1);
-    if (pubKey) {
-      for (const el of qsa(`[${DOF}referral-widget]`)) {
-        const em = ua(el, "user-email");
-        if (em)
-          void mountW(el, {
-            email: em,
-            displayName: ua(el, "user-name"),
-            externalCustomerId: ua(el, "user-id"),
-            customerSignature: ua(el, "customer-signature"),
-          });
-      }
-    }
+    for (const el of qsa(`[${DOF}referral-widget]`))
+      void mountW(el, {
+        email: ua(el, "user-email"),
+        displayName: ua(el, "user-name"),
+        externalCustomerId: ua(el, "user-id"),
+        customerSignature: ua(el, "customer-signature"),
+      });
     if (cleanUrl) {
       const c = stripQ([...paramNames, ...couponParams, CID_Q, K_CLK, W_Q, "of_m"]);
-      if (c !== loc.href) history.replaceState?.(null, "", c);
+      if (c != loc.href) history.replaceState(null, "", c);
     }
     decDom();
   };
@@ -397,51 +384,52 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
       ),
     );
 
-  const api = (cmd: string, a1?: any, a2?: any): unknown => {
-    const p = a2 || a1;
-    return cmd === "getClickId"
-      ? pc()
-      : cmd === "getFirstClickId"
-      ? getF()
-      : cmd === "getCoupon"
-        ? getCpn()
-        : cmd === "coupon" && typeof a1 === "string"
-          ? applyCpn(a1)
-          : cmd === "clearCoupon"
-            ? (clrCpn(), !0)
-            : cmd === "mountReferralWidget"
-              ? mountW(a1, a2)
-              : cmd === "consent"
-                ? a1 === "granted"
-                  ? ((consent = !0), memCid ? saveClk(memCid, memD, memCpn, memSv) : memCpn && saveCpn(memCpn, memD), memBnr && renderBnr(memBnr), !0)
-                  : a1 === "denied" && ((consent = !1), [K_CLK, K_CLK + "_js", K_CPN, K_F].map(clr), !0)
-                : /^(customer|identify|lead)$/.test(cmd) && a1 && pubKey
-                  ? send("customers/identify", typeof a1 === "string" ? { ...a2, externalId: a1 } : a1)
-                  : cmd === "conversion"
-                    ? p?.signedToken
-                      ? send("conversions", p).then((r) => r.json())
-                      : tp.then(() => ({ rejected: !0 }))
-                    : null;
+  const identify = (a1: any, a2?: any) =>
+    a1 && pubKey ? send("customers/identify", a1.trim ? { ...a2, externalId: a1 } : a1) : null;
+  const setC = (yes: boolean) => {
+    const ks = [K_CLK, K_CPN, K_F];
+    // Read before the switch: without consent the page's own memory is what counts.
+    const now = ks.map(known);
+    consent = said = yes;
+    ks.map((k, i) => (yes ? now[i]!.val && save(k, now[i]!.val!, now[i]!.d, now[i]!.c) : wipe(k)));
+    if (!yes) wipe(K_CLK + "_js");
+    else if (getCid()) told();
+    return !0;
   };
+  const cmds: Record<string, (a1?: any, a2?: any) => unknown> = {
+    getClickId: pc,
+    getFirstClickId: getF,
+    getCoupon: getCpn,
+    coupon: (c) => (c?.trim ? applyCpn(c) : null),
+    clearCoupon: () => (clrCpn(), !0),
+    mountReferralWidget: mountW,
+    consent: (a) => (a == "granted" || a == "denied") && setC(a == "granted"),
+    customer: identify,
+    identify,
+    lead: identify,
+    conversion: (a1, a2, p = a2 || a1) =>
+      p?.signedToken ? send("conversions", p).then((r) => r.json()) : tp.then(() => ({ rejected: !0 })),
+  };
+  const api = (cmd: string, a1?: any, a2?: any): unknown => cmds[cmd]?.(a1, a2) ?? null;
 
   const q = w.of?.q || [];
   w.of = api;
-  w.OpenFiliate = {
-    getClickId: pc,
-    getPromoCode: getCpn,
-    identify: (id: string, tr?: Record<string, unknown>) => api("identify", id, tr),
-    track: runTrack,
-  };
+  w.OpenFiliate = { getClickId: pc, getPromoCode: getCpn, identify, track: runTrack };
   void runTrack();
   for (const a of q) api(...(a as [string, any, any]));
-  // gcm/tcf follow the CMP both ways: a later "denied" withdraws consent and clears the stored ids.
-  const setC = (g: any) => (g ? consent || api("consent", "granted") : consent && api("consent", "denied"));
+  // gcm/tcf follow the CMP both ways, from its first answer on: "denied" clears ids an earlier page stored (this
+  // page keeps them in memory, so a banner that confirms the earlier choice a moment later loses nothing).
+  const cmp = (g: boolean) => g !== said && setC(g);
   if (cm == "gcm")
     setInterval(() => {
-      const s: Record<string, string> = {};
-      for (const e of w.dataLayer || []) e?.[0] == "consent" && Object.assign(s, e[2]);
-      const v = s.ad_storage || s.analytics_storage;
-      v && setC(v == "granted");
+      // The browser can't tell which region a default with `region` is for: one that denies counts for everybody
+      // until an update, and one that grants for nobody.
+      const val = (c: any) => c.ad_storage || c.analytics_storage;
+      const o: [any, any, any, any] = [{}, {}, {}, {}];
+      for (const e of w.dataLayer || [])
+        e?.[0] == "consent" && Object.assign(o[e[1] == "update" ? 3 : e[2].region ? (val(e[2]) == "denied" ? 2 : 0) : 1], e[2]);
+      const v = val(Object.assign(...o));
+      v && cmp(v == "granted");
     }, 500);
-  if (cm == "tcf") w.__tcfapi?.("addEventListener", 2, (t: any, ok: any) => ok && setC(!t.gdprApplies || t.purpose.consents[1]));
+  if (cm == "tcf") w.__tcfapi?.("addEventListener", 2, (t: any, ok: any) => ok && cmp(!t.gdprApplies || !!t.purpose.consents[1]));
 }

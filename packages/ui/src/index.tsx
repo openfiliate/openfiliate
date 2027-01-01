@@ -100,6 +100,8 @@ export {
   type DataTableLabels,
   type DataTableProps,
 } from "./components/DataTable.js";
+export { ProgramChooser, programPageHref, type ProgramChoice } from "./components/ProgramChooser.js";
+export { readProgramBranding } from "@openfiliate/core";
 export { copyToClipboard } from "./components/clipboard.js";
 export {
   classifyLifecycleStatusTone,
@@ -177,12 +179,15 @@ export {
   capDaysToMonths,
   CommissionLimitFields,
   CommissionLimitsDisclosure,
+  commissionCapBody,
   commissionLimitLabels,
   commissionLimitsBody,
   commissionLimitsError,
   commissionLimitsOf,
+  ExactDaysHelp,
   monthsToCapDays,
   NO_COMMISSION_LIMITS,
+  withExactDays,
   type CommissionLimitContext,
   type CommissionLimits,
 } from "./components/CommissionLimits.js";
@@ -248,6 +253,7 @@ export { CustomersPanel, CustomerJourneyView, ConversionPathsReport, formatJourn
 export { BarList, ColumnChart, SegmentedBar, Legend, ChartStyles, formatRate, wilsonInterval, SMALL_SAMPLE, ROLE_COLORS, CHART_SERIES, type ChartRow } from "./components/Charts.js";
 export { FunnelReport, TrackingHealthCard, HistoryLimitNotice, dimensionLabel } from "./components/AnalyticsPanels.js";
 export { ClickRetentionCard } from "./components/CustomerJourney.js";
+export { ProgramIdentityFields } from "./components/ProgramIdentityFields.js";
 // Partner links to app stores: same rules as the server.
 export { appStoreOf, defaultLinkMode, partnerShareUrl, withLinkLabels } from "@openfiliate/core/store-links";
 /** Setting up with an AI agent: the agents, how each connects, and the prompt to paste. */

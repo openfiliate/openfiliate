@@ -61,13 +61,15 @@ export interface TrackingCookieMiddlewareOptions {
    * The visitor's country (ISO 3166-1 alpha-2) from a source you trust: your edge's geolocation header
    * (for example Vercel's `x-vercel-ip-country`, CloudFront's `cloudfront-viewer-country`). On
    * Cloudflare Workers it is read from `request.cf.country` automatically. Programs with the consent
-   * policy "auto" store nothing for EEA, UK and Swiss visitors until consent (see `consentGiven`).
+   * policy "auto" store nothing for EEA, UK and Swiss visitors until consent (see `consentGiven`). Without a
+   * country the API can't tell, and the cookies are set.
    */
   visitorCountry?: string | null;
   /**
    * True when your consent banner has recorded this visitor's consent to tracking cookies. Without it,
-   * no cookie is set for visitors the API says need consent; the attribution is still passed to your
-   * handler for this request.
+   * no cookie is set for visitors the API says need consent, nor while `of_c=1` is in the address: partner
+   * links add it for those visitors, so keep it if your site cleans up unknown parameters. The attribution
+   * is still passed to your handler for this request.
    */
   consentGiven?: boolean;
 }
@@ -229,7 +231,9 @@ export class OpenFiliateServer {
       clickId = null;
     }
     let mintClickCookie = Boolean(clickId);
-    let consentBlocked = false;
+    // `of_c`: the partner link already found out that this visitor must be asked first.
+    let consentBlocked = Boolean(url.searchParams.get("of_c")) && !options.consentGiven;
+    const visitorCountry = resolveVisitorCountry(request, options.visitorCountry);
 
     const visitorIp = resolveVisitorIp(request, options.clientIp);
     const visitorUa = request.headers.get("User-Agent");
@@ -260,6 +264,7 @@ export class OpenFiliateServer {
                 headers: buildSdkHeaders(),
                 body: JSON.stringify({
                   code: cleanCode,
+                  visitorCountry,
                   landingUrl: cleanLanding,
                   referrer: request.headers.get("Referer"),
                   sub1: url.searchParams.get("sub1") ?? url.searchParams.get("tm_subid1"),
@@ -271,7 +276,9 @@ export class OpenFiliateServer {
                   code?: string;
                   clickId?: string | null;
                   cookieWindowDays?: number;
+                  consentRequired?: boolean;
                 };
+                if (parsed.consentRequired && !options.consentGiven) consentBlocked = true;
                 if (parsed.valid && parsed.code) {
                   couponCode = parsed.code;
                   if (options.maxAgeDays == null && parsed.cookieWindowDays && parsed.cookieWindowDays > 0) {
@@ -306,7 +313,8 @@ export class OpenFiliateServer {
               headers: buildSdkHeaders(),
               body: JSON.stringify({
                 handle,
-                visitorCountry: resolveVisitorCountry(request, options.visitorCountry),
+                visitorCountry,
+                userAgent: visitorUa,
                 isLegacyTap: p === "tap_s",
                 landingUrl: cleanLanding,
                 referrer: request.headers.get("Referer"),

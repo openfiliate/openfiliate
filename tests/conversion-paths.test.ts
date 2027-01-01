@@ -216,7 +216,7 @@ it("records a two-partner path end to end and erases it on request", async () =>
   expect(quietId).toMatch(/^prg_/);
   const quietHealth = (await call("GET", `/v1/analytics/tracking-health?programId=${quietId}`)).json.data;
   expect(quietHealth.checks.filter((h: J) => h.status !== "info")).toEqual([]);
-  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "bot_filtered", "eu_consent", "sales_by_method", "sales_not_recorded", "custom_events"]);
+  expect(health.checks.map((h: J) => h.id)).toEqual(["clicks_arriving", "signups_identified", "signups_without_click", "clicks_without_referrer", "clicks_on_other_sites", "bot_filtered", "eu_consent", "sales_by_method", "sales_not_recorded", "custom_events"]);
   expect(health.checks.find((h: J) => h.id === "custom_events").detail).toMatchObject({ "Onboarding completed": 1 });
 
   // Privacy by default: new programs ask EEA / UK / Swiss visitors for consent before storing a click id.

@@ -149,6 +149,7 @@ async function setupApp() {
     primaryLandingUrl: "https://acme.io/pricing",
     defaultRateBps: 2000,
     holdWindowDays: 0,
+    autoIssueCouponOnApprove: true, buyerDiscountPercent: 20,
   });
   expect(prog.status).toBe(201);
   const programId = prog.json.data.id as string;

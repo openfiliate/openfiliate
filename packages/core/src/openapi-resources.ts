@@ -259,6 +259,15 @@ export const OPENAPI_RESPONSE_SCHEMAS: Record<string, { status: "200" | "201"; s
         defaultGroupId: str("The program's default partner group."),
         defaultRuleId: str("The program's default commission rule."),
         keys: { type: "object", description: "The program's publishable keys (`of_pk_…`), safe for browsers and apps." },
+        features: {
+          type: "object",
+          description: "What the program has switched on. Each is off unless the request or its template asked for it.",
+          properties: {
+            buyerDiscount: { type: "object", properties: { enabled: { type: "boolean" }, label: { type: "string" }, percent: { type: "integer" } } },
+            automaticCoupons: { type: "object", properties: { enabled: { type: "boolean" }, codeTemplate: { type: "string" } } },
+            partnerLevels: { type: "integer", description: "1, or 2 when partners also earn from partners they recruit." },
+          },
+        },
       },
       required: ["data"],
     },

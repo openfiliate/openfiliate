@@ -95,7 +95,7 @@ describe("round 8 through the API", () => {
       "INSERT INTO admin_users (id, org_id, email, password_hash, full_name, role, session_version, created_at) VALUES ('adm_r8_owner', 'org_default', 'o@r8.test', 'hash', 'U', 'owner', 1, ?)",
     ).run(now);
     owner = json(await signPayloadToken({ sub: "adm_r8_owner", orgId: "org_default", role: "owner", scope: "merchant_session", ver: 1, iat: now, exp: now + 3600_000 }, signingSecret));
-    const res = await call("/v1/programs", { headers: owner, body: { name: "R8", primaryLandingUrl: "https://r8.example.com" } });
+    const res = await call("/v1/programs", { headers: owner, body: { name: "R8", primaryLandingUrl: "https://r8.example.com", autoIssueCouponOnApprove: true, buyerDiscountPercent: 20 } });
     program = ((await res.json()) as { data: { id: string } }).data.id;
   }, 60_000);
 

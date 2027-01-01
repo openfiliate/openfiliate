@@ -184,7 +184,7 @@ describe("Round 33 follow-up: input validation, money-moving confirmations and p
     expect(cli).not.toMatch(/OPENFILIATE_CLOUD_TOKEN \?\? process\.env\.OPENFILIATE_TOKEN/);
 
     const tracker = read("sdks/tracking-script/src/of.ts");
-    expect(tracker).toContain('da("gpc") === "respect"');
+    expect(tracker).toMatch(/da\("gpc"\) ===? "respect"/);
     expect(read("sdks/tracking-script/src/of-bundle.ts")).toContain("globalPrivacyControl");
   });
 });

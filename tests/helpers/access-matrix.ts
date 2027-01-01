@@ -209,6 +209,9 @@ const { org, tag, owner, viewer } = ident;
   ids.customer = custRow.id;
   const cust2 = sq.prepare("SELECT id FROM customers WHERE org_id = ? AND program_id = ? LIMIT 1").get(org, ids.program2) as { id: string };
   ids.customer2 = cust2.id;
+  for (const [k, prg] of [["click", ids.program], ["click2", ids.program2]] as const) {
+    ids[k] = (sq.prepare("SELECT id FROM attributed_clicks WHERE org_id = ? AND program_id = ? ORDER BY clicked_at, id LIMIT 1").get(org, prg!) as { id: string }).id;
+  }
   for (const [k, conv] of [
     ["commission", ids.conversion],
     ["commission2", ids.conversion2],
@@ -482,6 +485,7 @@ export function fillPath(path: string, ids: Record<string, string>, variant: "" 
       retainers: "affiliate",
       conversions: "conversion",
       customers: "customer",
+      clicks: "click",
       commissions: "commission",
       webhooks: "webhook",
       deliveries: "delivery",

@@ -38,7 +38,6 @@
     "tplSettingsTitle": "Ajustes de la plantilla: cambia lo que quieras antes de crear el programa",
     "tplDuration": "La comisión se paga sobre",
     "tplDurLifetime": "Cada pago, mientras el cliente siga pagando",
-    "tplDurCapped": "Solo los primeros pagos",
     "tplDurOnce": "Solo el primer pago",
     "tplDurMonths": "Número de pagos",
     "tplCookie": "Ventana de clic (días)",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "¿Quitar este dominio personalizado? Los enlaces, el portal o el seguimiento en él dejarán de funcionar de inmediato.",
     "disconnectIntegration": "¿Desconectar esta integración? La sincronización se detiene de inmediato.",
     "unbanReason": "Este partner fue bloqueado por fraude. ¿Por qué levantas el bloqueo? (queda registrado en el registro de auditoría)",
-    "settleOpenRequestsAmount": "¿Pagar ahora las {{count}} solicitudes abiertas, {{amount}} en total? El dinero va a la cuenta de cobro de cada socio y no se puede recuperar una vez enviado."
+    "settleOpenRequestsAmount": "¿Pagar ahora las {{count}} solicitudes abiertas, {{amount}} en total? El dinero va a la cuenta de cobro de cada socio y no se puede recuperar una vez enviado.",
+    "pauseProgram": "¿Pausar {{program}}? Sus socios reciben un correo, y los clics y clientes nuevos no se acreditan hasta que lo actives de nuevo. Las comisiones ya ganadas se siguen pagando.",
+    "archiveProgram": "¿Archivar {{program}}? Sus socios reciben un correo que indica que el programa se cerró, y sus enlaces y códigos dejan de acreditar clientes nuevos. Las comisiones ya ganadas se siguen pagando."
   },
   "table": {
     "filterPlaceholder": "Filtrar filas…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "Cancelar invitación de {{email}}",
     "cancelInvite": "Cancelar invitación",
     "partnersEmptyTitle": "Añade tu primer socio",
-    "partnersEmptyBody": "Pega su email y le enviaremos una invitación. Cada socio recibe un enlace de referido, un código promocional y su propio portal.",
+    "partnersEmptyBody": "Pega su email y le enviaremos una invitación. Cada socio recibe un enlace de referido y su propio portal.",
     "emptySignupHint": "Los socios también pueden solicitar unirse por su cuenta:",
     "copySignupLinkLower": "copia tu enlace de registro",
     "filterByStatus": "Filtrar por estado",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "meses",
     "capUnitPayments": "pagos",
     "capPaymentsAria": "Número de pagos",
+    "exactDays": "{{text}} ({{count}} {{count|día|días}})",
+    "exactDaysHelp": "Guardado como {{count}} {{count|día|días}}. No cambia a menos que modifiques el número de meses.",
     "ruleRecurPayments": "durante {{payments}} pagos",
     "rulePaymentsShort": "{{payments}} pagos",
     "reviewLabel": "Aprobar comisiones",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "No hay eventos de un proveedor de pagos conectado en los últimos 30 días.",
     "health_sales_not_recorded_warn": "Algunos eventos de tu proveedor de pagos no se registraron ({{value}}). Búscalos en la lista Eventos recientes, donde conectaste el proveedor, corrige el motivo indicado y procésalos de nuevo.",
     "healthNoData": "Todavía no hay nada que comprobar. Se completará cuando lleguen clics, registros y ventas.",
-    "healthWaiting": "Aún no hay datos."
+    "healthWaiting": "Aún no hay datos.",
+    "health_clicks_on_other_sites_title": "Los clics llegan al sitio web de este programa",
+    "health_clicks_on_other_sites_ok": "Todos los clics llegaron al sitio web de este programa.",
+    "health_clicks_on_other_sites_info": "El {{value}} de los clics llegó a un sitio web que no está configurado en ninguno de tus programas.",
+    "health_clicks_on_other_sites_warn": "El {{value}} de los clics llegó a otros sitios web, incluido el de otro de tus programas. Comprueba que cada sitio use el código de seguimiento de su propio programa."
   },
   "reviewReasons": {
     "manual_review": "Esperando tu aprobación (configuración del programa)",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "Compra segundos después del clic (posible cookie stuffing)",
     "paid_search_brand_bidding": "El socio pujó por tu marca en anuncios de búsqueda",
     "paid_social_ad_click": "Vino de un anuncio pagado en redes sociales, que tus condiciones prohíben",
-    "shared_payout_destination": "Cuenta de pago compartida con otro socio"
+    "shared_payout_destination": "Cuenta de pago compartida con otro socio",
+    "banned_in_another_program": "Bloqueaste a este socio en otro de tus programas"
+  },
+  "brandPage": {
+    "logo": "Dirección del logotipo (opcional)",
+    "logoHint": "Una imagen cuadrada en tu sitio web que empiece por https://. Sin ella, los socios ven las iniciales.",
+    "supportEmail": "Correo de ayuda para socios (opcional)",
+    "supportEmailHint": "Se muestra en el portal de socios de este programa."
   }
 }

@@ -508,14 +508,16 @@ export async function webhooks(c) {
       const events = listFlag(c.flags, "events").flatMap((e) => String(e).split(",")).map((e) => e.trim()).filter(Boolean);
       for (const e of events) if (e !== "*" && !WEBHOOK_EVENTS.includes(e)) throw usageError(`Unknown event "${e}"`, "List them with `openfiliate webhooks events`.");
       const body = { url, subscribedEvents: events.length ? events : ["*"], signatureFormat: formatFlag(c) };
-      if (c.flags.program || ctx.programId) body.programId = c.flags.program || ctx.programId;
+      const programId = c.flags["all-programs"] ? null : c.flags.program || ctx.programId;
+      if (programId) body.programId = programId;
       if (ctx.mode === "live") c.out.warn("LIVE mode: this endpoint will receive real events.");
       const res = (await request(c.io, ctx, "POST", "/v1/webhooks", { body })).body;
       const obj = res && res.data && !Array.isArray(res.data) ? res.data : res;
       const savedTo = obj && obj.signingSecret ? await maybeWriteSecret(c, obj.signingSecret) : null;
       if (c.out.json) c.out.printJson(secretForJson(c, res, savedTo));
       else {
-        c.out.success(`Created webhook endpoint ${obj.id} (${ctx.mode} mode) → ${obj.url || url}`);
+        c.out.success(`Created webhook endpoint ${obj.id} (${ctx.mode} mode, ${programId ? `events of program ${programId}` : "events of all programs"}) → ${obj.url || url}`);
+        if (programId && !c.flags.program) c.out.info(`${programId} is your default program. For another one pass --program <id>, for every program --all-programs.`);
         if (obj.signingSecret && !savedTo) {
           c.out.warn("Signing secret (shown once). Store it as OPENFILIATE_WEBHOOK_SECRET:");
           c.out.data(obj.signingSecret);

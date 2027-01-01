@@ -39,6 +39,8 @@ import {
   ConversionPathsReport,
   FunnelReport,
   TrackingHealthCard,
+  ProgramIdentityFields,
+  readProgramBranding,
 } from "@openfiliate/ui";
 import { DataTable } from "../../components/DataTable";
 import { CONNECTOR_WEBHOOK_EVENTS } from "./connector-events";
@@ -553,6 +555,8 @@ export function CreativesBrandTab({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [brandColor, setBrandColor] = useState("#5b6f00");
   const [customCss, setCustomCss] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [supportEmail, setSupportEmail] = useState("");
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [progDefaultLocale, setProgDefaultLocale] = useState("en");
@@ -576,14 +580,15 @@ export function CreativesBrandTab({
 
   useEffect(() => {
     if (!program) return;
+    const look = readProgramBranding(program.branding_json);
+    setBrandColor(look.primaryColor ?? "#5b6f00");
+    setLogoUrl(look.logoUrl ?? "");
+    setSupportEmail(look.supportEmail ?? "");
     try {
-      const b = JSON.parse(program.branding_json || "{}") as {
-        primaryColor?: string;
-        customCss?: string;
-      };
-      if (b.primaryColor) setBrandColor(b.primaryColor);
-      setCustomCss(b.customCss ?? "");
-    } catch {}
+      setCustomCss((JSON.parse(program.branding_json || "{}") as { customCss?: string }).customCss ?? "");
+    } catch {
+      setCustomCss("");
+    }
   }, [program?.id, program?.branding_json]);
 
   const creativesQuery = useQuery({
@@ -629,6 +634,8 @@ export function CreativesBrandTab({
           body: JSON.stringify({
             branding: {
               primaryColor: previewTheme.safeHex,
+              logoUrl: logoUrl.trim() || null,
+              supportEmail: supportEmail.trim() || null,
               customCss: customCss.trim() || undefined,
             },
           }),
@@ -716,15 +723,26 @@ export function CreativesBrandTab({
               {t("console.brandPreviewButton", undefined, "Join our partner program")}
             </span>
           </div>
-          <button
-            type="button"
-            className="of-btn of-btn-primary of-btn-sm"
-            disabled={!program || !rbac.canWritePrograms || isLocked("save-brand-theme")}
-            onClick={() => void saveLook()}
-          >
-            {t("console.saveBrand", undefined, "Save look")}
-          </button>
         </div>
+        <ProgramIdentityFields
+          t={t}
+          programName={program?.name ?? ""}
+          primaryColorHex={previewTheme.safeHex}
+          logoUrl={logoUrl}
+          supportEmail={supportEmail}
+          disabled={!program || !rbac.canWritePrograms}
+          onLogoUrl={setLogoUrl}
+          onSupportEmail={setSupportEmail}
+        />
+        <button
+          type="button"
+          className="of-btn of-btn-primary of-btn-sm"
+          style={{ alignSelf: "flex-start" }}
+          disabled={!program || !rbac.canWritePrograms || isLocked("save-brand-theme")}
+          onClick={() => void saveLook()}
+        >
+          {t("console.saveBrand", undefined, "Save look")}
+        </button>
       </section>
 
       {/* 2. Media kit: one "Add" button, max 3 fields */}

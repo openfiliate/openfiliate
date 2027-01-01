@@ -172,6 +172,7 @@ export async function sendBrandMessage(
   await service
     .dispatchAndLogEmail(db, {
       orgId: aff.org_id,
+      programId: aff.program_id,
       template: "partner.message_received",
       to: aff.email,
       fromName: partnerSenderName(aff.program_name),

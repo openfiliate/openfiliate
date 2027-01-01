@@ -38,7 +38,6 @@
     "tplSettingsTitle": "Vorlageneinstellungen: Du kannst alles ändern, bevor du das Programm erstellst",
     "tplDuration": "Provision wird gezahlt auf",
     "tplDurLifetime": "Jede Zahlung, solange der Kunde zahlt",
-    "tplDurCapped": "Nur die ersten Zahlungen",
     "tplDurOnce": "Nur die erste Zahlung",
     "tplDurMonths": "Anzahl der Zahlungen",
     "tplCookie": "Klickzeitraum (Tage)",
@@ -1946,7 +1945,9 @@
     "removeCustomDomain": "Diese eigene Domain entfernen? Links, Portal oder Tracking darauf funktionieren sofort nicht mehr.",
     "disconnectIntegration": "Diese Integration trennen? Die Synchronisierung stoppt sofort.",
     "unbanReason": "Dieser Partner wurde wegen Betrugs gesperrt. Warum hebst du die Sperre auf? (wird im Prüfprotokoll erfasst)",
-    "settleOpenRequestsAmount": "Alle {{count}} offenen Anfragen mit insgesamt {{amount}} jetzt auszahlen? Das Geld geht an das Auszahlungskonto jedes Partners und kann nach dem Senden nicht zurückgeholt werden."
+    "settleOpenRequestsAmount": "Alle {{count}} offenen Anfragen mit insgesamt {{amount}} jetzt auszahlen? Das Geld geht an das Auszahlungskonto jedes Partners und kann nach dem Senden nicht zurückgeholt werden.",
+    "pauseProgram": "{{program}} pausieren? Die Partner erhalten eine E-Mail, und neue Klicks und Kunden werden erst wieder gutgeschrieben, wenn du das Programm einschaltest. Bereits verdiente Provisionen werden weiterhin gezahlt.",
+    "archiveProgram": "{{program}} archivieren? Die Partner erfahren per E-Mail, dass das Programm geschlossen ist, und Links und Codes schreiben keine neuen Kunden mehr gut. Bereits verdiente Provisionen werden weiterhin gezahlt."
   },
   "table": {
     "filterPlaceholder": "Zeilen filtern…",
@@ -2235,7 +2236,7 @@
     "cancelInviteFor": "Einladung für {{email}} zurückziehen",
     "cancelInvite": "Einladung zurückziehen",
     "partnersEmptyTitle": "Füge deinen ersten Partner hinzu",
-    "partnersEmptyBody": "Füge ihre E-Mail-Adresse ein und wir laden sie ein. Jeder Partner bekommt einen Empfehlungslink, einen Promo-Code und ein eigenes Portal.",
+    "partnersEmptyBody": "Füge ihre E-Mail-Adresse ein und wir laden sie ein. Jeder Partner bekommt einen Empfehlungslink und ein eigenes Portal.",
     "emptySignupHint": "Partner können sich auch selbst bewerben:",
     "copySignupLinkLower": "kopiere deinen Anmeldelink",
     "filterByStatus": "Nach Status filtern",
@@ -2588,6 +2589,8 @@
     "capUnitMonths": "Monaten",
     "capUnitPayments": "Zahlungen",
     "capPaymentsAria": "Anzahl der Zahlungen",
+    "exactDays": "{{text}} ({{count}} {{count|Tag|Tage}})",
+    "exactDaysHelp": "Als {{count}} {{count|Tag|Tage}} gespeichert. Das bleibt so, solange du die Anzahl der Monate nicht änderst.",
     "ruleRecurPayments": "für {{payments}} Zahlungen",
     "rulePaymentsShort": "{{payments}} Zahlungen",
     "reviewLabel": "Provisionen freigeben",
@@ -3803,7 +3806,11 @@
     "health_sales_not_recorded_info": "In den letzten 30 Tagen keine Ereignisse von einem verbundenen Zahlungsanbieter.",
     "health_sales_not_recorded_warn": "Einige Ereignisse deines Zahlungsanbieters wurden nicht erfasst ({{value}}). Du findest sie unter „Letzte Ereignisse“, dort, wo du den Anbieter verbunden hast. Behebe den angezeigten Grund und verarbeite sie dann erneut.",
     "healthNoData": "Noch nichts zu prüfen. Das füllt sich, sobald Klicks, Anmeldungen und Verkäufe eintreffen.",
-    "healthWaiting": "Noch keine Daten."
+    "healthWaiting": "Noch keine Daten.",
+    "health_clicks_on_other_sites_title": "Klicks landen auf der Website dieses Programms",
+    "health_clicks_on_other_sites_ok": "Alle Klicks landeten auf der eigenen Website dieses Programms.",
+    "health_clicks_on_other_sites_info": "{{value}} der Klicks landeten auf einer Website, die bei keinem deiner Programme eingetragen ist.",
+    "health_clicks_on_other_sites_warn": "{{value}} der Klicks landeten auf anderen Websites, auch auf der eines anderen deiner Programme. Prüfe, ob jede Website den Tracking-Code ihres eigenen Programms nutzt."
   },
   "reviewReasons": {
     "manual_review": "Wartet auf deine Freigabe (Programmeinstellung)",
@@ -3817,6 +3824,13 @@
     "click_to_conversion_too_fast": "Kauf Sekunden nach dem Klick (mögliches Cookie-Stuffing)",
     "paid_search_brand_bidding": "Partner hat in Suchanzeigen auf deine Marke geboten",
     "paid_social_ad_click": "Kam über eine bezahlte Social-Media-Anzeige, die deine Bedingungen verbieten",
-    "shared_payout_destination": "Auszahlungskonto wird mit einem anderen Partner geteilt"
+    "shared_payout_destination": "Auszahlungskonto wird mit einem anderen Partner geteilt",
+    "banned_in_another_program": "Du hast diesen Partner in einem anderen deiner Programme gesperrt"
+  },
+  "brandPage": {
+    "logo": "Logo-Adresse (optional)",
+    "logoHint": "Ein quadratisches Bild auf deiner Website, beginnend mit https://. Ohne Logo sehen Partner die Initialen.",
+    "supportEmail": "Support-E-Mail für Partner (optional)",
+    "supportEmailHint": "Wird im Partnerportal dieses Programms angezeigt."
   }
 }

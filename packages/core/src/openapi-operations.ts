@@ -63,6 +63,13 @@ export const arr = (items: Schema, extra: Schema = {}): Schema => ({ type: "arra
 export const ref = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
 export const dataOf = (schema: Schema): Schema => obj({ data: schema }, ["data"]);
 export const ok: Schema = obj({ ok: { type: "boolean", const: true } }, ["ok"]);
+const currencyFields = {
+  currency: str("Currency of the money above.", { type: ["string", "null"] }),
+  mixedCurrencies: { type: "boolean" },
+  revenueByCurrency: { type: "array", items: obj({ currency: str(), revenueMinor: int() }, ["currency", "revenueMinor"]) },
+};
+const PROGRAM_REQUIRED = "`program_required`: the workspace runs several programs and the call doesn't say which one";
+const bodyProgramId = str("The program (`prg_…`). Required when the workspace runs several; a key limited to one program can leave it out.");
 const programIdQuery: Param = { name: "programId", schema: str(), description: "Only this program. A key limited to one program always gets that program." };
 const pageQuery = (def: number, max: number): Param[] => [
   { name: "limit", schema: int(undefined, { minimum: 1, maximum: max, default: def }), description: "Page size." },
@@ -228,7 +235,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     body: ref("IdentifyRequest"),
     responses: {
       "200": { description: "Attribution result", schema: ref("IdentifyResponse") },
-      "400": "`missing_external_id` / `reserved_customer_id`",
+      "400": "`missing_external_id` / `reserved_customer_id` / `program_required` (the workspace runs several programs and neither the click, the code nor the page's site says which one: send `programId`)",
       "401": "`identity_verification_failed`: the program requires `identitySignature` = hex HMAC-SHA256(identify secret, externalId), computed on your server",
       "403": "`program_inactive`",
     },
@@ -259,7 +266,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       { name: "referrer", schema: str() },
       { name: "sub1", schema: str() },
     ],
-    responses: { "200": "`{ valid, ... }`; `valid: false` with `reason` (not_found, inactive, expired, customer_not_eligible, max_redemptions_reached)", "400": "`validation_failed` (no `code`)" },
+    responses: { "200": "`{ valid, ... }`; `valid: false` with `reason` (not_found, inactive, expired, customer_not_eligible, max_redemptions_reached, or program_required when several programs have this code and no `programId` or page site tells which)", "400": "`validation_failed` (no `code`)" },
   },
   {
     method: "post",
@@ -291,7 +298,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     }),
     responses: {
       "200": "The advocate's link, code and stats",
-      "400": "`invalid_email` / `missing_sdk_key`",
+      "400": "`invalid_email` / `missing_sdk_key` / `program_required`",
       "401": "`customer_signature_required`",
       "403": "`program_inactive` / `insufficient_api_key_scope` / `application_pending_review` / `advocate_inactive`",
       "404": "`program_not_found`",
@@ -427,8 +434,9 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         renewalRateBps: int(),
         flatAmountMinor: int(),
         recurrenceMode: str(undefined, { enum: ["one_time", "recurring_capped", "recurring_lifetime"] }),
-        maxRecurringPayments: int(),
-        maxRecurringDays: int(),
+        maxRecurringPayments: nullable(int("With `recurring_capped`: how many payments earn commission.")),
+        maxRecurringDays: nullable(int("With `recurring_capped`: how many days after the customer's first payment commission is paid. 12 months = 350. Saved exactly as sent.")),
+        recurrenceCapMonths: nullable(int("The same limit in months (12 is saved as 350 days). Ignored when `maxRecurringDays` is sent.")),
         laterRateBps: nullable(int("Rate that replaces the others later on, basis points. Set together with `laterRateAfterDays`; not for flat or first-payment commissions.")),
         laterRateAfterDays: nullable(int("Days after the customer's first payment when `laterRateBps` starts.")),
         minCustomerRevenueMinor: nullable(int("The customer must have paid this much in total, after refunds, before commission starts. The payment that reaches it earns.")),
@@ -452,7 +460,11 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         initialRateBps: int(),
         renewalRateBps: int(),
         flatAmountMinor: int(),
-        recurrenceMode: str(),
+        calcType: str(undefined, { enum: ["percentage", "flat"] }),
+        recurrenceMode: str(undefined, { enum: ["one_time", "recurring_capped", "recurring_lifetime"] }),
+        maxRecurringPayments: nullable(int("With `recurring_capped`: how many payments earn commission. `null` removes this limit.")),
+        maxRecurringDays: nullable(int("With `recurring_capped`: how many days after the customer's first payment commission is paid. 12 months = 350. Saved exactly as sent; `null` removes this limit.")),
+        recurrenceCapMonths: nullable(int("The same limit in months (12 is saved as 350 days). Ignored when `maxRecurringDays` is sent.")),
         laterRateBps: nullable(int("Rate that replaces the others later on, basis points. Set together with `laterRateAfterDays`; not for flat or first-payment commissions.")),
         laterRateAfterDays: nullable(int("Days after the customer's first payment when `laterRateBps` starts.")),
         minCustomerRevenueMinor: nullable(int("The customer must have paid this much in total, after refunds, before commission starts. The payment that reaches it earns.")),
@@ -996,7 +1008,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       {
         customerExternalId: str("Your customer id (as sent at sign-up). Or pass `customerId`."),
         customerId: str(),
-        programId: str(),
+        programId: str("Needed when several programs have a customer with this id."),
         eventName: str("1-80 characters", { maxLength: 80 }),
         eventId: str("Your id for this event; makes the call idempotent"),
         occurredAt: { type: ["integer", "string"], description: "Unix milliseconds or ISO 8601 (default: now)" },
@@ -1007,7 +1019,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     responses: {
       "201": "`{ data: { id, customerId, eventName, occurredAt, duplicate: false } }`",
       "200": "Already recorded (`duplicate: true`)",
-      "400": "`validation_failed` (eventName, customerExternalId, eventId or occurredAt)",
+      "400": "`validation_failed` (eventName, customerExternalId, eventId or occurredAt) / `program_required` (several programs have a customer with this id)",
       "404": "`customer_not_found`",
     },
   },
@@ -1327,18 +1339,18 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "coupons:write",
     body: obj(
       {
-        programId: str(),
+        programId: bodyProgramId,
         affiliateId: str(),
         destinationUrl: str("On one of the program's own domains.", { format: "uri" }),
         shortSlug: str(),
         linkMode: str(undefined, { enum: ["direct", "safelink", "web_to_app_bridge"] }),
         defaultSub1: str(),
       },
-      ["programId", "affiliateId", "destinationUrl"],
+      ["affiliateId", "destinationUrl"],
     ),
     responses: {
       "201": "Link created",
-      "400": "`invalid_destination_url`",
+      "400": "`invalid_destination_url` / `program_required`",
       "403": "`forbidden_program_scope` / `affiliate_inactive`",
       "404": "`program_not_found` / `affiliate_not_found`",
       "409": "`slug_taken`",
@@ -1376,7 +1388,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "conversions:write",
     body: obj(
       {
-        programId: str(),
+        programId: bodyProgramId,
         externalId: str("Your customer id (or `customerExternalId`)."),
         email: str(undefined, { format: "email" }),
         clickId: { type: ["string", "null"] },
@@ -1386,9 +1398,9 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         subscriptionStatus: str(undefined, { enum: ["lead", "trialing", "active"] }),
         eventName: str("Name of this step on the customer's journey (\"Sign up\", \"Demo booked\")."),
       },
-      ["programId"],
+      [],
     ),
-    responses: { "200": "Customer and attribution", "201": "Created", "400": "`missing_external_id`", "404": "`program_not_found`" },
+    responses: { "200": "Customer and attribution", "201": "Created", "400": "`missing_external_id` / `program_required`", "404": "`program_not_found`" },
   },
   {
     method: "post",
@@ -1398,8 +1410,8 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     summary: "Same as POST /v1/customers (for CPL leads and signups)",
     auth: "secret",
     scope: "conversions:write",
-    body: obj({ programId: str(), externalId: str(), email: str(), clickId: str(), couponCode: str() }, ["programId"]),
-    responses: { "200": "Customer and attribution", "201": "Created" },
+    body: obj({ programId: bodyProgramId, externalId: str(), email: str(), clickId: str(), couponCode: str() }),
+    responses: { "200": "Customer and attribution", "201": "Created", "400": "`missing_external_id` / `program_required`" },
   },
   {
     method: "patch",
@@ -1411,6 +1423,28 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "conversions:write",
     body: obj({ affiliateId: { type: ["string", "null"] }, reason: str(), transferPendingCommissions: bool(), programId: str() }),
     responses: { "200": "Reassigned", "403": "`forbidden_program_scope`", "404": notFound },
+  },
+  {
+    method: "post",
+    path: "/v1/clicks/{id}/gdpr-erase",
+    tag: "Tax & Compliance",
+    operationId: "eraseClickData",
+    summary: "Erase one click's personal data (GDPR)",
+    description:
+      "For a visitor who never became a customer: `id` is the click id in their `_of_clk` cookie. Empties the click's country, device, landing page, referrer, campaign tags, sub ids and hashed network, and the copies kept on its sale and customer. The click still counts in reports, and commissions don't change. Limited to the key's program and mode, and safe to repeat.",
+    auth: "secret",
+    scope: "conversions:write",
+    responses: { "200": "Erased", "403": "`forbidden_program_scope`", "404": "`click_not_found` (nothing is stored about this click)" },
+  },
+  {
+    method: "delete",
+    path: "/v1/clicks/{id}/gdpr-erase",
+    tag: "Tax & Compliance",
+    operationId: "eraseClickDataDelete",
+    summary: "Same as POST /v1/clicks/{id}/gdpr-erase",
+    auth: "secret",
+    scope: "conversions:write",
+    responses: { "200": "Erased", "403": "`forbidden_program_scope`", "404": "`click_not_found` (nothing is stored about this click)" },
   },
   {
     method: "post",
@@ -1441,10 +1475,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "secret",
     scope: "conversions:write",
     body: obj(
-      { programId: str(), externalOrderId: str(), customerExternalId: str(), amountMinor: int(), currency: str(), couponCode: str(), eventKind: str(), ttlMs: int() },
-      ["programId", "externalOrderId", "customerExternalId", "amountMinor", "currency"],
+      { programId: bodyProgramId, externalOrderId: str(), customerExternalId: str(), amountMinor: int(), currency: str(), couponCode: str(), eventKind: str(), ttlMs: int() },
+      ["externalOrderId", "customerExternalId", "amountMinor", "currency"],
     ),
-    responses: { "201": "`{ signedToken, expiresAt }`", "403": "`forbidden_program_scope`", "404": "`program_not_found`" },
+    responses: { "201": "`{ signedToken, expiresAt }`", "400": PROGRAM_REQUIRED, "403": "`forbidden_program_scope`", "404": "`program_not_found`" },
   },
   {
     method: "post",
@@ -1474,19 +1508,36 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: "Conversions & Refunds",
     operationId: "recordRefundByOrder",
     summary: "Record a refund or dispute by your order id (server-to-server)",
+    description:
+      "Takes the commission of that order back in proportion to the refund. Several partial refunds add up, but never take back more than the sale. The same `refundId` counts once, so a retry is safe. An order that isn't recorded (yet) is not an error: the answer is `200` with `attributed: false` and `reason: order_not_attributed`, and the refund is kept for 35 days and applied as soon as the sale is recorded.",
     auth: "secret",
     scope: "conversions:write",
     body: obj({
-      programId: str(),
-      externalOrderId: str("Order id (or `orderId`)."),
-      refundAmountMinor: int("Or `amountMinor`."),
-      currency: str(),
-      fullRefund: bool(),
-      isDispute: bool(),
-      refundId: str("Your refund id, used for idempotency."),
+      programId: bodyProgramId,
+      orderId: str("Your order id, as sent with the sale (or `externalOrderId`)."),
+      amountMinor: int("Amount of this refund, not the total so far, in minor units (or `refundAmountMinor`). Required unless `fullRefund` is true."),
+      currency: str("Currency of the refund. Default: the sale's own currency."),
+      fullRefund: bool("Refund whatever is left of the order."),
+      isDispute: bool("A chargeback instead of a refund."),
+      refundId: str("Your refund id. Required, unless you send an `Idempotency-Key` header."),
       reason: str(),
     }),
-    responses: { "200": "Clawback posted", "403": "`forbidden_program_scope`", "404": "`program_not_found`" },
+    responses: {
+      "200": {
+        description: "Recorded: the commission was taken back (`attributed: true`), or the refund waits for its sale (`attributed: false`).",
+        schema: obj({
+          data: obj({
+            attributed: bool("Whether the order is recorded."),
+            staged: bool("With `attributed: false`: the refund is kept for 35 days and applied as soon as the sale is recorded."),
+            reason: str("`order_not_attributed` when the order isn't recorded."),
+            totalClawedBackMinor: int("Commission taken back by this request, in minor units."),
+          }),
+        }),
+      },
+      "400": "`validation_failed` (no order id, amount or refund id)",
+      "403": "`forbidden_program_scope`",
+      "404": "`program_not_found`",
+    },
   },
   {
     method: "get",
@@ -2194,10 +2245,12 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: "Programs",
     operationId: "getAnalyticsOverview",
     summary: "Clicks, conversions, revenue and commission over time",
+    description:
+      "Without `programId`, every program in the workspace. When the programs in the answer use different currencies (`mixedCurrencies`), money is never added across them: `kpis`, `series`, `channels` and `balances` count money in `currency` alone (the one with the most sales), and `totalsByCurrency` has the totals of each. Clicks and conversions always count everything.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "bucket", schema: str(undefined, { enum: ["day", "week", "month"] }) }],
-    responses: { "200": "Totals and a time series" },
+    responses: { "200": "Totals, totals per currency and a time series", "403": "`forbidden_program_scope`", "404": "`program_not_found`" },
   },
   {
     method: "get",
@@ -2205,10 +2258,11 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: "Programs",
     operationId: "getAnalyticsReport",
     summary: "One analytics report",
+    description: "Without `programId` the report covers every program, and each row also has `currency`: money in different currencies is never added together.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
-    responses: { "200": "`{ report, dateRange, data }`" },
+    responses: { "200": "`{ report, dateRange, data }`", "404": "`program_not_found`" },
   },
   {
     method: "get",
@@ -2217,7 +2271,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getConversionPaths",
     summary: "Conversion paths: touches and time to the first sale, top partner sequences, and each partner's role",
     description:
-      "Customers whose first sale falls in the range (newest 2,000; `sampled` says when there were more). `topPaths` steps are `<affiliateId>:<link|code>` (repeats collapsed). Per partner: `credited` sales and revenue, and roles in multi-partner paths: `solo`, `introducer` (first), `influencer` (middle), `closer` (last), `assists` (in the path, not credited). Roles are labels only; commissions follow the program's attribution model.",
+      "Customers whose first sale falls in the range (newest 2,000; `sampled` says when there were more). `topPaths` steps are `<affiliateId>:<link|code>` (repeats collapsed). Per partner: `credited` sales and revenue, and roles in multi-partner paths: `solo`, `introducer` (first), `influencer` (middle), `closer` (last), `assists` (in the path, not credited). Roles are labels only; commissions follow the program's attribution model. `revenueMinor` is in `currency`; when the programs use several currencies (`mixedCurrencies`), it covers that one alone and `revenueByCurrency` has each.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
@@ -2247,6 +2301,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
                 },
                 partnerNames: obj({}, [], { additionalProperties: { type: "string" } }),
                 sampled: { type: "boolean" },
+                ...currencyFields,
               },
               ["customers"],
               { additionalProperties: true },
@@ -2256,6 +2311,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
         ),
       },
       "403": "`forbidden_program_scope`",
+      "404": "`program_not_found`",
     },
   },
   {
@@ -2265,7 +2321,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getFunnel",
     summary: "Funnel: clicks → sign-ups → first sales, with the time between steps, optionally by partner, channel, country or device",
     description:
-      "Each stage is counted by when it happened in the range: clicks (daily rollups, bots excluded and counted separately), sign-ups credited to a partner, and customers whose first sale is in the range, with net revenue. Times are the median and 90th percentile from the first partner touch to sign-up and from sign-up to first sale. `groupBy=channel|country|device` uses click detail, kept for the click retention period (`usesClickDetail`). Sign-ups after `maturingSinceMs` may still buy. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`).",
+      "Each stage is counted by when it happened in the range: clicks (daily rollups, bots excluded and counted separately), sign-ups credited to a partner, and customers whose first sale is in the range, with net revenue. Times are the median and 90th percentile from the first partner touch to sign-up and from sign-up to first sale. `groupBy=channel|country|device` uses click detail, kept for the click retention period (`usesClickDetail`). Sign-ups after `maturingSinceMs` may still buy. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`). `revenueMinor` is in `currency`; when the programs use several currencies (`mixedCurrencies`), it covers that one alone and `revenueByCurrency` has each.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "groupBy", schema: str(undefined, { enum: ["partner", "channel", "country", "device"] }) }],
@@ -2280,9 +2336,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
               {
                 totals: obj({ clicks: int(), botFiltered: int(), signups: int(), firstSales: int(), revenueMinor: int(), medianClickToSignupMs: { type: ["integer", "null"] }, p90ClickToSignupMs: { type: ["integer", "null"] }, medianSignupToSaleMs: { type: ["integer", "null"] }, p90SignupToSaleMs: { type: ["integer", "null"] } }),
                 groupBy: { type: ["string", "null"] },
-                groups: { type: "array", items: obj({ key: str(), label: { type: ["string", "null"] }, clicks: int(), signups: int(), firstSales: int(), revenueMinor: int() }) },
+                groups: { type: "array", items: obj({ key: str(), label: { type: ["string", "null"] }, clicks: int(), signups: int(), firstSales: int(), revenueMinor: int(), revenueByCurrency: currencyFields.revenueByCurrency }, ["key"]) },
                 maturingSinceMs: { type: ["integer", "null"] },
                 usesClickDetail: { type: "boolean" },
+                ...currencyFields,
               },
               ["totals", "groups"],
             ),
@@ -2292,6 +2349,50 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       },
       "400": "`validation_failed` (groupBy)",
       "403": "`forbidden_program_scope`",
+      "404": "`program_not_found`",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/analytics/programs",
+    tag: "Programs",
+    operationId: "comparePrograms",
+    summary: "All programs of the workspace side by side: active partners, clicks, sales, net revenue and commissions in the range",
+    description:
+      "For a workspace that runs several brands. Each row is in its program's own `currency`; amounts in different currencies are never added up. `toReview` counts what is waiting for a decision now, whatever the range, as far as the credential may see it. Running programs come first, archived ones last. A credential limited to one program gets that program only. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`).",
+    auth: "secret",
+    scope: "programs:read",
+    query: [{ name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
+    responses: {
+      "200": {
+        description: "`{ dateRange, historyLimit, data }`",
+        schema: obj(
+          {
+            dateRange: obj({}, [], { additionalProperties: true }),
+            historyLimit: { type: ["object", "null"], properties: { days: int(), earliestMs: int(), clamped: { type: "boolean" }, upgradeTier: { type: ["string", "null"] } } },
+            data: {
+              type: "array",
+              items: obj(
+                {
+                  programId: str(),
+                  name: str(),
+                  status: str(),
+                  currency: str(),
+                  website: { type: ["string", "null"] },
+                  activePartners: int(),
+                  clicks: int(),
+                  conversions: int(),
+                  netRevenueMinor: int(),
+                  commissionsMinor: int(),
+                  toReview: int(),
+                },
+                ["programId", "name", "currency"],
+              ),
+            },
+          },
+          ["data"],
+        ),
+      },
     },
   },
   {
@@ -2301,16 +2402,17 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getTrackingHealth",
     summary: "Tracking health: is click, sign-up and sale data arriving and complete (last 30 days vs the 30 before)",
     description:
-      "Checks: `clicks_arriving` (hours since the last click), `signups_identified` (sign-ups per click; 0 with traffic usually means identify isn't installed), `signups_without_click` (customers credited without a click: codes, manual, API), `clicks_without_referrer`, `bot_filtered` (share of clicks dropped as bots), `sales_by_method` (link, code, manual…), `sales_not_recorded` (events a connected billing provider sent that were refused or failed; see `GET /v1/billing-events`), `custom_events` (milestone names seen). Each has `status` ok, warn or info.",
+      "Checks: `clicks_arriving` (hours since the last click), `signups_identified` (sign-ups per click; 0 with traffic usually means identify isn't installed), `signups_without_click` (customers credited without a click: codes, manual, API), `clicks_without_referrer`, `clicks_on_other_sites` (share of a program's clicks that landed on another program's site, or on one no program has: usually a brand's script with another brand's key; `sites` lists them), `bot_filtered` (share of clicks dropped as bots), `sales_by_method` (link, code, manual…), `sales_not_recorded` (events a connected billing provider sent that were refused or failed; see `GET /v1/billing-events`), `custom_events` (milestone names seen). Each has `status` ok, warn or info.",
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery],
     responses: {
       "200": {
         description: "`{ data: { checks, windowDays } }`",
-        schema: obj({ data: obj({ windowDays: int(), checks: { type: "array", items: obj({ id: str(), status: str(undefined, { enum: ["ok", "warn", "info"] }), value: { type: ["number", "null"] }, unit: str(undefined, { enum: ["share", "count", "hours"] }) }, ["id", "status"], { additionalProperties: true }) } }, ["checks"]) }, ["data"]),
+        schema: obj({ data: obj({ windowDays: int(), checks: { type: "array", items: obj({ id: str(), status: str(undefined, { enum: ["ok", "warn", "info"] }), value: { type: ["number", "null"] }, unit: str(undefined, { enum: ["share", "count", "hours"] }), sites: { type: "array", description: "`clicks_on_other_sites` only, at most 10.", items: obj({ host: str(), clicks: int(), programId: str("The program whose clicks they are."), kind: str(undefined, { enum: ["other_program", "unknown"] }), siteProgramId: { type: ["string", "null"] }, siteProgramName: { type: ["string", "null"] } }, ["host", "clicks", "programId", "kind"]) } }, ["id", "status"], { additionalProperties: true }) } }, ["checks"]) }, ["data"]),
       },
       "403": "`forbidden_program_scope`",
+      "404": "`program_not_found`",
     },
   },
   {
@@ -2322,7 +2424,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
-    responses: { "200": "CSV file" },
+    responses: { "200": "CSV file", "404": "`program_not_found`" },
   },
   // ------------------------------------------------------------------ Developers & workspace
   {
@@ -2332,7 +2434,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "whoami",
     summary: "Who this key or token is: workspace, mode, program scope, role, scopes",
     description:
-      "Credential introspection for CLIs, SDKs and agents. Works with any valid secret key (`of_sk_*`), OAuth access token (`of_oat_*`) or console session, whatever its scopes. Also lists the programs the credential can use (when it can read programs), the default program, the publishable key for that program and mode, and the API / MCP / OpenAPI URLs.",
+      "Credential introspection for CLIs, SDKs and agents. Works with any valid secret key (`of_sk_*`), OAuth access token (`of_oat_*`) or console session, whatever its scopes. Also lists the programs the credential can use (when it can read programs), the default program (the key's own, or the only one; null when the workspace runs several), the publishable key for that program and mode, and the API / MCP / OpenAPI URLs.",
     auth: "secret",
     responses: {
       "200": {
@@ -2354,7 +2456,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
               ["type", "id", "role", "scopes", "mode", "programId"],
             ),
             programs: arr(obj({ id: str("Program ID (`prg_…`): pass it as `programId` everywhere."), name: str(), slug: str("Display handle only; identify programs by `id`."), status: str(), currency: str() })),
-            defaultProgramId: str(undefined, { type: ["string", "null"] }),
+            defaultProgramId: str("The program calls use when they name none. Null when the workspace runs several: pass `programId`.", { type: ["string", "null"] }),
             publishableKey: str("Browser key (`of_pk_*`) for the default program in this mode, if one exists.", { type: ["string", "null"] }),
             links: obj({ api: str(), mcp: str(), openapi: str(), docs: str(), errors: str() }),
             notice: str("Present in test mode."),
@@ -2390,7 +2492,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "secret",
     scope: "programs:read",
     query: [programIdQuery],
-    responses: { "200": "`{ data: { publishableKey, programId, envMode } | null }`" },
+    responses: { "200": "`{ data: { publishableKey, programId, envMode } | null }`", "400": "`program_required`: several programs, each with its own key; `programs` lists them" },
   },
   {
     method: "get",
@@ -2553,7 +2655,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       "Chargebee (`provider: \"chargebee\"`) is verified with HTTP basic auth: leave `webhookSecret` empty and the first save (or `rotateSecret: true`) returns `basicAuth: { username, password }` once, to paste into the Chargebee webhook's basic-authentication fields; or send your own `username:password`. Set `config.envMode` to `test` for a Chargebee test site (`-test`). Recommended: also send a read-only Chargebee API key as `chargebeeApiKey` with `config.chargebeeSite` (`acme` for acme.chargebee.com); each event is then read back from Chargebee by id and only that copy is used (the key is write-only; the connector shows `hasChargebeeApiKey`; send `\"\"` to remove it).",
     auth: "secret",
     scope: "developers:write",
-    body: obj({ programId: str(), provider: str(undefined, { examples: ["stripe", "paddle", "chargebee", "revenuecat", "apple", "google_play", "custom"] }), webhookSecret: str(), stripeApiKey: str(), chargebeeApiKey: str(), config: obj({}, [], { additionalProperties: true }), rotateSecret: bool() }, ["programId", "provider"]),
+    body: obj({ programId: bodyProgramId, provider: str(undefined, { examples: ["stripe", "paddle", "chargebee", "revenuecat", "apple", "google_play", "custom"] }), webhookSecret: str(), stripeApiKey: str(), chargebeeApiKey: str(), config: obj({}, [], { additionalProperties: true }), rotateSecret: bool() }, ["provider"]),
     responses: { "201": "Connected", "400": "`invalid_webhook_secret` / `webhook_secret_required` / `missing_apple_bundle_id`", "404": "`program_not_found`" },
   },
   {

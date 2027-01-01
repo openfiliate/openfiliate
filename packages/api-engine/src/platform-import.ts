@@ -1155,7 +1155,7 @@ async function finalizeStep(deps: PlatformImportDeps, st: RunState, cursor: stri
       try {
         // dispatchAndLogEmail honours the partner's opt-outs and email settings; the email adapter skips
         // addresses that bounced or complained.
-        const sent = await deps.service.dispatchAndLogEmail(db, { orgId: st.job.org_id, template: PLATFORM_IMPORT_INVITE_TEMPLATE, to: a.email, fromName: partnerSenderName(st.program.name), ...mail });
+        const sent = await deps.service.dispatchAndLogEmail(db, { orgId: st.job.org_id, programId: st.program.id, template: PLATFORM_IMPORT_INVITE_TEMPLATE, to: a.email, fromName: partnerSenderName(st.program.name), ...mail });
         if (!sent.suppressed) st.counts.invitesSent++;
       } catch {
         addError(st, { entity: "partner", sourceId: null, kind: "error", message: `Could not email the invitation to @${a.referral_handle}.` });
