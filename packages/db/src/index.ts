@@ -4,6 +4,7 @@ export { DATA_PLANE_LOOKUP_INDEXES, applyIndexStatements, schemaIsCurrent, schem
 export * from "./types.js";
 export { loadFxRates, refreshFxRates } from "./fx-rates.js";
 export { ledgerIntent, postLedgerIntent, postLedgerIntentOrLater, recordLedgerIntent, resumeLedgerIntents, type LedgerIntent, type LedgerPoster } from "./ledger-intents.js";
+export { pickProgram, programForSite, programPickProblem, siteHost, type PickedProgram, type ProgramPick } from "./program-pick.js";
 export { PARTNER_COMMISSION_TOTAL_SQL, partnerCommissionTotal } from "./partner-commission-total.js";
 export {
   SHARE_SLUG_SQL,
