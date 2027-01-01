@@ -1,6 +1,6 @@
 {
   "name": "@openfiliate/sdk-server",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Server SDK for OpenFiliate: record sales and refunds, set first-party tracking cookies and verify webhooks on Node.js, Workers, Bun and Deno.",
   "type": "module",
   "license": "MIT",

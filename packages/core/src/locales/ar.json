@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "انتهت صلاحية هذا الرابط",
     "optOutExpiredBody": "افتح بوابة الشركاء وغيّر إعدادات البريد ضمن «الحساب».",
     "optOutUnavailableTitle": "الرابط غير متاح",
-    "optOutUnavailableBody": "لا يمكن تغيير إعدادات البريد الآن. يُرجى المحاولة لاحقًا."
+    "optOutUnavailableBody": "لا يمكن تغيير إعدادات البريد الآن. يُرجى المحاولة لاحقًا.",
+    "merchantPayoutsSubject": "توجد مدفوعات بانتظارك في {{program}}",
+    "merchantPayoutsTitle": "الشركاء بانتظار أموالهم",
+    "merchantPayoutsRuns": "دفعات الصرف المطلوب دفعها: {{count}} ({{amount}}). أرسل المال ثم ضع علامة «مدفوعة» ليحصل شركاؤك على الإيصال.",
+    "merchantPayoutsRequests": "طلبات السحب المطلوب قبولها أو رفضها: {{count}} ({{amount}}).",
+    "merchantPayoutsCta": "فتح المدفوعات"
   },
   "errors": {
     "unauthorized": "يلزم تسجيل الدخول للوصول إلى هذا المورد.",

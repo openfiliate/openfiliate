@@ -34,6 +34,7 @@ export * from "./freemail.js";
 export * from "./totp.js";
 export * from "./portal-session.js";
 export * from "./portal-links.js";
+export * from "./signup-questions.js";
 export * from "./program-branding.js";
 export * from "./console-link.js";
 export * from "./landing-page.js";

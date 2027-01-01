@@ -812,6 +812,32 @@ export function renderMerchantHeldSalesDigestEmail(
   return { subject, html, text };
 }
 
+/** Payout runs to pay by hand and withdrawal requests nobody has decided on: partners wait for this money. */
+export function renderMerchantPayoutsWaitingEmail(
+  brand: EmailBrandConfig,
+  data: { programName: string; runs: { count: number; amountLabel: string } | null; requests: { count: number; amountLabel: string } | null; payoutsUrl: string },
+): RenderedEmail {
+  const subject = sanitizeSubject(etd(brand, "merchantPayoutsSubject", "Payouts are waiting for you in {{program}}", { program: data.programName }));
+  const title = etd(brand, "merchantPayoutsTitle", "Partners are waiting for their money");
+  const lines = [
+    data.runs &&
+      etd(brand, "merchantPayoutsRuns", "{{count}} payout {{count|run|runs}} to pay ({{amount}}). Send the money, then mark {{count|the run|the runs}} as paid so your partners get their receipt.", {
+        count: data.runs.count,
+        amount: data.runs.amountLabel,
+      }),
+    data.requests &&
+      etd(brand, "merchantPayoutsRequests", "{{count}} withdrawal {{count|request|requests}} to approve or decline ({{amount}}).", {
+        count: data.requests.count,
+        amount: data.requests.amountLabel,
+      }),
+  ].filter((line): line is string => Boolean(line));
+  const cta = etd(brand, "merchantPayoutsCta", "Open payouts");
+  const hasLink = /^https?:\/\//i.test(data.payoutsUrl);
+  const html = wrapWhiteLabelHtml(brand, title, `${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}${hasLink ? primaryBtnHtml(brand, cta, data.payoutsUrl) : ""}`);
+  const text = `${lines.join("\n")}${hasLink ? `\n${sanitizeEmailHref(data.payoutsUrl)}` : ""}`;
+  return { subject, html, text };
+}
+
 export function renderMerchantPendingDigestEmail(
   brand: EmailBrandConfig,
   data: { programName: string; pendingCount: number; oldestDays: number; reviewUrl: string; expiringNote?: string | null },

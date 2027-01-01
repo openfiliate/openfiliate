@@ -159,7 +159,7 @@ export function registerPortalLinkStatsRoutes(
       await db
         .prepare(
           `SELECT link_id, COUNT(*) AS n FROM attributed_clicks
-           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND clicked_at >= ? AND clicked_at < ?
+           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND clicked_at >= ? AND clicked_at < ? AND (sub1 IS NULL OR sub1 != 'referral_handle')
            GROUP BY link_id`,
         )
         .bind(orgId, aff.id, envMode, from, to)
@@ -218,7 +218,7 @@ export function registerPortalLinkStatsRoutes(
       await db
         .prepare(
           `SELECT sub1, COUNT(*) AS n FROM attributed_clicks
-           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND clicked_at >= ? AND clicked_at < ? AND sub1 IS NOT NULL AND sub1 != ''
+           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND clicked_at >= ? AND clicked_at < ? AND sub1 NOT IN ('', 'referral_handle')
            GROUP BY sub1 ORDER BY n DESC LIMIT 50`,
         )
         .bind(orgId, aff.id, envMode, from, to)
@@ -229,7 +229,7 @@ export function registerPortalLinkStatsRoutes(
       await db
         .prepare(
           `SELECT sub1, COUNT(*) AS n FROM customers
-           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND created_at >= ? AND created_at < ? AND sub1 IS NOT NULL AND sub1 != ''
+           WHERE org_id = ? AND affiliate_id = ? AND env_mode = ? AND created_at >= ? AND created_at < ? AND sub1 NOT IN ('', 'referral_handle')
            GROUP BY sub1 ORDER BY n DESC LIMIT 50`,
         )
         .bind(orgId, aff.id, envMode, from, to)
@@ -246,7 +246,7 @@ export function registerPortalLinkStatsRoutes(
            JOIN conversions cv ON cv.id = cm.conversion_id AND cv.org_id = cm.org_id
            JOIN customers cu ON cu.id = cv.customer_id AND cu.org_id = cv.org_id
            WHERE cm.org_id = ? AND cm.affiliate_id = ? AND cm.env_mode = ? AND cm.commission_tier = 1
-             AND cm.created_at >= ? AND cm.created_at < ? AND cu.sub1 IS NOT NULL AND cu.sub1 != ''
+             AND cm.created_at >= ? AND cm.created_at < ? AND cu.sub1 NOT IN ('', 'referral_handle')
            GROUP BY cu.sub1 ORDER BY earnings DESC LIMIT 50`,
         )
         .bind(orgId, aff.id, envMode, from, to)

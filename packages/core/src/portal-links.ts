@@ -19,6 +19,15 @@ export function withPortalProgram(url: string, programId: string | null | undefi
   return /[?&]programId=/.test(url) ? url : withLinkParams(url, { program: programId });
 }
 
+/**
+ * Whether a portal link asks to apply. Emails to existing partners name the program by its ID (`/portal?program=prg_…`)
+ * and open sign-in; invitations, recruiting links and old sign-up links, which used the program's slug, open the form.
+ */
+export function portalLinkOpensSignUp(link: { invite?: string | null; recruiter?: string | null; program?: string | null; slug?: string | null }): boolean {
+  const named = link.program?.trim();
+  return Boolean(link.invite || link.recruiter || link.slug?.trim() || (named && !named.startsWith("prg_")));
+}
+
 /** The sign-up page next to a portal address: `/portal` → `/portal/join`, `/<org>/portal` → `/<org>/join`. */
 export function portalJoinUrl(portalUrl: string): string {
   const at = portalUrl.search(/[?#]/);

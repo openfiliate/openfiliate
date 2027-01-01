@@ -4,8 +4,11 @@
  * accepts, framework detection, JSON output, non-TTY behaviour and exit codes.
  * All HTTP is mocked except the CLI's own loopback listener on 127.0.0.1.
  */
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -309,6 +312,55 @@ describe("OAuth login (PKCE + loopback)", () => {
     expect(calls.map((c) => c.url.pathname)).toEqual(["/control/oauth/token", "/v1/programs"]);
     expect(calls[1].headers.Authorization).toBe("Bearer of_oat_new");
     expect(readCfg().profiles.default.auth).toMatchObject({ accessToken: "of_oat_new", refreshToken: "of_ort_new" });
+  });
+
+  it("commands started together renew once: the others use the tokens the first one saved (#46)", async () => {
+    // Real processes and a real server, which ends the sign-in when a refresh token comes twice.
+    let valid = "of_ort_0";
+    let accepted = "";
+    let renewals = 0;
+    let reused = 0;
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        const answer = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
+        if (req.url === "/control/oauth/token") {
+          if (new URLSearchParams(body).get("refresh_token") !== valid) {
+            reused++;
+            return answer(400, { error: "invalid_grant", error_description: "Refresh token reuse detected; token family revoked" });
+          }
+          renewals++;
+          valid = `of_ort_${renewals}`;
+          accepted = `of_oat_${renewals}`;
+          return setTimeout(() => answer(200, { access_token: accepted, refresh_token: valid, expires_in: 3600 }), 150);
+        }
+        return req.headers.authorization === `Bearer ${accepted}` ? answer(200, { data: [] }) : answer(401, { error: { code: "invalid_oauth_token", message: "expired" } });
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      seedProfile({ apiUrl: url, mode: "test", auth: { type: "oauth", accessToken: "of_oat_old", refreshToken: valid, expiresAt: Date.now() - 1000, tokenEndpoint: `${url}/control/oauth/token` } });
+      // A lock that a crashed command left behind is taken over.
+      const lock = path.join(tmp, "config", "config.json.lock");
+      fs.writeFileSync(lock, "dead");
+      fs.utimesSync(lock, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+      const cli = path.resolve(import.meta.dirname, "../cli/openfiliate", JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../cli/openfiliate/package.json"), "utf8")).bin.openfiliate);
+      const codes = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          new Promise<string>((resolve) =>
+            execFile(process.execPath, [cli, "api", "GET", "/v1/programs"], { env: { PATH: process.env.PATH, OPENFILIATE_CONFIG_DIR: path.join(tmp, "config"), NO_COLOR: "1" } }, (err, _out, stderr) => resolve(err ? stderr : "ok")),
+          ),
+        ),
+      );
+      expect(codes).toEqual(["ok", "ok", "ok", "ok"]);
+      expect([renewals, reused]).toEqual([1, 0]);
+      expect(readCfg().profiles.default.auth).toMatchObject({ accessToken: "of_oat_1", refreshToken: "of_ort_1" });
+      expect(fs.readdirSync(path.join(tmp, "config"))).toEqual(["config.json"]);
+    } finally {
+      server.close();
+    }
   });
 
   it("retries once after a 401 by refreshing", async () => {

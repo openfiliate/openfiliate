@@ -616,12 +616,12 @@ export function CreativesBrandTab({
   });
 
   const emailsQuery = useQuery({
-    queryKey: ["emails", envScope],
-    enabled: rbac.canReadAffiliates,
+    queryKey: ["emails", envScope, program?.id],
+    enabled: Boolean(program?.id) && rbac.canReadAffiliates,
     queryFn: () =>
       apiFetch<{
         data: Array<{ id: string; template: string; to_email: string; subject: string; status: string }>;
-      }>("/v1/emails"),
+      }>(`/v1/emails?programId=${program!.id}`),
   });
 
   const previewTheme = useMemo(() => computeOklchPreviewTokens(brandColor), [brandColor]);
@@ -649,7 +649,8 @@ export function CreativesBrandTab({
 
   const creatives = creativesQuery.data?.data ?? [];
   const announcements = announcementsQuery.data?.data ?? [];
-  const emails = emailsQuery.data?.data ?? [];
+  // The card is about partners: what went to the team itself has no place in it.
+  const emails = (emailsQuery.data?.data ?? []).filter((m) => !/^(merchant|admin|team)\./.test(m.template));
   const assetTypeLabel = (type: string) =>
     type === "swipe_copy"
       ? t("console.assetTypeText", undefined, "Ready-to-post text")
@@ -1246,11 +1247,13 @@ export function CreativesBrandTab({
 
 export function DevelopersCloudTab({
   program,
+  programCount,
   userRole = "owner",
   actorEmail,
   notify: notifyProp,
 }: {
   program: ProgramItem | null;
+  programCount?: number;
   userRole?: string;
   actorEmail?: string;
   notify: (msg: string, kind?: "info" | "error") => void;
@@ -1531,7 +1534,7 @@ export function DevelopersCloudTab({
       {subTab === "api" && (
         <div className="of-stack">
           {/* First: the tracking code, so "add tracking" from the setup checklist lands on it. */}
-          <WebsiteTrackingCard program={program} userRole={userRole} notify={notify} />
+          <WebsiteTrackingCard program={program} programCount={programCount} userRole={userRole} notify={notify} />
           <DeveloperQuickstartCard envMode={getApiContext().envMode || "live"} notify={notify} />
           {program && (
             <SignedIdentifyCard t={t} apiFetch={(path, init) => apiFetch(path, init)} programId={program.id} canWrite={rbac.canWriteDevelopers} notify={notify} />

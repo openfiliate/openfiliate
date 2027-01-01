@@ -81,7 +81,6 @@ export function ContestsPanel({
   /** A link to the partner's page (where a prize bonus is paid). */
   renderPartnerLink: (affiliateId: string, label: string) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   const [list, setList] = useState<{ data: Contest[]; currency: string } | null>(null);
   const [form, setForm] = useState<{ title: string; metric: Metric; start: string; end: string; prizes: string; showNames: boolean } | null>(null);
   const [standings, setStandings] = useState<Record<string, Array<{ rank: number; affiliateId: string; displayName: string; value: number }>>>({});
@@ -101,151 +100,148 @@ export function ContestsPanel({
   const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 
   return (
-    <div className="of-card of-stack" style={{ gap: 10, marginBottom: 14 }} data-testid="contests-panel">
+    <div className="of-card of-stack" style={{ gap: 10 }} data-testid="contests-panel">
       <div className="of-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <button type="button" className="of-btn of-btn-ghost of-btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)} style={{ fontWeight: 600 }}>
-          {open ? "▾" : "▸"} {t("contests.title", undefined, "Contests")} {live > 0 ? `· ${t("contests.liveCount", { count: live }, "{{count}} running or upcoming")}` : ""}
-        </button>
-        {open && canWrite && !form && (
+        <h3 className="of-card-title" style={{ margin: 0 }}>
+          {t("contests.title", undefined, "Contests")}{" "}
+          {live > 0 && <span className="of-badge">{t("contests.liveCount", { count: live }, "{{count}} running or upcoming")}</span>}
+        </h3>
+        {canWrite && !form && (
           <button type="button" className="of-btn of-btn-sm" onClick={() => setForm({ title: "", metric: "sales", start: today, end: in30, prizes: "1: ", showNames: false })}>
             {t("contests.new", undefined, "New contest")}
           </button>
         )}
       </div>
-      {open && (
-        <>
-          <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
-            {t(
-              "contests.intro",
-              undefined,
-              "Run a time-boxed race with prizes. Partners see the leaderboard in their portal; only live, non-refunded sales count. Pay prizes as a bonus from the winner's page.",
-            )}
-          </p>
-          {form && (
-            <form
-              className="of-stack"
-              style={{ gap: 8 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (busy) return;
-                setBusy(true);
-                const startsAt = new Date(`${form.start}T00:00:00`).getTime();
-                const endsAt = new Date(`${form.end}T23:59:59`).getTime();
-                apiFetch(base, {
-                  method: "POST",
-                  body: JSON.stringify({ title: form.title, metric: form.metric, startsAt, endsAt, prizes: textToPrizes(form.prizes), showNames: form.showNames }),
-                })
-                  .then(async () => {
-                    notify(t("contests.created", undefined, "Contest created. Partners can see it in their portal."));
-                    setForm(null);
-                    await load();
-                  })
-                  .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              <label className="of-stack" style={{ gap: 4 }}>
-                <span style={{ fontSize: 12.5 }}>{t("contests.fieldTitle", undefined, "Name")}</span>
-                <input className="of-input" maxLength={120} required value={form.title} onChange={(e) => setForm({ ...form, title: valueOf(e) })} />
-              </label>
-              <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <label className="of-stack" style={{ gap: 4 }}>
-                  <span style={{ fontSize: 12.5 }}>{t("contests.fieldMetric", undefined, "Ranked by")}</span>
-                  <select className="of-input" value={form.metric} onChange={(e) => setForm({ ...form, metric: valueOf(e) as Metric })}>
-                    {(["sales", "revenue", "commission"] as const).map((m) => (
-                      <option key={m} value={m}>
-                        {metricLabel(t, m)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="of-stack" style={{ gap: 4 }}>
-                  <span style={{ fontSize: 12.5 }}>{t("contests.fieldStart", undefined, "Starts")}</span>
-                  <input className="of-input" type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: valueOf(e) })} />
-                </label>
-                <label className="of-stack" style={{ gap: 4 }}>
-                  <span style={{ fontSize: 12.5 }}>{t("contests.fieldEnd", undefined, "Ends")}</span>
-                  <input className="of-input" type="date" required value={form.end} onChange={(e) => setForm({ ...form, end: valueOf(e) })} />
-                </label>
-              </div>
-              <label className="of-stack" style={{ gap: 4 }}>
-                <span style={{ fontSize: 12.5 }}>{t("contests.fieldPrizes", undefined, "Prizes, one per line (place: prize)")}</span>
-                <textarea className="of-input" rows={3} value={form.prizes} placeholder={"1: $200 bonus\n2: $100 bonus"} onChange={(e) => setForm({ ...form, prizes: valueOf(e) })} />
-              </label>
-              <label className="of-row" style={{ gap: 6, fontSize: 13 }}>
-                <input type="checkbox" checked={form.showNames} onChange={(e) => setForm({ ...form, showNames: checkedOf(e) })} />
-                {t("contests.fieldShowNames", undefined, "Show partners' names on the leaderboard (otherwise others appear as anonymous places)")}
-              </label>
-              <div className="of-row" style={{ gap: 8 }}>
-                <button type="submit" className="of-btn of-btn-primary of-btn-sm" disabled={busy || !form.title.trim()}>
-                  {t("contests.save", undefined, "Create contest")}
-                </button>
-                <button type="button" className="of-btn of-btn-sm" onClick={() => setForm(null)}>
-                  {t("contests.cancel", undefined, "Cancel")}
-                </button>
-              </div>
-            </form>
-          )}
-          {list.data.length === 0 && !form && (
-            <p className="of-muted" style={{ margin: 0, fontSize: 13 }}>
-              {t("contests.empty", undefined, "No contests yet.")}
-            </p>
-          )}
-          {list.data.map((c) => (
-            <div key={c.id} className="of-stack" style={{ gap: 6, borderTop: "1px solid var(--border, #e5e5de)", paddingTop: 8 }}>
-              <div className="of-row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <span>
-                  <strong>{c.title}</strong> <span className="of-badge">{statusLabel(t, c.status)}</span>{" "}
-                  <span className="of-muted" style={{ fontSize: 12.5 }}>
-                    {metricLabel(t, c.metric)} · {fmtDate(c.startsAt, locale)} – {fmtDate(c.endsAt, locale)}
-                    {c.prizes.length ? ` · ${c.prizes.map((p) => `#${p.rank} ${p.label}`).join(", ")}` : ""}
-                  </span>
-                </span>
-                <span className="of-row" style={{ gap: 6 }}>
-                  <button
-                    type="button"
-                    className="of-btn of-btn-sm"
-                    onClick={() =>
-                      apiFetch<{ data: { standings: Array<{ rank: number; affiliateId: string; displayName: string; value: number }> } }>(`${base}/${c.id}/standings`)
-                        .then((r) => setStandings((s) => ({ ...s, [c.id]: r.data.standings })))
-                        .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
-                    }
-                  >
-                    {t("contests.standings", undefined, "Standings")}
-                  </button>
-                  {canWrite && (
-                    <button
-                      type="button"
-                      className="of-btn of-btn-sm of-btn-ghost"
-                      onClick={() =>
-                        apiFetch(`${base}/${c.id}`, { method: "DELETE" })
-                          .then(load)
-                          .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
-                      }
-                    >
-                      {t("contests.delete", undefined, "Delete")}
-                    </button>
-                  )}
-                </span>
-              </div>
-              {standings[c.id] && (
-                <ol style={{ margin: 0, paddingInlineStart: 20, fontSize: 13 }}>
-                  {standings[c.id]!.length === 0 && <li style={{ listStyle: "none" }}>{t("contests.noEntries", undefined, "No qualifying sales yet.")}</li>}
-                  {standings[c.id]!.slice(0, 20).map((s) => {
-                    const prize = c.prizes.find((p) => p.rank === s.rank);
-                    return (
-                      <li key={s.affiliateId}>
-                        {renderPartnerLink(s.affiliateId, s.displayName)} — {formatValue(c.metric, s.value, list.currency, locale)}
-                        {prize ? ` · ${t("contests.prize", undefined, "Prize")}: ${prize.label}` : ""}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </div>
-          ))}
-        </>
+      <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
+        {t(
+          "contests.intro",
+          undefined,
+          "Run a time-boxed race with prizes. Partners see the leaderboard in their portal; only live, non-refunded sales count. Pay prizes as a bonus from the winner's page.",
+        )}
+      </p>
+      {form && (
+        <form
+          className="of-stack"
+          style={{ gap: 8 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy) return;
+            setBusy(true);
+            const startsAt = new Date(`${form.start}T00:00:00`).getTime();
+            const endsAt = new Date(`${form.end}T23:59:59`).getTime();
+            apiFetch(base, {
+              method: "POST",
+              body: JSON.stringify({ title: form.title, metric: form.metric, startsAt, endsAt, prizes: textToPrizes(form.prizes), showNames: form.showNames }),
+            })
+              .then(async () => {
+                notify(t("contests.created", undefined, "Contest created. Partners can see it in their portal."));
+                setForm(null);
+                await load();
+              })
+              .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <label className="of-stack" style={{ gap: 4 }}>
+            <span style={{ fontSize: 12.5 }}>{t("contests.fieldTitle", undefined, "Name")}</span>
+            <input className="of-input" maxLength={120} required value={form.title} onChange={(e) => setForm({ ...form, title: valueOf(e) })} />
+          </label>
+          <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <label className="of-stack" style={{ gap: 4 }}>
+              <span style={{ fontSize: 12.5 }}>{t("contests.fieldMetric", undefined, "Ranked by")}</span>
+              <select className="of-input" value={form.metric} onChange={(e) => setForm({ ...form, metric: valueOf(e) as Metric })}>
+                {(["sales", "revenue", "commission"] as const).map((m) => (
+                  <option key={m} value={m}>
+                    {metricLabel(t, m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="of-stack" style={{ gap: 4 }}>
+              <span style={{ fontSize: 12.5 }}>{t("contests.fieldStart", undefined, "Starts")}</span>
+              <input className="of-input" type="date" required value={form.start} onChange={(e) => setForm({ ...form, start: valueOf(e) })} />
+            </label>
+            <label className="of-stack" style={{ gap: 4 }}>
+              <span style={{ fontSize: 12.5 }}>{t("contests.fieldEnd", undefined, "Ends")}</span>
+              <input className="of-input" type="date" required value={form.end} onChange={(e) => setForm({ ...form, end: valueOf(e) })} />
+            </label>
+          </div>
+          <label className="of-stack" style={{ gap: 4 }}>
+            <span style={{ fontSize: 12.5 }}>{t("contests.fieldPrizes", undefined, "Prizes, one per line (place: prize)")}</span>
+            <textarea className="of-input" rows={3} value={form.prizes} placeholder={"1: $200 bonus\n2: $100 bonus"} onChange={(e) => setForm({ ...form, prizes: valueOf(e) })} />
+          </label>
+          <label className="of-row" style={{ gap: 6, fontSize: 13 }}>
+            <input type="checkbox" checked={form.showNames} onChange={(e) => setForm({ ...form, showNames: checkedOf(e) })} />
+            {t("contests.fieldShowNames", undefined, "Show partners' names on the leaderboard (otherwise others appear as anonymous places)")}
+          </label>
+          <div className="of-row" style={{ gap: 8 }}>
+            <button type="submit" className="of-btn of-btn-primary of-btn-sm" disabled={busy || !form.title.trim()}>
+              {t("contests.save", undefined, "Create contest")}
+            </button>
+            <button type="button" className="of-btn of-btn-sm" onClick={() => setForm(null)}>
+              {t("contests.cancel", undefined, "Cancel")}
+            </button>
+          </div>
+        </form>
       )}
+      {list.data.length === 0 && !form && (
+        <p className="of-muted" style={{ margin: 0, fontSize: 13 }}>
+          {t("contests.empty", undefined, "No contests yet.")}
+        </p>
+      )}
+      {list.data.map((c) => (
+        <div key={c.id} className="of-stack" style={{ gap: 6, borderTop: "1px solid var(--border, #e5e5de)", paddingTop: 8 }}>
+          <div className="of-row" style={{ justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <span>
+              <strong>{c.title}</strong> <span className="of-badge">{statusLabel(t, c.status)}</span>{" "}
+              <span className="of-muted" style={{ fontSize: 12.5 }}>
+                {metricLabel(t, c.metric)} · {fmtDate(c.startsAt, locale)} – {fmtDate(c.endsAt, locale)}
+                {c.prizes.length ? ` · ${c.prizes.map((p) => `#${p.rank} ${p.label}`).join(", ")}` : ""}
+              </span>
+            </span>
+            <span className="of-row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="of-btn of-btn-sm"
+                onClick={() =>
+                  apiFetch<{ data: { standings: Array<{ rank: number; affiliateId: string; displayName: string; value: number }> } }>(`${base}/${c.id}/standings`)
+                    .then((r) => setStandings((s) => ({ ...s, [c.id]: r.data.standings })))
+                    .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
+                }
+              >
+                {t("contests.standings", undefined, "Standings")}
+              </button>
+              {canWrite && (
+                <button
+                  type="button"
+                  className="of-btn of-btn-sm of-btn-ghost"
+                  onClick={() =>
+                    apiFetch(`${base}/${c.id}`, { method: "DELETE" })
+                      .then(load)
+                      .catch((err) => notify(errMessage(err, t("contests.failed", undefined, "Couldn't save the contest.")), "error"))
+                  }
+                >
+                  {t("contests.delete", undefined, "Delete")}
+                </button>
+              )}
+            </span>
+          </div>
+          {standings[c.id] && (
+            <ol style={{ margin: 0, paddingInlineStart: 20, fontSize: 13 }}>
+              {standings[c.id]!.length === 0 && <li style={{ listStyle: "none" }}>{t("contests.noEntries", undefined, "No qualifying sales yet.")}</li>}
+              {standings[c.id]!.slice(0, 20).map((s) => {
+                const prize = c.prizes.find((p) => p.rank === s.rank);
+                return (
+                  <li key={s.affiliateId}>
+                    {renderPartnerLink(s.affiliateId, s.displayName)} — {formatValue(c.metric, s.value, list.currency, locale)}
+                    {prize ? ` · ${t("contests.prize", undefined, "Prize")}: ${prize.label}` : ""}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,10 +1,14 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, ShieldAlert, XCircle } from "lucide-react";
-import { createIdempotencyKey, CurrencyAmountInput, saleChannelLabel, saleKindLabel, SlideOverDrawer, StatusBadge, useActionLock } from "@openfiliate/ui";
+import { createIdempotencyKey, CurrencyAmountInput, saleChannelLabel, saleKindLabel, SlideOverDrawer, StatusBadge, useActionLock,
+  commissionFactText,
+  creditReasonText,
+} from "@openfiliate/ui";
 import { apiFetch } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
+import { reasonLabel } from "./BillingEventsCard";
 import { ConsoleLink } from "./ConsoleShared";
 import { reviewReasonLabel } from "./reviewReasons";
 export { reviewReasonLabel };
@@ -17,6 +21,10 @@ import { ConfirmDialog, useStableCallback, type ConfirmRequest, type FlowNotify,
  */
 
 export interface ConversionItem {
+  /** How the customer was credited to the partner. */
+  attribution_method?: string | null;
+  partner_name?: string | null;
+  partner_handle?: string | null;
   id: string;
   external_order_id: string;
   affiliate_id: string;
@@ -35,13 +43,20 @@ export interface ConversionItem {
 }
 
 export interface CommissionItem {
+  partner_name?: string | null;
+  partner_handle?: string | null;
+  external_order_id?: string | null;
   id: string;
   conversion_id: string | null;
   affiliate_id: string;
   commission_tier: number;
   currency: string;
   amount_minor: number;
+  original_amount_minor?: number;
   status: string;
+  /** Why it was taken back or reduced, and the note the partner got. */
+  reversal_code?: string | null;
+  reversal_note?: string | null;
   matures_at: number;
   created_at: number;
 }
@@ -350,6 +365,7 @@ export function OrderDetailDrawer({
     setReason("");
     setBan(false);
     setPartialMinor(null);
+    setPartialReason("");
     setConfirm(null);
     setBanConfirm(null);
   }, [orderId]);
@@ -687,6 +703,12 @@ export function OrderDetailDrawer({
             )}
           </span>
         </div>
+        {order.affiliate_id && creditReasonText(t, order.attribution_method) ? (
+          <div className="ofp-fact" data-testid="order-credit-reason">
+            <span className="ofp-fact-label">{t("orderFacts.creditedBecause", undefined, "Credited because")}</span>
+            <span className="ofp-fact-value">{creditReasonText(t, order.attribution_method)}</span>
+          </div>
+        ) : null}
         {order.customer_id ? (
           <div className="ofp-fact">
             <span className="ofp-fact-label">{t("journey.orderFact", undefined, "How they found you")}</span>
@@ -766,6 +788,11 @@ export function OrderDetailDrawer({
                   <strong>{formatMoney(c.amount_minor, c.currency || currency)}</strong>
                   <StatusBadge status={c.status} />
                 </span>
+                {commissionFactText(t, c, { date: formatDate, money: (minor) => formatMoney(minor, c.currency || currency) }) ? (
+                  <span className="ofp-hint" style={{ flexBasis: "100%" }}>
+                    {commissionFactText(t, c, { date: formatDate, money: (minor) => formatMoney(minor, c.currency || currency) })}
+                  </span>
+                ) : null}
               </div>
             ))
           )}
@@ -977,7 +1004,7 @@ export function TestOrderForm({
           none: direct
             ? undefined
             : partner
-              ? t("partnerFlows.orders.testNoCommission", { reason: (res.reason ?? "").replace(/_/g, " ") || "—" }, "No commission was created ({{reason}}).")
+              ? t("partnerFlows.orders.testNoCommission", { reason: reasonLabel(t, res.reason ?? null) || "—" }, "No commission was created ({{reason}}).")
               : t("partnerFlows.orders.testNoPartner", undefined, "No partner picked, so no commission was created."),
         });
         notify(t("partnerFlows.orders.testRecorded", undefined, "Test order recorded."));
@@ -989,6 +1016,13 @@ export function TestOrderForm({
 
   return (
     <form className="ofp-form" onSubmit={submit} data-testid="test-order-form">
+      <p className="ofp-hint" style={{ margin: 0 }}>
+        {t(
+          "partnerFlows.orders.testScope",
+          undefined,
+          "This checks your commission rules only. To check your website and store too, open a partner link and make a test purchase.",
+        )}
+      </p>
       <div className="ofp-form-row">
         <div className="of-field">
           <label className="of-label" htmlFor={fid("partner")}>

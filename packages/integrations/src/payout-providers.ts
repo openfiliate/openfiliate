@@ -1644,7 +1644,9 @@ export async function resolveEffectivePayoutSettings(
         : 1,
     requireVerifiedTaxForm:
       cfg && cfg.require_verified_tax_form != null ? cfg.require_verified_tax_form === 1 : DEFAULT_PAYOUT_SETTINGS.requireVerifiedTaxForm,
-    minPayoutMinor: Math.max(0, cfg?.auto_settle_threshold_minor ?? programMin ?? DEFAULT_PAYOUT_SETTINGS.minPayoutMinor),
+    // The program's own minimum, the one partners read at sign-up. The copy in the payout setup is only for a program
+    // that can't be read.
+    minPayoutMinor: Math.max(0, programMin ?? cfg?.auto_settle_threshold_minor ?? DEFAULT_PAYOUT_SETTINGS.minPayoutMinor),
   };
 }
 

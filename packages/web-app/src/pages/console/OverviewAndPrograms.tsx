@@ -13,9 +13,10 @@ import {
   type TemplateSettings,
 } from "./ProgramTemplatePicker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useBlocker, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   ChevronRight,
   Circle,
@@ -56,6 +57,10 @@ import {
   type DateRangePreset,
   type TrendChartMetric,
   type TrendSeriesPoint,
+  PeriodChange,
+  activityTime,
+  describeActivity,
+  type ActivityEvent,
 } from "@openfiliate/ui";
 import { apiFetch, getApiContext } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
@@ -311,11 +316,14 @@ export function trackingLastSeenAt(
   envMode: string,
   programId: string | null | undefined,
   series: Array<{ bucketStartMs: number; clicks: number }> | undefined,
+  /** With several programs, a key they share says nothing about this one's website: only its own key or visits do. */
+  severalPrograms = false,
 ): number | null {
   let seen = 0;
   for (const k of keys ?? []) {
     if (k.key_type !== "publishable" || k.revoked_at || k.env_mode !== envMode) continue;
     if (k.program_id && programId && k.program_id !== programId) continue;
+    if (!k.program_id && severalPrograms) continue;
     if (k.last_used_at && k.last_used_at > seen) seen = k.last_used_at;
   }
   for (const p of series ?? []) {
@@ -332,10 +340,13 @@ export const WEBSITE_TRACKING_ANCHOR = "website-tracking";
  */
 export function WebsiteTrackingCard({
   program,
+  programCount = 1,
   userRole = "owner",
   notify,
 }: {
   program: ProgramItem | null;
+  /** How many programs the instance has. */
+  programCount?: number;
   userRole?: string;
   notify: (msg: string, kind?: "info" | "error") => void;
 }) {
@@ -406,7 +417,7 @@ export function WebsiteTrackingCard({
         series = (await apiFetch<{ series?: TrendSeriesPoint[] }>(`/v1/analytics/overview?${qs.toString()}`)).series;
       }
       if (keys.isError && !series) throw keys.error ?? new Error("check_failed");
-      setCheck({ ok: true, seenAt: trackingLastSeenAt(keys.data?.data, envMode, program?.id, series) });
+      setCheck({ ok: true, seenAt: trackingLastSeenAt(keys.data?.data, envMode, program?.id, series, programCount > 1) });
     } catch {
       setCheck({ ok: false });
     } finally {
@@ -523,6 +534,8 @@ type OverviewStats = {
   activeAffiliates: number;
   flaggedFraudCount: number;
   series?: TrendSeriesPoint[];
+  /** The same length of time right before the chosen one; absent for "all time". */
+  previous?: { fromMs: number; toMs: number; conversionsTotal: number; netRevenueMinor: number; totalCommissionsMinor: number } | null;
 };
 
 /** `GET /v1/review-queue`: open items that need a person (lists, newest first, max 50 each). */
@@ -532,6 +545,20 @@ export type ReviewQueueResponse = {
   pendingPayoutRequests?: unknown[];
   pendingDeliverables?: unknown[];
   pendingDeals?: unknown[];
+  /** Partners whose latest payment failed and who are still owed the money. */
+  failedPayouts?: unknown[];
+  /** Payout runs to pay by hand and mark as paid, or whose invoice is unpaid. */
+  openPayoutRuns?: unknown[];
+  /** Clicks or sales that stopped arriving, and sales that were turned away. */
+  trackingIssues?: TrackingIssue[];
+};
+
+type TrackingIssue = {
+  kind: "clicks_silent" | "sales_silent" | "sales_not_recorded" | "webhooks_not_processed";
+  lastAt: number;
+  count?: number;
+  /** With `sales_not_recorded`: the provider that sent them, when it was one. */
+  provider?: string | null;
 };
 
 export function reviewQueueCounts(data: ReviewQueueResponse | undefined) {
@@ -541,6 +568,9 @@ export function reviewQueueCounts(data: ReviewQueueResponse | undefined) {
     payoutRequests: data?.pendingPayoutRequests?.length ?? 0,
     deliverables: data?.pendingDeliverables?.length ?? 0,
     deals: data?.pendingDeals?.length ?? 0,
+    failedPayouts: data?.failedPayouts?.length ?? 0,
+    openPayoutRuns: data?.openPayoutRuns?.length ?? 0,
+    tracking: data?.trackingIssues?.length ?? 0,
   };
 }
 
@@ -578,7 +608,7 @@ export function OverviewTab({
   const envMode: "live" | "test" = envModeProp ?? (ctx.envMode === "test" ? "test" : "live");
   const envScope = `${effectiveOrgId}:${envMode}`;
   const rbac = useWorkspaceRbac(userRole);
-  const { t, locale } = useI18n();
+  const { t, locale, formatDate } = useI18n();
   const intlLocale = getLocaleMeta(locale).intlLocale;
   const copyText = useCopyText(notify);
   const { isLocked, runLocked } = useActionLock();
@@ -593,6 +623,7 @@ export function OverviewTab({
     if (preset !== "all" && bounds.fromMs !== undefined && bounds.toMs !== undefined) {
       qs.set("fromMs", String(Math.round(bounds.fromMs)));
       qs.set("toMs", String(Math.round(bounds.toMs)));
+      qs.set("compare", "previous_period");
     }
     return apiFetch<OverviewStats>(`/v1/analytics/overview?${qs.toString()}`, {}, env ? { envMode: env } : undefined);
   };
@@ -625,7 +656,7 @@ export function OverviewTab({
     queryKey: ["connectors", envScope, program?.id],
     enabled: Boolean(program?.id) && rbac.canReadPrograms,
     queryFn: () =>
-      apiFetch<{ data: Array<{ id: string; provider: string; awaitingSecret?: boolean }> }>(`/v1/connectors?programId=${program!.id}`),
+      apiFetch<{ data: Array<{ id: string; provider: string; status?: string; awaitingSecret?: boolean }> }>(`/v1/connectors?programId=${program!.id}`),
   });
   const checklistPayoutQuery = useQuery({
     queryKey: ["payout-config", envScope, program?.id],
@@ -648,16 +679,19 @@ export function OverviewTab({
     enabled: Boolean(program?.id) && rbac.canReadAffiliates,
     queryFn: () => apiFetch<ReviewQueueResponse>(`/v1/review-queue?programId=${encodeURIComponent(program!.id)}`),
   });
-  const batchesQuery = useQuery({
-    queryKey: ["payout-batches", envScope, program?.id],
-    enabled: Boolean(program?.id) && rbac.canReadLedger,
-    queryFn: () => apiFetch<{ data: Array<{ id: string; status: string }> }>(`/v1/payout-batches?programId=${program!.id}`),
-  });
 
   const ov = overviewQuery.data;
   const pc = checklistPayoutQuery.data?.data;
   const clicksSeen = (liveAllTimeQuery.data?.clicksTotal ?? 0) > 0 || (testAllTimeQuery.data?.clicksTotal ?? 0) > 0;
-  const billingConnected = (connectorsQuery.data?.data ?? []).some((c) => !c.awaitingSecret);
+  // "Any payment provider" sources count as connected too.
+  const webhookSourcesQuery = useQuery({
+    queryKey: ["webhook-sources", program?.id],
+    enabled: Boolean(program?.id) && rbac.canReadPrograms,
+    queryFn: () => apiFetch<{ data: Array<{ status: string }> }>(`/v1/webhook-sources?programId=${encodeURIComponent(program!.id)}`),
+  });
+  const billingConnected =
+    (webhookSourcesQuery.data?.data ?? []).some((s) => s.status === "active") ||
+    (connectorsQuery.data?.data ?? []).some((c) => !c.awaitingSecret && (c.status ?? "active") === "active");
   const payoutsConfigured = pc?.payoutsConfigured === true;
   const payoutsNote = pc && !pc.payoutsConfigured && pc.payoutsSetupNote ? pc.payoutsSetupNote : null;
 
@@ -672,6 +706,7 @@ export function OverviewTab({
     </span>
   );
 
+  const firstSaleEarned = (liveAllTimeQuery.data?.conversionsTotal ?? 0) > 0 && (liveAllTimeQuery.data?.totalCommissionsMinor ?? 0) > 0;
   const steps: SetupStep[] = [
     {
       id: "program",
@@ -691,7 +726,8 @@ export function OverviewTab({
         undefined,
         "Connect Stripe, Shopify or your app store, or add the tracking code to your site, so sales are credited.",
       ),
-      done: billingConnected || clicksSeen,
+      // Sales sent by the merchant's own server need neither: they show that it works.
+      done: billingConnected || clicksSeen || (liveAllTimeQuery.data?.conversionsTotal ?? 0) > 0,
       checking: connectorsQuery.isLoading || liveAllTimeQuery.isLoading,
       // Developers opens with the "Website tracking" card (tracking code + "Check installation").
       action: stepLink({ section: "developers" }, t("home.stepConnectBtn", undefined, "Connect"), { hash: WEBSITE_TRACKING_ANCHOR }),
@@ -701,8 +737,9 @@ export function OverviewTab({
       title: t("home.stepTestTitle", undefined, "Record a test order"),
       desc: t("home.stepTestDesc", undefined, "See a commission appear in test mode. No real money moves."),
       // Done only once a commission exists: a conversion that earned nothing hasn't shown the step works.
-      done: (testAllTimeQuery.data?.totalCommissionsMinor ?? 0) > 0,
-      checking: testAllTimeQuery.isLoading,
+      // A real sale that earned a commission shows it too.
+      done: (testAllTimeQuery.data?.totalCommissionsMinor ?? 0) > 0 || firstSaleEarned,
+      checking: testAllTimeQuery.isLoading || liveAllTimeQuery.isLoading,
       action: stepLink({ section: "conversions" }, t("home.stepTestBtn", undefined, "Record a test order"), {
         search: { env: "test" },
       }),
@@ -751,15 +788,34 @@ export function OverviewTab({
 
   // ---- Needs attention ----
   const rq = reviewQueueCounts(reviewQueueQuery.data);
-  const failedBatches = (batchesQuery.data?.data ?? []).filter((b) => b.status === "failed").length;
   const attention: Array<{
     id: string;
     count: number;
     label: string;
     to: ConsoleTarget;
     search?: Record<string, string>;
+    hash?: string;
     tone?: "err";
+    /** Something is wrong rather than waiting: a sign instead of a number. */
+    alert?: boolean;
   }> = [
+    ...(reviewQueueQuery.data?.trackingIssues ?? []).map((issue) => ({
+      id: issue.kind,
+      count: issue.count ?? 1,
+      label:
+        issue.kind === "clicks_silent"
+          ? t("home.attnClicksSilent", { date: formatDate(issue.lastAt) }, "No partner clicks since {{date}}. Check your website tracking.")
+          : issue.kind === "sales_silent"
+            ? t("home.attnSalesSilent", { date: formatDate(issue.lastAt) }, "No partner sales since {{date}}. Check your store connection.")
+            : issue.kind === "webhooks_not_processed"
+              ? t("home.attnWebhooksNotProcessed", { count: issue.count ?? 0 }, "{{count|Webhook that couldn't be processed|Webhooks that couldn't be processed}}")
+              : t("home.attnSalesNotRecorded", { count: issue.count ?? 0 }, "{{count|Sale that wasn't recorded|Sales that weren't recorded}}"),
+      to: { section: "developers" as const },
+      search: issue.kind === "sales_not_recorded" ? { events: "problems" } : undefined,
+      hash: issue.kind === "clicks_silent" ? WEBSITE_TRACKING_ANCHOR : issue.kind === "sales_not_recorded" ? "recent-events" : issue.kind === "webhooks_not_processed" ? "webhook-sources" : undefined,
+      tone: "err" as const,
+      alert: issue.kind === "clicks_silent" || issue.kind === "sales_silent",
+    })),
     ...(rbac.canReadConversions
       ? [
           {
@@ -778,14 +834,21 @@ export function OverviewTab({
             count: rq.payoutRequests,
             label: t("home.attnPayoutRequests", { count: rq.payoutRequests }, "Payout requests to approve"),
             to: { section: "ledger" as const },
-            search: { status: "requested" },
+            search: { view: "requests" },
+          },
+          {
+            id: "open-payout-runs",
+            count: rq.openPayoutRuns,
+            label: t("openRuns.title", { count: rq.openPayoutRuns }, "{{count|Payout run waiting for you|Payout runs waiting for you}}"),
+            to: { section: "ledger" as const },
+            search: { view: "ready" },
           },
           {
             id: "failed-payouts",
-            count: failedBatches,
-            label: t("home.attnFailedPayouts", { count: failedBatches }, "Failed payouts"),
+            count: rq.failedPayouts,
+            label: t("home.attnFailedPayouts", { count: rq.failedPayouts }, "Failed payouts"),
             to: { section: "ledger" as const },
-            search: { batchStatus: "failed" },
+            search: { view: "ready" },
             tone: "err" as const,
           },
         ]
@@ -797,8 +860,20 @@ export function OverviewTab({
       to: { section: "partners" },
       search: { status: "pending" },
     },
+    {
+      id: "posts",
+      count: rq.deliverables,
+      label: t("home.attnPosts", { count: rq.deliverables }, "Partner posts to approve"),
+      to: { section: "partners", partnersView: "campaigns" },
+    },
+    {
+      id: "deals",
+      count: rq.deals,
+      label: t("home.attnDeals", { count: rq.deals }, "Business deals to approve"),
+      to: { section: "partners", partnersView: "vip" },
+    },
   ];
-  const attentionLoading = reviewQueueQuery.isLoading || (rbac.canReadLedger && batchesQuery.isLoading);
+  const attentionLoading = reviewQueueQuery.isLoading;
   const attentionOpen = attention.filter((a) => a.count > 0);
 
   // ---- Developer details (tracking code, widget, readiness) ----
@@ -844,7 +919,7 @@ export function OverviewTab({
   const [verifying, setVerifying] = useState(false);
   const [readiness, setReadiness] = useState<Array<{ id: string; ok: boolean | null; text: string }> | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
-  const [liveEvents, setLiveEvents] = useState<Array<{ id: string; type: string; summary: string; timestamp: number }>>([]);
+  const [liveEvents, setLiveEvents] = useState<Array<ActivityEvent & { id: string; timestamp: number }>>([]);
 
   useEffect(() => {
     setLiveEvents([]);
@@ -859,7 +934,7 @@ export function OverviewTab({
     let cancelled = false;
     let failures = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    type RawLiveEvent = { id?: string; type?: string; envMode?: string; programId?: string; summary?: string; timestamp?: number };
+    type RawLiveEvent = { id?: string; type?: string; envMode?: string; programId?: string; summary?: string; timestamp?: number; payload?: ActivityEvent["payload"] };
     const activeEnv = apiCtx.envMode || "live";
     const matchesScope = (e: { programId?: string; envMode?: string }) =>
       (!program?.id || !e.programId || e.programId === program.id) && (!e.envMode || e.envMode === activeEnv);
@@ -868,9 +943,22 @@ export function OverviewTab({
       type: e.type ?? "event",
       envMode: e.envMode,
       summary: e.summary ?? "",
+      payload: e.payload ?? null,
       timestamp: e.timestamp ?? Date.now(),
       programId: e.programId,
     });
+    // Something new also changes the figures and the to-dos on this page. A busy moment refreshes them once.
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const arrived = (item: ReturnType<typeof normalizeEvent>) => {
+      setLiveEvents((prev) => [item, ...prev.slice(0, 14)]);
+      if (item.type === "click.recorded") return;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: ["analytics-overview"] });
+        void qc.invalidateQueries({ queryKey: ["review-queue"] });
+        void qc.invalidateQueries({ queryKey: ["program-figures"] });
+      }, 3_000);
+    };
     const connect = async () => {
       // A token never goes in the address: trade it for a one-minute, single-use ticket first.
       // (A cookie session needs neither.)
@@ -900,10 +988,10 @@ export function OverviewTab({
             setLiveEvents(parsed.events.map(normalizeEvent).filter((e) => e.summary && matchesScope(e)).slice(0, 15));
           } else if (parsed.kind === "event" && parsed.event?.summary) {
             const item = normalizeEvent(parsed.event);
-            if (matchesScope(item)) setLiveEvents((prev) => [item, ...prev.slice(0, 14)]);
+            if (matchesScope(item)) arrived(item);
           } else if (parsed.summary) {
             const item = normalizeEvent(parsed);
-            if (matchesScope(item)) setLiveEvents((prev) => [item, ...prev.slice(0, 14)]);
+            if (matchesScope(item)) arrived(item);
           }
         } catch {}
       };
@@ -919,6 +1007,7 @@ export function OverviewTab({
     return () => {
       cancelled = true;
       clearTimeout(retryTimer);
+      clearTimeout(refreshTimer);
       try {
         ws?.close();
       } catch {}
@@ -995,7 +1084,6 @@ export function OverviewTab({
   const currency = program?.currency ?? "USD";
   const kpiLoading = overviewQuery.isLoading || (programsLoading && !program);
   const kpi = (value: string | number | undefined) => (kpiLoading || overviewQuery.isError || value === undefined ? "—" : value);
-  const humanizeEventType = (type: string) => type.replace(/[._]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
   return (
     <div className="of-stack">
@@ -1102,6 +1190,14 @@ export function OverviewTab({
             <div className="of-hp-attention" aria-busy={attentionLoading || undefined} data-testid="needs-attention">
               {attentionLoading ? (
                 <div className="of-hp-allclear">{t("console.checking", undefined, "Checking...")}</div>
+              ) : reviewQueueQuery.isError ? (
+                <div className="of-hp-allclear" role="alert">
+                  <AlertTriangle size={16} color="var(--err)" aria-hidden />
+                  {t("home.attentionError", undefined, "We couldn't check what needs you.")}
+                  <button type="button" className="of-btn of-btn-sm" onClick={() => void reviewQueueQuery.refetch()}>
+                    {t("console.retry", undefined, "Try again")}
+                  </button>
+                </div>
               ) : attentionOpen.length === 0 ? (
                 <div className="of-hp-allclear">
                   <CheckCircle2 size={16} color="var(--brand)" aria-hidden />
@@ -1113,11 +1209,12 @@ export function OverviewTab({
                     key={a.id}
                     to={a.to}
                     search={a.search}
+                    hash={a.hash}
                     className="of-hp-attention-item"
                     data-tone={a.tone}
                     data-attention={a.id}
                   >
-                    <span className="of-hp-attention-count">{a.count >= 50 ? "50+" : a.count}</span>
+                    <span className="of-hp-attention-count">{a.alert ? <AlertTriangle size={14} aria-hidden /> : a.count >= 50 ? "50+" : a.count}</span>
                     <span className="of-hp-attention-label">{a.label}</span>
                     <ChevronRight size={15} aria-hidden style={{ marginInlineStart: "auto" }} />
                   </ConsolePathLink>
@@ -1132,6 +1229,12 @@ export function OverviewTab({
               <h2 style={{ margin: 0, fontSize: 16 }}>{t("ux.trendTitle")}</h2>
               <span className="of-muted" style={{ fontSize: 12.5 }}>
                 {t("ux.trendSubtitle")}
+                {ov?.previous && (
+                  <>
+                    {" "}
+                    {t("home.compareNote", { from: formatDate(ov.previous.fromMs), to: formatDate(ov.previous.toMs) }, "Changes compare with {{from}} – {{to}}, the same length of time just before.")}
+                  </>
+                )}
               </span>
             </div>
             <DateRangePickerPill
@@ -1172,6 +1275,7 @@ export function OverviewTab({
               <div className="of-kpi-sub">
                 {t("console.kpiGrossPrefix")}: {kpi(ov ? formatMoney(ov.grossRevenueMinor ?? 0, currency) : undefined)}
               </div>
+              <PeriodChange now={ov?.netRevenueMinor} before={ov?.previous?.netRevenueMinor} show={(n) => formatMoney(n, currency)} t={t} locale={intlLocale} goodWhenUp />
             </div>
             <div className="of-card">
               <div className="of-kpi-label">
@@ -1181,6 +1285,7 @@ export function OverviewTab({
               <div className="of-kpi-sub">
                 {t("console.kpiClicksTrackedPlain", { clicks: kpi(ov ? (ov.clicksTotal ?? 0).toLocaleString(intlLocale) : undefined) }, "{{clicks}} clicks tracked")}
               </div>
+              <PeriodChange now={ov?.conversionsTotal} before={ov?.previous?.conversionsTotal} show={(n) => n.toLocaleString(intlLocale)} t={t} locale={intlLocale} goodWhenUp />
             </div>
             <div className="of-card">
               <div className="of-kpi-label">
@@ -1196,7 +1301,10 @@ export function OverviewTab({
               <div className="of-kpi-val">
                 {rbac.canReadLedger ? kpi(ov ? formatMoney(ov.totalCommissionsMinor ?? 0, currency) : undefined) : "—"}
               </div>
-              <div className="of-kpi-sub">{t("home.kpiCommissionsSub", undefined, "Owed to partners for this period")}</div>
+              <div className="of-kpi-sub">{t("home.kpiCommissionsSub", undefined, "Paid and unpaid, for this period")}</div>
+              {rbac.canReadLedger && (
+                <PeriodChange now={ov?.totalCommissionsMinor} before={ov?.previous?.totalCommissionsMinor} show={(n) => formatMoney(n, currency)} t={t} locale={intlLocale} />
+              )}
             </div>
           </div>
 
@@ -1241,18 +1349,24 @@ export function OverviewTab({
                 {t("console.liveFeedEmpty")}
               </p>
             ) : (
-              <ul className="of-stack" style={{ gap: 6, maxHeight: 160, overflowY: "auto", margin: 0, padding: 0, listStyle: "none" }}>
-                {liveEvents.map((ev) => (
-                  <li key={ev.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12.5 }}>
-                    <span>
-                      <span className="of-badge of-badge-brand" style={{ marginInlineEnd: 6 }}>
-                        {humanizeEventType(ev.type)}
+              <ul className="of-stack" style={{ gap: 6, maxHeight: 240, overflowY: "auto", margin: 0, padding: 0, listStyle: "none" }}>
+                {liveEvents.map((ev) => {
+                  const line = describeActivity(ev, t, formatMoney);
+                  return (
+                    <li key={ev.id} className="of-row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "nowrap", fontSize: 13 }}>
+                      {line.to ? (
+                        <ConsolePathLink to={{ section: line.to.section }} search={line.to.search}>
+                          {line.text}
+                        </ConsolePathLink>
+                      ) : (
+                        <span>{line.text}</span>
+                      )}
+                      <span className="of-muted" style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
+                        {activityTime(ev.timestamp, intlLocale)}
                       </span>
-                      {ev.summary}
-                    </span>
-                    <span className="of-muted">{new Date(ev.timestamp).toLocaleTimeString(intlLocale, { hour: "2-digit", minute: "2-digit" })}</span>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -1470,6 +1584,9 @@ export function CreateProgramForm({
         cookieWindowDays: 30,
         holdWindowDays: 30,
         autoApproveAffiliates: true,
+        // All in one request: a program never exists with another reward than the one chosen here.
+        defaultCalcType: rewardType === "flat" ? "flat" : "percentage",
+        defaultFlatAmountMinor: rewardType === "flat" ? flatMinor : 0,
         defaultRateBps: rewardType === "percent" ? rateBps : 0,
         autoIssueCouponOnApprove: issueCoupons,
         buyerDiscountPercent: buyerPercent,
@@ -1503,20 +1620,6 @@ export function CreateProgramForm({
             if ((err as { status?: number }).status !== 409) throw err;
             res = await createWithSlug(`${base.slice(0, 42)}-${Math.random().toString(36).slice(2, 6)}`);
           }
-          // A template sends the fixed reward with the program; a blank program sets it afterwards.
-          if (rewardType === "flat" && !template) {
-            if (res.defaultRuleId) {
-              await apiFetch(`/v1/programs/${res.data.id}/commission-rules/${res.defaultRuleId}`, {
-                method: "PATCH",
-                body: JSON.stringify({ calcType: "flat", flatAmountMinor: flatMinor, initialRateBps: 0 }),
-              });
-            } else {
-              notify(
-                t("programsPage.flatNotSaved", undefined, "Program created, but the fixed reward wasn't saved. Set it under Reward."),
-                "error",
-              );
-            }
-          }
           notify(t("console.programCreated", { name: res.data.name, currency: res.data.currency }, "Created \"{{name}}\" ({{currency}})."));
           onCreated(res.data);
         } catch (err) {
@@ -1529,12 +1632,6 @@ export function CreateProgramForm({
       <h2 id={`${uid}-title`} style={{ margin: 0, fontSize: 18 }}>
         {t("programsPage.createTitle", undefined, "Create a program")}
       </h2>
-      <ProgramTemplatePicker
-        templates={templatesQuery.data?.data ?? []}
-        selectedId={template?.id ?? null}
-        onSelect={selectTemplate}
-        disabled={!canWrite}
-      />
       <div className="of-field">
         <label className="of-label" htmlFor={nameId}>
           {t("console.programNameLabel", undefined, "Program name")}
@@ -1588,6 +1685,13 @@ export function CreateProgramForm({
           </span>
         )}
       </div>
+      {/* After what every program needs: a template only fills in the reward and rules below. */}
+      <ProgramTemplatePicker
+        templates={templatesQuery.data?.data ?? []}
+        selectedId={template?.id ?? null}
+        onSelect={selectTemplate}
+        disabled={!canWrite}
+      />
       <fieldset className="of-field" style={{ border: "none", margin: 0, padding: 0 }}>
         <legend className="of-label">{t("programsPage.rewardLabel", undefined, "Partners earn")}</legend>
         <div className="of-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -2058,8 +2162,12 @@ export function ProgramsTab({
   const errors: Partial<Record<keyof ProgramForm | "capMonths", string | null>> = form
     ? {
         name: form.name.trim() ? null : t("programsPage.nameRequired", undefined, "Enter a program name."),
-        landingUrl:
-          form.landingUrl.trim() && !/^https?:\/\/\S+\.\S+/i.test(normalizeHttpUrl(form.landingUrl))
+        // Only said about a website you take away; an old program without one can still save its other fields.
+        landingUrl: !form.landingUrl.trim()
+          ? baseline?.landingUrl
+            ? t("programsPage.urlRequired", undefined, "Enter your website address.")
+            : null
+          : !/^https?:\/\/\S+\.\S+/i.test(normalizeHttpUrl(form.landingUrl))
             ? t("programsPage.urlInvalid", undefined, "Enter a full website address, like https://yourbrand.com")
             : null,
         cookieDays: wholeNumberError(form.cookieDays, 1, 730),
@@ -2097,6 +2205,19 @@ export function ProgramsTab({
         JSON.stringify(commissionLimitsBody(rewardBaseline.limits, rewardLimitContext(rewardBaseline))));
   const dirtySections = (["basics", "rules", "terms", "advanced"] as SectionKey[]).filter(sectionDirty);
   const anyDirty = dirtySections.length > 0 || rewardDirty;
+  // Switching to another program, mode or page would drop what was typed: ask first.
+  useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      const at = (l: { pathname: string; search: unknown }) => {
+        const q = (l.search ?? {}) as Record<string, unknown>;
+        return [l.pathname, q.program ?? "", q.env ?? "", q.org ?? ""].join("|");
+      };
+      if (!anyDirty || at(current) === at(next)) return false;
+      return !window.confirm(t("programsPage.leaveUnsaved", undefined, "Leave without saving? Your changes to this program will be lost."));
+    },
+    enableBeforeUnload: () => anyDirty,
+    disabled: !anyDirty,
+  });
 
   const errorFor = (k: keyof ProgramForm | "capMonths") => errors[k] ?? null;
   const fieldErrorProps = (k: keyof ProgramForm | "capMonths", helpId?: string) => {
@@ -2170,6 +2291,9 @@ export function ProgramsTab({
         }
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["programs"] }),
+          // The smallest payout is part of these settings.
+          qc.invalidateQueries({ queryKey: ["payout-config"] }),
+          qc.invalidateQueries({ queryKey: ["payout-readiness"] }),
           includeReward ? qc.invalidateQueries({ queryKey: ["comm-rules"] }) : Promise.resolve(),
         ]);
         notify(t("console.programSaved", undefined, "Program settings saved."));
@@ -2497,9 +2621,19 @@ export function ProgramsTab({
               </div>
             )}
             {justCreatedId === selectedProgram.id && (
+              <div className="of-stack" style={{ gap: 8 }} data-testid="program-created-next">
               <p role="status" className="of-badge of-badge-ok" style={{ margin: 0, alignSelf: "flex-start", whiteSpace: "normal" }}>
                 {t("programsPage.createdNote", undefined, "Your program is ready. We filled in common defaults; change anything below.")}
               </p>
+                <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <ConsolePathLink to={{ section: "developers" }} hash={WEBSITE_TRACKING_ANCHOR} className="of-btn of-btn-primary of-btn-sm">
+                    {t("programsPage.nextTracking", undefined, "Next: connect this website")}
+                  </ConsolePathLink>
+                  <ConsolePathLink to={{ section: "partners" }} hash="invite" className="of-btn of-btn-sm">
+                    {t("home.stepPartnerBtn", undefined, "Invite a partner")}
+                  </ConsolePathLink>
+                </div>
+              </div>
             )}
             <dl className="of-hp-summary" data-testid="program-summary">
               <div>

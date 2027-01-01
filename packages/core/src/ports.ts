@@ -197,6 +197,11 @@ export interface EmailDeliveryPort {
    * the workspace's team lives outside the data-plane database (Cloud keeps it in the control plane).
    */
   resolveMerchantAlertEmail?(orgId: string): Promise<string | null>;
+  /**
+   * Optional: everyone on the team who works on this program's partners (owner first). Applications, held orders
+   * and partner messages go to each of them, minus the emails they turned off. Empty falls back to the address above.
+   */
+  resolveProgramAlertEmails?(orgId: string, programId: string): Promise<string[]>;
   /** Optional: origin of the merchant console when it differs from the API/portal host. */
   merchantConsoleOrigin?: string;
   /**
@@ -287,6 +292,14 @@ export interface StripeAppPayoutCredential {
   message?: string;
 }
 
+/** A tax form a partner keeps in an account the host runs (OpenFiliate Cloud: their Creator Passport). */
+export interface LinkedTaxForm {
+  status: string;
+  formType: string | null;
+  countryCode: string | null;
+  expiresAt: number | null;
+}
+
 export interface PayoutExecutionPort {
   readonly mode: "manual_export" | "self_managed_api" | "cloud_auto_payout";
   /**
@@ -295,6 +308,13 @@ export interface PayoutExecutionPort {
    * before anything is locked or invoiced, so a brand never funds a payout that can't be sent.
    */
   readonly platformRails?: readonly string[];
+  /**
+   * Optional: the tax forms partners keep in an account the host runs, by affiliate id. The host's own payouts
+   * accept them, so the list of who can be paid has to know them too.
+   */
+  linkedTaxForms?(
+    partners: Array<{ affiliateId: string; creatorPassportId: string | null; email: string; emailVerified: boolean }>,
+  ): Promise<Map<string, LinkedTaxForm>>;
   /**
    * Optional (OpenFiliate Cloud): the brand's Stripe App credential for a program, for the batch or
    * partner's environment. `withToken: false` only reports the status and never returns a token.
@@ -312,7 +332,7 @@ export interface PayoutExecutionPort {
     requireVerifiedTaxForm?: boolean;
     usTaxThresholdUsdMinor?: number;
     requireUpfrontFunding?: boolean;
-    /** The mode the API already decided (incl. plan fallback) — used when no payout setup is saved. */
+    /** The mode recorded on the run (setup and plan already considered). Cloud's cell refuses a run without one. */
     executionMode?: "cloud_auto_payout" | "self_managed_api" | "manual_export";
     /** The batch's environment. A test batch never moves real money, funding or brand credit. */
     envMode?: "live" | "test";

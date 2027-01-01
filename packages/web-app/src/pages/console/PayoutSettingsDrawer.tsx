@@ -530,6 +530,15 @@ export function PayoutSettingsDrawer({
         {ownProvider && (
           <div className="of-stack" style={{ gap: 6 }}>
             {providerFields(ownProvider, true)}
+            {otherProviders.some((p) => isConnected(cfg, p)) && (
+              <p className="ofp-hint">
+                {t(
+                  "payoutsUi.alsoConnected",
+                  { accounts: otherProviders.filter((p) => isConnected(cfg, p)).map((p) => choices.find((c) => c.id === p)?.title ?? p).join(", ") },
+                  "Also connected: {{accounts}}. Each partner is paid through the method they picked, so all of these are used.",
+                )}
+              </p>
+            )}
             {errors.credential ? (
               <p id={fid("cred-error")} className="ofp-field-error" role="alert">
                 {errors.credential}
@@ -620,7 +629,7 @@ export function PayoutSettingsDrawer({
 
         <details className="ofp-advanced">
           <summary>{t("payoutsUi.advanced", undefined, "Advanced")}</summary>
-          <div className="of-stack" style={{ gap: 16 }}>
+          <div className="ofp-advanced-body" style={{ gap: 16 }}>
             <div className="of-field">
               <label className="of-row" style={{ gap: 8, cursor: "pointer", alignItems: "flex-start" }}>
                 <input

@@ -67,6 +67,11 @@ export interface AuthenticatedActor {
   envMode?: "live" | "test";
   programId?: string | null;
   /**
+   * For someone who may use several programs, but not all: every one they have (`programId` is the one this request
+   * is about). Lists of programs answer for all of them. Null or absent: no such limit.
+   */
+  programIds?: string[] | null;
+  /**
    * Groups a credential's event streams for the per-credential cap when `actorId` changes with
    * every refresh (OAuth: the authorizing subject + client). Defaults to `actorType:actorId`.
    */
@@ -109,7 +114,8 @@ export function isLocalDevRequestHost(request: Request): boolean {
 
 export type ExternalAuthResult =
   | { status: "authenticated"; actor: AuthenticatedActor }
-  | { status: "unauthenticated"; code: string; message: string }
+  /** `httpStatus` 403: the sign-in is fine, but it doesn't reach what the request asks for. */
+  | { status: "unauthenticated"; code: string; message: string; httpStatus?: 403 }
   | { status: "not_applicable" };
 
 export function readCookieValue(request: Request, name: string): string | null {
@@ -378,7 +384,7 @@ async function authenticateMerchantRequestCore(opts: MerchantAuthOptions): Promi
     if (extRes.status === "unauthenticated") {
       return {
         ok: false,
-        status: 401,
+        status: extRes.httpStatus ?? 401,
         code: extRes.code,
         message: extRes.message,
       };

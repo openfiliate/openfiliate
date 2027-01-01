@@ -117,6 +117,8 @@ export interface PortalPayoutRequestInput {
   requested_at: number;
   payout_item_id?: string | null;
   failure_reason?: string | null;
+  /** What the brand wrote when it declined the request. */
+  note?: string | null;
   net_amount_minor?: number | null;
   tax_withheld_minor?: number | null;
   display_status?: string | null;
@@ -217,7 +219,7 @@ export function mergePortalPayoutHistory(
       payoutItemId: linked?.id ?? pr.payout_item_id ?? null,
       netAmountMinor,
       taxWithheldMinor,
-      failureReason: cleanReason(linked?.failure_reason ?? pr.failure_reason),
+      failureReason: cleanReason(linked?.failure_reason ?? pr.failure_reason ?? (state === "rejected" ? pr.note : null)),
       canCancel: !linked && (rawRequestStatus === "requested" || rawRequestStatus === "held_missing_tax"),
       hasReceipt: state === "paid" && Boolean(linked?.id ?? pr.payout_item_id),
     });
@@ -330,7 +332,19 @@ export function isTaxProfileExpired(
   return typeof profile.expires_at === "number" && profile.expires_at > 0 && profile.expires_at <= nowMs;
 }
 
-export type PayoutApproveOutcome = "sent" | "processing" | "held_missing_tax" | "awaiting_funding" | "failed";
+/**
+ * What the brand reads for a run or a payment whose money waits for them. By hand, "draft" and "sent" only mean the
+ * payout was written down: nothing has moved until the brand pays it.
+ */
+export function shownRunStatus(run: { status: string; execution_mode: string }): string {
+  return run.status === "draft" || (run.status === "processing" && run.execution_mode === "manual_export") ? "awaiting_funding" : run.status;
+}
+
+export function shownPaymentStatus(itemStatus: string, run: { status: string; execution_mode: string } | null | undefined): string {
+  return run && (itemStatus === "locked" || itemStatus === "sent") && shownRunStatus(run) === "awaiting_funding" ? "awaiting_funding" : itemStatus;
+}
+
+export type PayoutApproveOutcome = "sent" | "to_pay" | "processing" | "held_missing_tax" | "awaiting_funding" | "failed";
 
 /**
  * What actually happened when a withdrawal request was approved, read from the approve response
@@ -362,6 +376,7 @@ export function classifyPayoutApproveResult(res: unknown): { outcome: PayoutAppr
   if (has("held_missing_tax")) outcome = "held_missing_tax";
   else if (has("failed_unlocked", "failed", "bounced")) outcome = "failed";
   else if (has("awaiting_funding", "waiting_for_funding")) outcome = "awaiting_funding";
+  else if (has("draft")) outcome = "to_pay";
   else if (has("settled", "paid", "completed", "sent")) outcome = "sent";
   else outcome = "processing";
   let reason = typeof reasonRaw === "string" && reasonRaw.trim() ? reasonRaw.trim() : null;

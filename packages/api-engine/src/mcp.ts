@@ -733,6 +733,7 @@ const MCP_TOOLS = [
           enum: ["approve", "reject"],
           description: "'approve' releases the fraud hold; 'reject' voids the conversion and claws back pending commission.",
         },
+        reason: { type: "string", description: "With 'reject': why, in a sentence the partner can read. They see it next to the commission." },
       },
       required: ["conversionId", "decision"],
     },
@@ -1927,9 +1928,9 @@ export async function handleMcpRequest(
       const rev = await db
         .prepare(
           `SELECT channel, COUNT(*) as conversions, COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
-                  COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor, COALESCE(SUM(net_basis_amount_minor), 0) as net_minor
+                  COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor, COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor
            FROM conversions
-           WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided')
+           WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided', 'clawed_back')
            GROUP BY channel`,
         )
         .bind(ctx.orgId, progSeg, ctx.envMode)
@@ -2090,10 +2091,10 @@ export async function handleMcpRequest(
       const byProgram = (
         await db
           .prepare(
-            `SELECT p.id, p.name, p.currency, COUNT(v.id) as sales, COALESCE(SUM(v.net_basis_amount_minor), 0) as net_minor
+            `SELECT p.id, p.name, p.currency, COUNT(v.id) as sales, COALESCE(SUM(MAX(0, v.net_basis_amount_minor - COALESCE(v.refunded_amount_minor, 0))), 0) as net_minor
              FROM programs p
              LEFT JOIN conversions v ON v.program_id = p.id AND v.org_id = p.org_id AND v.env_mode = ?
-               AND v.status NOT IN ('rejected', 'voided') AND v.created_at >= ?
+               AND v.status NOT IN ('rejected', 'voided', 'clawed_back') AND v.created_at >= ?
              WHERE p.org_id = ? AND (? IS NULL OR p.id = ?) AND (p.status != 'archived' OR p.id = ?)
              GROUP BY p.id ORDER BY sales DESC, p.created_at ASC LIMIT 50`,
           )
@@ -2323,9 +2324,9 @@ export async function handleMcpRequest(
         const rev = await db
           .prepare(
             `SELECT channel, COUNT(*) as conversions, COALESCE(SUM(gross_amount_minor), 0) as gross_minor,
-                    COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor, COALESCE(SUM(net_basis_amount_minor), 0) as net_minor
+                    COALESCE(SUM(store_fee_amount_minor), 0) as store_fee_minor, COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) as net_minor
              FROM conversions
-             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided')
+             WHERE org_id = ? AND program_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= COALESCE(?, ?, 0) AND created_at < COALESCE(?, ?, 9007199254740991)
              GROUP BY channel`,
           )
@@ -2728,16 +2729,15 @@ export async function handleMcpRequest(
         if (!prog) {
           throw new Error(`Program '${programId}' not found in workspace. Call list_programs({}) to find a valid programId.`);
         }
-        // Same minimum as the real payout run (payout settings override the program default).
-        const previewRail = await db
-          .prepare("SELECT auto_settle_threshold_minor FROM payout_rail_configs WHERE program_id = ?")
-          .bind(programId)
-          .first<{ auto_settle_threshold_minor: number | null }>()
-          .catch(() => null);
-        const previewMinPayout = previewRail?.auto_settle_threshold_minor ?? prog.min_payout_minor ?? 5000;
-        const eligibleAll = await service
-          .getLedgerDO(ctx.orgId, programId, ctx.envMode)
-          .listEligiblePayables(previewMinPayout, prog?.currency ?? "USD");
+        // The same answer the console shows: who a run pays, and what holds the others back.
+        const readiness = await service.payoutReadiness(db, ctx, { id: programId, currency: prog.currency, min_payout_minor: prog.min_payout_minor });
+        const previewMinPayout = readiness.settings.minPayoutMinor;
+        const eligibleAll = readiness.rows
+          .filter((r) => r.reasons.length === 0)
+          .map((r) => ({ affiliateId: r.affiliateId, displayName: r.displayName, payableMinor: r.amountMinor }));
+        const heldAll = readiness.rows
+          .filter((r) => r.reasons.length > 0)
+          .map((r) => ({ affiliateId: r.affiliateId, displayName: r.displayName, payableMinor: r.payableMinor, reasons: r.reasons }));
         // Bounded output: totals cover everyone; the partner list is capped and says so.
         const PREVIEW_CAP = 100;
         const eligible = eligibleAll.slice(0, PREVIEW_CAP);
@@ -2760,9 +2760,11 @@ export async function handleMcpRequest(
           eligibleTotalMinor,
           eligible,
           truncated: eligibleAll.length > PREVIEW_CAP,
+          heldPartnerCount: heldAll.length,
+          held: heldAll.slice(0, PREVIEW_CAP),
           pendingWithdrawalRequests: pendingRequests.slice(0, PREVIEW_CAP),
           pendingWithdrawalRequestsTruncated: pendingRequests.length > PREVIEW_CAP,
-          note: "Partners missing a required tax form are held automatically when the payout actually runs, so the real run can pay fewer partners than this preview.",
+          note: "Every rule is checked again when the payout runs, so a partner can still drop out if something changed since this preview.",
         };
       } else if (toolName === "create_creator_campaign") {
         if (ports) {
@@ -2916,7 +2918,13 @@ export async function handleMcpRequest(
           throw new Error(`decision must be exactly "approve" or "reject" (received ${JSON.stringify(args.decision ?? null)}). Nothing was changed.`);
         }
         const decision = args.decision;
-        const reviewResult = await service.reviewFlaggedConversion(db, ctx, String(args.conversionId), decision);
+        const reviewResult = await service.reviewFlaggedConversion(
+          db,
+          ctx,
+          String(args.conversionId),
+          decision,
+          typeof args.reason === "string" ? args.reason.trim().slice(0, 500) : null,
+        );
         if (!reviewResult.reviewed) {
           throw new Error(
             `Conversion '${String(args.conversionId)}' is not held for review (status: ${reviewResult.status}). Nothing was changed.`,

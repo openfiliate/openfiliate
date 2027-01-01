@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "此链接已过期",
     "optOutExpiredBody": "请打开合作伙伴门户，在“账户”中更改邮件设置。",
     "optOutUnavailableTitle": "链接不可用",
-    "optOutUnavailableBody": "目前无法更改邮件设置，请稍后再试。"
+    "optOutUnavailableBody": "目前无法更改邮件设置，请稍后再试。",
+    "merchantPayoutsSubject": "{{program}} 有付款等待你处理",
+    "merchantPayoutsTitle": "合作伙伴正在等待收款",
+    "merchantPayoutsRuns": "{{count}} 个付款批次待付款（{{amount}}）。请转账后将批次标记为已付款，合作伙伴会收到收据。",
+    "merchantPayoutsRequests": "{{count}} 个提现申请待批准或拒绝（{{amount}}）。",
+    "merchantPayoutsCta": "打开付款页面"
   },
   "errors": {
     "unauthorized": "请先登录后再访问此资源。",

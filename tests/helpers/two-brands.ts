@@ -3,7 +3,7 @@
  * websites has. Runs the real engine on an in-memory D1. Test files must mock `cloudflare:workers` first.
  */
 import { signPayloadToken } from "../../packages/core/src/index.js";
-import { CouponCoordinatorDO } from "../../packages/durable-objects/src/index.js";
+import { CouponCoordinatorDO, ProgramLedgerDO } from "../../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../../packages/db/src/index.js";
 import { createDoSqlCtx, createMemoryD1 } from "./access-matrix.js";
 
@@ -18,16 +18,23 @@ export const API = "https://aff.acme.io";
 /** A domain the owner gave to Beta alone. */
 export const BETA_LINKS = "https://go.beta.example";
 
-export async function twoBrands(opts: { betaCurrency?: string; single?: boolean } = {}) {
+export async function twoBrands(opts: { betaCurrency?: string; single?: boolean; /** The workspace keeps its programs separate. */ separate?: boolean; /** Real ledgers, one per program, instead of an empty stand-in. */ realLedger?: boolean } = {}) {
   const { createOpenFiliateApp } = await import("../../packages/api-engine/src/index.js");
   const { createSingleTenantPorts } = await import("../../apps/self-host/src/index.js");
   const { db, sq } = createMemoryD1() as ReturnType<typeof createMemoryD1> & { sq: any };
   await applyDataPlaneSchema(db);
   const wrapDo = (stub: unknown) => ({ idFromName: (n: string) => ({ toString: () => n }), get: () => stub, getByName: () => stub }) as never;
+  const ledgers = new Map<string, unknown>();
+  const ledgerOf = (name: string) => {
+    if (!ledgers.has(name)) ledgers.set(name, new ProgramLedgerDO(createDoSqlCtx() as never, { DB: db } as never));
+    return ledgers.get(name);
+  };
+  /** What the console's "Recent activity" was told, oldest first. */
+  const feed: J[] = [];
   const secret = "two_brands_secret_with_32_bytes_min!!";
   const env = {
     DB: db,
-    LEDGER_DO: wrapDo({
+    LEDGER_DO: opts.realLedger ? ({ idFromName: (n: string) => n, get: ledgerOf, getByName: ledgerOf } as never) : wrapDo({
       postTransaction: async () => ({ seq: 1, txId: "jtx", duplicate: false }),
       flushOutboxToD1: async () => 1,
       getAffiliateBalance: async (_a: string, currency: string) => ({ currency, pendingMinor: 0, payableMinor: 0, lockedMinor: 0, lifetimePaidMinor: 0, lastSeq: 1 }),
@@ -35,7 +42,7 @@ export async function twoBrands(opts: { betaCurrency?: string; single?: boolean 
       listEligiblePayables: async () => [],
     }),
     COUPON_DO: wrapDo(new CouponCoordinatorDO(createDoSqlCtx() as never, {} as never)),
-    LIVE_DO: wrapDo({ broadcastEvent: async () => {} }),
+    LIVE_DO: wrapDo({ broadcastEvent: async (event: J) => void feed.push(event) }),
     SIGNING_SECRET: secret,
   };
   const ids = { alpha: "", beta: "" };
@@ -43,6 +50,7 @@ export async function twoBrands(opts: { betaCurrency?: string; single?: boolean 
     getBindings: () => env as never,
     getPorts: () => createSingleTenantPorts(env as never),
     autoInitSchema: false,
+    programsKeptSeparate: async () => opts.separate === true,
     resolveGatewayDomainContext: async (req: Request) => (req.url.startsWith(BETA_LINKS) ? { domainProgramId: ids.beta } : null),
   } as never);
   const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -68,6 +76,8 @@ export async function twoBrands(opts: { betaCurrency?: string; single?: boolean 
     ok(await call("POST", "/v1/programs", { name, primaryLandingUrl: site, currency }), `program ${name}`).data.id as string;
   ids.alpha = await program("Alpha", "https://alpha.example", "USD");
   if (!opts.single) ids.beta = await program("Beta", "https://beta.example", opts.betaCurrency ?? "USD");
+  // Lists go by age: both can be made within the same millisecond, so say which one is older.
+  sq.prepare("UPDATE programs SET created_at = created_at - 1000 WHERE id = ?").run(ids.alpha);
 
   const partner = async (programId: string, handle: string, email = `${handle}@${programId}.example`) => {
     const r = ok(await call("POST", "/v1/affiliates", { programId, email, displayName: handle, referralHandle: handle, autoApprove: true }), `partner ${handle}`);
@@ -83,5 +93,5 @@ export async function twoBrands(opts: { betaCurrency?: string; single?: boolean 
       .prepare("INSERT INTO coupons (id, org_id, program_id, affiliate_id, code, status, new_customers_only, created_at, updated_at) VALUES (?, 'org_default', ?, ?, ?, 'active', 0, ?, ?)")
       .bind(`cpn_${programId.slice(-6)}_${code}`, programId, affiliateId, code, now, now)
       .run();
-  return { ...ids, db, sq, app, raw, call, owner, partner, key, oldCoupon, ok };
+  return { ...ids, feed, env, db, sq, app, raw, call, owner, partner, key, oldCoupon, ok };
 }

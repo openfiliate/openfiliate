@@ -131,6 +131,13 @@ export const OPENAPI_RESOURCE_SCHEMAS: Record<string, Schema> = {
       status: str("For example `pending`, `approved`, `held`, `rejected`, `refunded`."),
       risk_score: int("Fraud score 0-100."),
       matures_at: nullable(ms("Commission becomes payable")),
+      partner_name: nullable(str("The partner's name.")),
+      partner_handle: nullable(str("The partner's referral handle.")),
+      attribution_method: nullable(
+        str("How the customer was credited to the partner. `partner_name`: the order was sent with the partner's handle, without a click.", {
+          enum: ["link_click", "partner_name", "web_coupon", "mobile_coupon", "apple_offer_code", "manual_api", "deal_registration", null],
+        }),
+      ),
       created_at: ms("Recorded"),
     },
     required: ["id", "program_id", "external_order_id", "gross_amount_minor", "base_currency", "status", "created_at"],
@@ -150,6 +157,13 @@ export const OPENAPI_RESOURCE_SCHEMAS: Record<string, Schema> = {
       amount_minor: minor("Current amount (after refunds)"),
       original_amount_minor: minor("Amount when first booked"),
       status: str("For example `pending`, `payable`, `paid`, `reversed`."),
+      partner_name: nullable(str("The partner's name.")),
+      partner_handle: nullable(str("The partner's referral handle.")),
+      external_order_id: nullable(str("Order number of the sale it was earned on.")),
+      reversal_code: nullable(
+        str("Why it was reduced or cancelled.", { enum: ["refund", "chargeback", "rejected", "partner_removed", "bonus_lost", "reassigned", null] }),
+      ),
+      reversal_note: nullable(str("The reason a person wrote when rejecting it. The partner sees it.")),
       payout_item_id: nullable(str("Payout that paid it.")),
       matures_at: nullable(ms("Becomes payable")),
       created_at: ms("Booked"),

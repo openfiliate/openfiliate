@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "Este enlace ha caducado",
     "optOutExpiredBody": "Abre tu portal de socios y cambia tus ajustes de correo en Cuenta.",
     "optOutUnavailableTitle": "Enlace no disponible",
-    "optOutUnavailableBody": "Ahora mismo no se pueden cambiar los ajustes de correo. Inténtalo de nuevo más tarde."
+    "optOutUnavailableBody": "Ahora mismo no se pueden cambiar los ajustes de correo. Inténtalo de nuevo más tarde.",
+    "merchantPayoutsSubject": "Hay pagos que te esperan en {{program}}",
+    "merchantPayoutsTitle": "Tus socios esperan su dinero",
+    "merchantPayoutsRuns": "{{count}} {{count|lote de pagos|lotes de pagos}} por pagar ({{amount}}). Envía el dinero y marca {{count|el lote|los lotes}} como {{count|pagado|pagados}} para que tus socios reciban su recibo.",
+    "merchantPayoutsRequests": "{{count}} {{count|solicitud|solicitudes}} de retiro por aprobar o rechazar ({{amount}}).",
+    "merchantPayoutsCta": "Abrir pagos"
   },
   "errors": {
     "unauthorized": "Debes iniciar sesión para acceder a este recurso.",

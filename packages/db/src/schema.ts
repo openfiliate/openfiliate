@@ -295,7 +295,9 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     ledger_tx_id TEXT NOT NULL,
     matures_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    reversal_code TEXT,
+    reversal_note TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_commissions_payable ON commissions(org_id, program_id, env_mode, affiliate_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_commissions_pending_matures ON commissions(status, matures_at) WHERE status = 'pending'`,
@@ -424,7 +426,9 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     action_type TEXT NOT NULL CHECK (action_type IN ('send_email', 'provision_coupon', 'fire_webhook', 'move_group', 'slack_notify')),
     action_config_json TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    last_run_at INTEGER,
+    last_problem TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS billing_connectors (
     id TEXT PRIMARY KEY,
@@ -838,7 +842,9 @@ export const DATA_PLANE_DDL_STATEMENTS: readonly string[] = [
     status TEXT NOT NULL DEFAULT 'delivered' CHECK (status IN ('queued', 'delivered', 'failed')),
     created_at INTEGER NOT NULL,
     -- Why a send failed: short provider code only (e.g. resend_401_invalid_api_key), never content or address.
-    error_code TEXT
+    error_code TEXT,
+    -- The program it was about; NULL for the workspace's own emails and for those sent before this was kept.
+    program_id TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_email_deliveries_org ON email_deliveries(org_id, created_at DESC)`,
   // Platform-wide email health check (all workspaces, last hour / day).
@@ -1500,6 +1506,8 @@ export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_ba_user_email_lower ON ba_user(LOWER(email))",
   "CREATE INDEX IF NOT EXISTS idx_ba_verif_exp ON ba_verification(expires_at)",
   "CREATE INDEX IF NOT EXISTS idx_ba_verif_ident ON ba_verification(identifier)",
+  "CREATE INDEX IF NOT EXISTS idx_source_deliveries_lost ON webhook_source_deliveries(org_id, received_at) WHERE outcome IN ('refused', 'not_valid', 'invalid_signature')",
+  "CREATE INDEX IF NOT EXISTS idx_billing_events_lost ON billing_events(org_id, env_mode, received_at) WHERE outcome IN ('refused', 'error')",
   "CREATE INDEX IF NOT EXISTS idx_billing_events_order ON billing_events(external_order_id, org_id) WHERE event_json IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_click_rollups_affiliate ON click_daily_rollups(affiliate_id, org_id, day_utc)",
   "CREATE INDEX IF NOT EXISTS idx_click_rollups_day ON click_daily_rollups(org_id, env_mode, day_utc)",
@@ -1509,6 +1517,7 @@ export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_commissions_conversion ON commissions(conversion_id, org_id)",
   "CREATE INDEX IF NOT EXISTS idx_commissions_item ON commissions(payout_item_id, org_id) WHERE payout_item_id IS NOT NULL",
   "CREATE INDEX IF NOT EXISTS idx_commissions_ledger_tx ON commissions(ledger_tx_id) WHERE ledger_tx_id IS NOT NULL",
+  "CREATE INDEX IF NOT EXISTS idx_commissions_next_release ON commissions(org_id, program_id, env_mode, matures_at) WHERE status = 'pending'",
   "CREATE INDEX IF NOT EXISTS idx_commissions_org_time ON commissions(org_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_conversions_aff_time ON conversions(affiliate_id, org_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_conversions_alt_order_id ON conversions(alternate_order_id, org_id, program_id) WHERE alternate_order_id IS NOT NULL",
@@ -1582,6 +1591,8 @@ export const DATA_PLANE_LOOKUP_INDEXES: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_partner_team_email ON partner_team_members(LOWER(email))",
   "CREATE INDEX IF NOT EXISTS idx_partner_team_members_aff ON partner_team_members(affiliate_id, org_id)",
   "CREATE INDEX IF NOT EXISTS idx_payout_batches_open ON payout_batches(created_at) WHERE status IN ('awaiting_funding', 'processing')",
+  "CREATE INDEX IF NOT EXISTS idx_payout_batches_draft ON payout_batches(created_at) WHERE status = 'draft'",
+  "CREATE INDEX IF NOT EXISTS idx_email_deliveries_program ON email_deliveries(org_id, program_id, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS idx_payout_items_affiliate ON payout_items(affiliate_id, org_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_payout_items_batch_status ON payout_items(batch_id, org_id, status)",
   "CREATE INDEX IF NOT EXISTS idx_payout_items_org ON payout_items(org_id, status)",
@@ -1660,7 +1671,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2027-01-01.1";
+export const DATA_PLANE_SCHEMA_REVISION = "2027-01-02.1";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**
@@ -2839,6 +2850,21 @@ async function upgradeDataPlaneSchema(target: D1Database): Promise<void> {
       )
       .run()
       .catch(() => {});
+    // When an automation last ran, and what stood in the way (null when it worked). Why a commission was taken back
+    // or reduced (`CommissionReversalCode`), with the note a person wrote for the partner.
+    for (const column of [
+      "automation_triggers ADD COLUMN last_run_at INTEGER",
+      "automation_triggers ADD COLUMN last_problem TEXT",
+      "commissions ADD COLUMN reversal_code TEXT",
+      "commissions ADD COLUMN reversal_note TEXT",
+      // Which program an email was about, so each brand's page lists its own.
+      "email_deliveries ADD COLUMN program_id TEXT",
+    ]) {
+      await db
+        .prepare(`ALTER TABLE ${column}`)
+        .run()
+        .catch(() => {});
+    }
     // Last, so an index lost to a table rebuild above is created again and the replaced ones really go.
     await applyIndexStatements(db, [
       ...DATA_PLANE_DDL_STATEMENTS.filter((sql) => /^\s*CREATE\s+(UNIQUE\s+)?INDEX/i.test(sql)),

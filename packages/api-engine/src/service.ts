@@ -63,6 +63,7 @@ import {
   renderMerchantPartnerMessageEmail,
   renderPartnerOnboardingEmail,
   renderMerchantTrademarkAlertEmail,
+  renderMerchantPayoutsWaitingEmail,
   renderMerchantPendingDigestEmail,
   renderPartnerRejectedEmail,
   renderWebhookPausedEmail,
@@ -70,6 +71,7 @@ import {
   renderDeliverableFeedbackEmail,
   renderDisputeReinstatedEmail,
   renderManualBonusEmail,
+  renderApplicationReceivedEmail,
   renderPartnerApprovedEmail,
   renderPayoutBouncedEmail,
   renderPayoutDisbursedEmail,
@@ -136,6 +138,7 @@ import type {
   CouponCoordinatorDO,
   LiveStreamDO,
   ProgramLedgerDO,
+  LiveFeedEvent,
 } from "@openfiliate/durable-objects";
 import {
   buildAppleConsumptionResponsePayload,
@@ -150,6 +153,7 @@ import {
 } from "@openfiliate/integrations";
 import { backfillClickChannels, clickEvidenceJson, linkClicksToCustomer, recordCustomerEvent, redactClick, redactCustomerJourney, saveCustomerPathAtFirstSale } from "./journey-store.js";
 import { insertDefaultReferralLink, partnerDefaultSlug } from "./short-slugs.js";
+import { loadPayoutReadiness, type PayoutReadiness } from "./payout-readiness.js";
 import { withLinkParams, withPortalProgram } from "./program-ref.js";
 import { emailOptOutFooter, isEmailOptedOut } from "./email-optouts.js";
 import { normalizeCustomHostname } from "./validation.js";
@@ -172,6 +176,15 @@ export const CLICK_NETWORK_HASH_DAYS = 90;
 const MONTH_MS = 2_629_800_000; // 30.4375 days
 /** Set by the Stripe connector on `charge.refunded`. Its cumulative total leaves disputed money out. */
 const STRIPE_REFUND_REASON = "stripe_charge_refunded";
+
+/**
+ * A reason the partner may read: what a person wrote. Providers send codes of their own ("shopify_chargeback",
+ * "chargebee_credit_note:waiver"), which say nothing to a partner.
+ */
+export function reasonForPartner(reason: string | null | undefined): string | null {
+  const text = reason?.trim().slice(0, 500) ?? "";
+  return text && !/^[a-z0-9]+([_:.-][a-z0-9]+)*$/i.test(text) ? text : null;
+}
 
 /** A released or held part of a milestone bonus, with the bonus it was paid for. */
 type AwardedBonusPart = CommissionRow & {
@@ -739,6 +752,28 @@ export class OpenFiliateService {
     return settings;
   }
 
+  /** Who can be paid now in a program and why the others can't, with the settings its next payout will use. */
+  async payoutReadiness(
+    db: D1Database,
+    ctx: TenantContext,
+    program: { id: string; currency: string; min_payout_minor?: number | null },
+    opts: { settings?: EffectivePayoutSettings; affiliateIds?: string[] | null; now?: number } = {},
+  ): Promise<PayoutReadiness & { settings: EffectivePayoutSettings }> {
+    const settings =
+      opts.settings ?? (await this.resolvePayoutSettings(db, ctx.orgId, program.id, { ctx, programMinPayoutMinor: program.min_payout_minor }));
+    const readiness = await loadPayoutReadiness(db, {
+      orgId: ctx.orgId,
+      envMode: ctx.envMode,
+      program,
+      settings,
+      payouts: this.ports.payouts,
+      signingSecret: this.bindings.SIGNING_SECRET,
+      affiliateIds: opts.affiliateIds,
+      now: opts.now,
+    });
+    return { ...readiness, settings };
+  }
+
   /**
    * Transitions FIFO `'approved'` commissions (up to `maxAmountMinor`) to `'locked_in_batch'`
    * bound to `payoutItemId` so async settlements and partial partner withdrawals never mark
@@ -1264,17 +1299,107 @@ export class OpenFiliateService {
     return { paused: pauseNow };
   }
 
+  /** Adds a line to "Recent activity" on the console's Home. The console writes it from `payload`, in the reader's language; `summary` is for API readers. */
+  async addToActivity(
+    orgId: string,
+    entry: { type: LiveFeedEvent["type"]; envMode: EnvMode; programId: string; summary: string; payload: LiveFeedEvent["payload"] },
+  ): Promise<void> {
+    const now = Date.now();
+    try {
+      await this.getLiveDO(orgId).broadcastEvent({ id: createId("evt", now), timestamp: now, ...entry });
+    } catch {
+      // What happened is already stored.
+    }
+  }
+
+  private partnerJoinedActivity(orgId: string, programId: string, aff: AffiliateRow): Promise<void> {
+    return this.addToActivity(orgId, {
+      type: "affiliate.joined",
+      envMode: aff.env_mode,
+      programId,
+      summary: `${aff.display_name} (@${aff.referral_handle}) joined the program`,
+      payload: { affiliateId: aff.id, referralHandle: aff.referral_handle, displayName: aff.display_name },
+    });
+  }
+
+  /**
+   * What everyone hears about a partner that an integration just created (a store's post-purchase offer, for
+   * example): a receipt and the team's review link while the application waits, the welcome email once it is active.
+   * Never throws: the partner exists either way.
+   */
+  async announceNewPartner(
+    db: D1Database,
+    ctx: TenantContext,
+    affiliateId: string,
+    opts: { source: string; /** The address of this request, where no better one is known. */ origin: string },
+  ): Promise<void> {
+    try {
+      const aff = await db.prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?").bind(affiliateId, ctx.orgId).first<AffiliateRow>();
+      const program = aff && (await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(aff.program_id, ctx.orgId).first<ProgramRow>());
+      if (!aff || !program || (aff.status !== "pending" && aff.status !== "active")) return;
+      const settings = await db
+        .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ? AND org_id = ?")
+        .bind(program.id, ctx.orgId)
+        .first<{ default_locale: string | null; i18n_overrides_json: string | null }>();
+      const portalUrl = await this.partnerPortalUrl(ctx.orgId, program, { portalOrigin: opts.origin });
+      const brand = {
+        brandName: program.name,
+        portalUrl,
+        locale: normalizeLocale(aff.preferred_locale ?? settings?.default_locale),
+        i18nOverrides: parseCustomI18nOverridesJson(settings?.i18n_overrides_json),
+      };
+      const scope: TenantContext = { ...ctx, envMode: aff.env_mode };
+      const facts = { affiliateId: aff.id, displayName: aff.display_name, email: aff.email, referralHandle: aff.referral_handle };
+      const send = (template: string, mail: { subject: string; html: string; text: string }) =>
+        this.dispatchAndLogEmail(db, { orgId: ctx.orgId, programId: program.id, template, to: aff.email, fromName: partnerSenderName(program.name), ...mail }).catch(() => {});
+      if (aff.status === "pending") {
+        await send("partner.application_received", renderApplicationReceivedEmail(brand, { displayName: aff.display_name }));
+        await this.addToActivity(ctx.orgId, {
+          type: "affiliate.applied",
+          envMode: aff.env_mode,
+          programId: program.id,
+          summary: `New partner application from ${aff.display_name} (@${aff.referral_handle})`,
+          payload: { affiliateId: aff.id, email: aff.email, referralHandle: aff.referral_handle, displayName: aff.display_name },
+        });
+        await this.emitOutboundEvent(db, scope, program.id, "affiliate.applied", facts);
+        await this.notifyMerchantOfApplication(db, {
+          orgId: ctx.orgId,
+          programId: program.id,
+          programName: program.name,
+          affiliateId: aff.id,
+          displayName: aff.display_name,
+          email: aff.email,
+          reviewUrl: consoleLink(`${opts.origin}/app/partners?status=pending`, { orgId: ctx.orgId, programId: program.id }),
+          source: opts.source,
+        });
+        return;
+      }
+      const coupon = await db
+        .prepare("SELECT code, buyer_discount_label FROM coupons WHERE affiliate_id = ? AND +org_id = ? AND status = 'active' AND is_safelink = 0 ORDER BY created_at LIMIT 1")
+        .bind(aff.id, ctx.orgId)
+        .first<{ code: string; buyer_discount_label: string | null }>();
+      const referralUrl = await this.partnerReferralUrl(db, ctx.orgId, program, aff, portalUrl);
+      await this.partnerJoinedActivity(ctx.orgId, program.id, aff);
+      await send(
+        "partner.welcome_approved",
+        renderPartnerApprovedEmail(brand, { displayName: aff.display_name, referralUrl, couponCode: coupon?.code ?? null, discountLabel: coupon?.buyer_discount_label ?? null }),
+      );
+      await this.emitOutboundEvent(db, scope, program.id, "affiliate.approved", { ...facts, referralUrl, couponCode: coupon?.code ?? null });
+      await this.executeMatchingTriggers(db, scope, program.id, "affiliate.approved", { affiliateId: aff.id, affiliateEmail: aff.email, referralHandle: aff.referral_handle });
+    } catch (err) {
+      console.error(JSON.stringify({ message: "announce_new_partner_failed", affiliateId, error: err instanceof Error ? err.message : "error" }));
+    }
+  }
+
   /**
    * Emails the merchant team when a partner application is waiting for review, at most once per
    * applicant. Never throws: a mail failure must not fail the partner's application.
    */
   async notifyMerchantOfApplication(
     db: D1Database,
-    input: { orgId: string; programName: string; affiliateId: string; displayName: string; email: string; reviewUrl: string; source?: string | null },
+    input: { orgId: string; programId: string; programName: string; affiliateId: string; displayName: string; email: string; reviewUrl: string; source?: string | null },
   ): Promise<boolean> {
     try {
-      const to = await this.resolveMerchantAlertEmail(db, input.orgId);
-      if (!to) return false;
       if (this.ports.email.merchantConsoleOrigin) {
         const u = new URL(input.reviewUrl);
         input = { ...input, reviewUrl: `${this.ports.email.merchantConsoleOrigin.replace(/\/+$/, "")}${u.pathname}${u.search}` };
@@ -1289,8 +1414,7 @@ export class OpenFiliateService {
           source: input.source ?? null,
         },
       );
-      await this.dispatchAndLogEmail(db, { orgId: input.orgId, template: "merchant.application_received", to, fromName: "OpenFiliate", ...mail });
-      return true;
+      return await this.sendProgramAlert(db, input.orgId, input.programId, { template: "merchant.application_received", ...mail });
     } catch {
       return false;
     }
@@ -1380,8 +1504,6 @@ export class OpenFiliateService {
         .first()
         .catch(() => null);
       if (recent) continue;
-      const to = await this.resolveMerchantAlertEmail(db, w.org_id).catch(() => null);
-      if (!to) continue;
       const origin = (
         this.ports.email.merchantConsoleOrigin ??
         opts.reviewOrigin ??
@@ -1398,7 +1520,7 @@ export class OpenFiliateService {
           expiringNote: w.expire_days ? `Applications still pending after ${w.expire_days} days close automatically.` : null,
         },
       );
-      await this.dispatchAndLogEmail(db, { orgId: w.org_id, template: "merchant.pending_digest", to, fromName: "OpenFiliate", ...mail }).catch(() => {});
+      if (!(await this.sendProgramAlert(db, w.org_id, w.program_id, { template: "merchant.pending_digest", ...mail }))) continue;
       await this.writeAuditLog(db, w.org_id, "system_workflow", "application_sweep", "program.pending_digest_sent", "program", w.program_id, {
         pending: Number(w.n),
       }).catch(() => {});
@@ -1431,8 +1553,6 @@ export class OpenFiliateService {
         .first()
         .catch(() => null);
       if (recent) continue;
-      const to = await this.resolveMerchantAlertEmail(db, h.org_id).catch(() => null);
-      if (!to) continue;
       const origin = (
         this.ports.email.merchantConsoleOrigin ??
         opts.reviewOrigin ??
@@ -1443,13 +1563,72 @@ export class OpenFiliateService {
         { brandName: "OpenFiliate", portalUrl: reviewUrl },
         { programName: h.program_name, heldCount: Number(h.n), oldestDays: Math.max(1, Math.floor((now - h.oldest) / 86_400_000)), reviewUrl },
       );
-      await this.dispatchAndLogEmail(db, { orgId: h.org_id, template: "merchant.held_sales_digest", to, fromName: "OpenFiliate", ...mail }).catch(() => {});
+      if (!(await this.sendProgramAlert(db, h.org_id, h.program_id, { template: "merchant.held_sales_digest", ...mail }))) continue;
       await this.writeAuditLog(db, h.org_id, "system_workflow", "application_sweep", "program.held_sales_digest_sent", "program", h.program_id, {
         held: Number(h.n),
       }).catch(() => {});
       digests++;
     }
+    digests += await this.remindOfWaitingPayouts(db, now, opts.reviewOrigin);
     return { expired, digests };
+  }
+
+  /**
+   * Money a partner waits for until someone at the brand acts: runs paid by hand that aren't marked as paid, and
+   * withdrawal requests without a decision. One email per program when something new waits, then every three days.
+   * A run a teammate started gets a day first: they are probably paying it right now. (Runs that wait for an invoice
+   * have their own email.)
+   */
+  private async remindOfWaitingPayouts(db: D1Database, now: number, reviewOrigin?: string): Promise<number> {
+    const hour = 3_600_000;
+    type Waiting = { org_id: string; program_id: string; n: number; amount: number; newest: number };
+    const [runs, requests] = await Promise.all([
+      db
+        .prepare(
+          `SELECT org_id, program_id, COUNT(*) AS n, SUM(open_minor) AS amount, MAX(since) AS newest FROM (
+             SELECT pb.org_id, pb.program_id, pb.id, SUM(pi.amount_minor) AS open_minor,
+                    pb.created_at + CASE WHEN pb.created_by_user_id IN (?2, 'PayoutExecutionWorkflow') OR pb.created_by_user_id LIKE 'aff\\_%' ESCAPE '\\' THEN ?3 ELSE ?4 END AS since
+             FROM payout_batches pb
+             JOIN payout_items pi ON pi.batch_id = pb.id AND pi.status IN ('locked', 'sent')
+             WHERE pb.status = 'draft' AND pb.env_mode = 'live'
+             GROUP BY +pb.id
+           ) WHERE since <= ?1 GROUP BY org_id, program_id LIMIT 500`,
+        )
+        .bind(now, SCHEDULED_PAYOUT_ACTOR_ID, hour, 24 * hour)
+        .all<Waiting>(),
+      db
+        .prepare(
+          `SELECT pr.org_id, pr.program_id, COUNT(*) AS n, SUM(pr.requested_amount_minor) AS amount, MAX(pr.requested_at) + ?2 AS newest
+           FROM payout_requests pr JOIN affiliates a ON a.id = pr.affiliate_id AND a.env_mode = 'live'
+           WHERE pr.status = 'requested' AND pr.requested_at <= ?1 - ?2
+           GROUP BY +pr.org_id, +pr.program_id LIMIT 500`,
+        )
+        .bind(now, hour)
+        .all<Waiting>(),
+    ]);
+    const programs = new Map<string, { orgId: string; programId: string; runs?: Waiting; requests?: Waiting }>();
+    for (const [kind, rows] of [["runs", runs.results], ["requests", requests.results]] as const) {
+      for (const row of rows) programs.set(row.program_id, { ...programs.get(row.program_id), orgId: row.org_id, programId: row.program_id, [kind]: row });
+    }
+    let sent = 0;
+    for (const w of programs.values()) {
+      const last = await db
+        .prepare("SELECT MAX(created_at) AS at FROM audit_logs WHERE org_id = ? AND action = 'program.payouts_waiting_sent' AND target_id = ?")
+        .bind(w.orgId, w.programId)
+        .first<{ at: number | null }>();
+      const newest = Math.max(w.runs?.newest ?? 0, w.requests?.newest ?? 0);
+      if (last?.at && newest <= last.at && last.at > now - 72 * hour) continue;
+      const program = await db.prepare("SELECT name, currency, custom_domain FROM programs WHERE id = ? AND org_id = ?").bind(w.programId, w.orgId).first<{ name: string; currency: string; custom_domain: string | null }>();
+      if (!program) continue;
+      const origin = (this.ports.email.merchantConsoleOrigin ?? reviewOrigin ?? (program.custom_domain ? `https://${program.custom_domain}` : "")).replace(/\/+$/, "");
+      const payoutsUrl = origin ? consoleLink(`${origin}/app/payouts${w.runs ? "" : "?view=requests"}`, { orgId: w.orgId, programId: w.programId }) : "";
+      const label = (row?: Waiting) => (row ? { count: Number(row.n), amountLabel: formatMinorCurrency(Number(row.amount), program.currency) } : null);
+      const mail = renderMerchantPayoutsWaitingEmail({ brandName: "OpenFiliate", portalUrl: payoutsUrl }, { programName: program.name, runs: label(w.runs), requests: label(w.requests), payoutsUrl });
+      if (!(await this.sendProgramAlert(db, w.orgId, w.programId, { template: "merchant.payouts_waiting", ...mail }))) continue;
+      await this.writeAuditLog(db, w.orgId, "system_workflow", "payout_reminder", "program.payouts_waiting_sent", "program", w.programId, { runs: Number(w.runs?.n ?? 0), requests: Number(w.requests?.n ?? 0) });
+      sent++;
+    }
+    return sent;
   }
 
   /** Whether this deployment can score applications with AI (a Workers AI binding is present). */
@@ -1565,14 +1744,12 @@ export class OpenFiliateService {
     let total = 0;
     for (const r of report) {
       total += r.findings.length;
-      const to = await this.resolveMerchantAlertEmail(db, r.orgId).catch(() => null);
-      if (!to) continue;
       const origin = (this.ports.email.merchantConsoleOrigin ?? opts.consoleOrigin ?? "").replace(/\/+$/, "");
       const mail = renderMerchantTrademarkAlertEmail(
         { brandName: "OpenFiliate", portalUrl: origin },
         { programName: r.programName, findings: r.findings, reviewUrl: origin ? consoleLink(`${origin}/app/programs`, { orgId: r.orgId, programId: r.programId }) : "" },
       );
-      await this.dispatchAndLogEmail(db, { orgId: r.orgId, template: "merchant.trademark_alert", to, fromName: "OpenFiliate", ...mail }).catch(() => {});
+      await this.sendProgramAlert(db, r.orgId, r.programId, { template: "merchant.trademark_alert", ...mail });
     }
     return { programs: report.length, findings: total };
   }
@@ -1916,8 +2093,6 @@ export class OpenFiliateService {
       .first()
       .catch(() => null);
     if (recent) return;
-    const to = await this.resolveMerchantAlertEmail(db, input.orgId).catch(() => null);
-    if (!to) return;
     const origin = (this.ports.email.merchantConsoleOrigin ?? input.reviewOrigin ?? "").replace(/\/+$/, "");
     const replyUrl = origin
       ? consoleLink(`${origin}/app/partners/${encodeURIComponent(input.affiliateId)}/messages`, { orgId: input.orgId, programId: input.programId })
@@ -1926,8 +2101,22 @@ export class OpenFiliateService {
       { brandName: "OpenFiliate", portalUrl: replyUrl },
       { partnerName: input.partnerName, programName: input.programName, preview: input.preview, replyUrl },
     );
-    await this.dispatchAndLogEmail(db, { orgId: input.orgId, template: "merchant.partner_message", to, fromName: "OpenFiliate", ...mail }).catch(() => {});
+    if (!(await this.sendProgramAlert(db, input.orgId, input.programId, { template: "merchant.partner_message", ...mail }))) return;
     await this.writeAuditLog(db, input.orgId, "system_workflow", "partner_messages", "partner.message_notified", "affiliate", input.affiliateId, {}).catch(() => {});
+  }
+
+  /** Sends one alert about a program to each teammate who works on it. Returns false when nobody could be reached. */
+  private async sendProgramAlert(
+    db: D1Database,
+    orgId: string,
+    programId: string,
+    mail: { template: string; subject: string; html: string; text: string },
+  ): Promise<boolean> {
+    const team = (await this.ports.email.resolveProgramAlertEmails?.(orgId, programId).catch(() => [])) ?? [];
+    const fallback = team.length > 0 ? null : await this.resolveMerchantAlertEmail(db, orgId).catch(() => null);
+    const recipients = fallback ? [fallback] : team;
+    for (const to of recipients) await this.dispatchAndLogEmail(db, { orgId, programId, to, fromName: "OpenFiliate", ...mail }).catch(() => {});
+    return recipients.length > 0;
   }
 
   private async resolveMerchantAlertEmail(db: D1Database, orgId: string): Promise<string | null> {
@@ -2163,8 +2352,8 @@ export class OpenFiliateService {
     await db
       .prepare(
         `INSERT INTO email_deliveries
-         (id, org_id, template, to_email, from_name, from_address, subject, html_body, text_body, status, created_at, provider, error_code)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, org_id, template, to_email, from_name, from_address, subject, html_body, text_body, status, created_at, provider, error_code, program_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -2180,6 +2369,7 @@ export class OpenFiliateService {
         Date.now(),
         res.suppressed ? "suppressed" : "cloudflare_email",
         errorCode,
+        msg.programId?.trim() || null,
       )
       .run();
     return { delivered: res.delivered, emailId: id, ...(res.suppressed ? { suppressed: true } : {}), ...(errorCode ? { errorCode } : {}) };
@@ -2234,7 +2424,7 @@ export class OpenFiliateService {
    * The automation rules the plan covers, or null for all of them. After a downgrade the oldest ones keep
    * running, up to the plan's number; the others wait for an upgrade or for a rule to be turned off.
    */
-  private async runnableTriggerIds(db: D1Database, ctx: TenantContext): Promise<Set<string> | null> {
+  async runnableTriggerIds(db: D1Database, ctx: TenantContext): Promise<Set<string> | null> {
     if (await this.planIncludes(ctx, "create_automation_trigger", Number.MAX_SAFE_INTEGER)) return null;
     const runnable = new Set<string>();
     if (!(await this.planIncludes(ctx, "create_automation_trigger", 0))) return runnable;
@@ -2290,174 +2480,220 @@ export class OpenFiliateService {
       if (runnable === undefined) runnable = await this.runnableTriggerIds(db, ctx);
       if (runnable && !runnable.has(trig.id)) continue;
 
-      const cfg = safeParseJsonObject<Record<string, string>>(trig.action_config_json);
-      if (trig.action_type === "send_email" && (cfg.to || typeof contextData.affiliateId === "string")) {
-        // Recipient: a fixed address must still be a team member or on a verified sending domain
-        // (re-checked here, so triggers saved under older rules can't relay); otherwise the partner the
-        // event is about, read from the program's own partners (never an address from the event data).
-        let to = "";
-        if (cfg.to) {
-          if (await this.isAllowedTriggerRecipient(db, ctx.orgId, String(cfg.to))) to = String(cfg.to).trim().toLowerCase();
-        } else {
-          const partner = await db
-            .prepare("SELECT email FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? LIMIT 1")
-            .bind(String(contextData.affiliateId), ctx.orgId, programId)
-            .first<{ email: string | null }>()
-            .catch(() => null);
-          to = partner?.email?.trim() ?? "";
-        }
-        if (!to) {
-          console.warn(JSON.stringify({ message: "automation_email_recipient_refused", orgId: ctx.orgId, triggerId: trig.id }));
-          continue;
-        }
-        // Volume caps: per trigger per hour and per workspace per day.
-        const now = Date.now();
-        const sentByTrigger = await db
-          .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND template = ? AND created_at > ?")
-          .bind(ctx.orgId, `trigger.${trig.id}`, now - 3_600_000)
-          .first<{ cnt: number }>()
-          .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER })); // not countable: hold the email
-        const sentByWorkspace = await db
-          // Platform-import invitations share this daily workspace quota.
-          .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND (template LIKE 'trigger.%' OR template = 'partner.imported_welcome') AND created_at > ?")
-          .bind(ctx.orgId, now - 86_400_000)
-          .first<{ cnt: number }>()
-          .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER }));
-        if ((sentByTrigger?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_TRIGGER_PER_HOUR || (sentByWorkspace?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_WORKSPACE_PER_DAY) {
-          console.warn(JSON.stringify({ message: "automation_email_rate_capped", orgId: ctx.orgId, triggerId: trig.id }));
-          continue;
-        }
-        const prog = await db
-          .prepare("SELECT name FROM programs WHERE id = ? AND org_id = ? LIMIT 1")
-          .bind(programId, ctx.orgId)
-          .first<{ name: string | null }>()
+      const problem = await this.runTriggerAction(db, ctx, programId, eventType, trig, contextData).catch((err: unknown) => {
+        console.error(JSON.stringify({ message: "automation_failed", orgId: ctx.orgId, triggerId: trig.id, error: err instanceof Error ? err.message : String(err) }));
+        return "failed";
+      });
+      if (!problem) executed++;
+      const now = Date.now();
+      await db
+        .prepare("UPDATE automation_triggers SET last_run_at = ?, last_problem = ? WHERE id = ? AND org_id = ?")
+        .bind(now, problem, trig.id, ctx.orgId)
+        .run()
+        .catch(() => null);
+      await this.writeAuditLog(db, ctx.orgId, "system_workflow", trig.id, `trigger.${problem ? "failed" : "executed"}:${eventType}`, "trigger", trig.id, problem ? { ...contextData, problem } : contextData);
+    }
+    return executed;
+  }
+
+  /** Does what one automation says. Returns null when it's done, else a code for what stood in the way, shown on the automation. */
+  private async runTriggerAction(
+    db: D1Database,
+    ctx: TenantContext,
+    programId: string,
+    eventType: string,
+    trig: { id: string; name: string; action_type: "send_email" | "provision_coupon" | "fire_webhook" | "move_group" | "slack_notify"; action_config_json: string },
+    contextData: Record<string, unknown>,
+  ): Promise<string | null> {
+    const outcomeOf = (sent: Promise<Response>): Promise<string | null> =>
+      sent.then((res) => (res.ok ? null : `http_${res.status}`)).catch(() => "unreachable");
+    const cfg = safeParseJsonObject<Record<string, string>>(trig.action_config_json);
+    if (trig.action_type === "send_email" && (cfg.to || typeof contextData.affiliateId === "string")) {
+      // Recipient: a fixed address must still be a team member or on a verified sending domain
+      // (re-checked here, so triggers saved under older rules can't relay); otherwise the partner the
+      // event is about, read from the program's own partners (never an address from the event data).
+      let to = "";
+      if (cfg.to) {
+        if (await this.isAllowedTriggerRecipient(db, ctx.orgId, String(cfg.to))) to = String(cfg.to).trim().toLowerCase();
+      } else {
+        const partner = await db
+          .prepare("SELECT email FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? LIMIT 1")
+          .bind(String(contextData.affiliateId), ctx.orgId, programId)
+          .first<{ email: string | null }>()
           .catch(() => null);
-        const plainBody = cfg.body ?? `Trigger "${trig.name}" fired for event ${eventType}.`;
-        await this.dispatchAndLogEmail(db, {
-          orgId: ctx.orgId,
-          programId: programId,
-          template: `trigger.${trig.id}`,
-          to,
-          // Always the program's own sender name: a trigger can't pose as someone else.
-          fromName: partnerSenderName(prog?.name),
-          subject: String(cfg.subject ?? `Automation: ${trig.name}`).replace(/[\r\n\u0000]+/g, " ").slice(0, 150),
-          html: `<p>${escapeHtml(plainBody)}</p>`,
-          text: plainBody,
+        to = partner?.email?.trim() ?? "";
+      }
+      if (!to) {
+        console.warn(JSON.stringify({ message: "automation_email_recipient_refused", orgId: ctx.orgId, triggerId: trig.id }));
+        return "recipient_refused";
+      }
+      // Volume caps: per trigger per hour and per workspace per day.
+      const now = Date.now();
+      const sentByTrigger = await db
+        .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND template = ? AND created_at > ?")
+        .bind(ctx.orgId, `trigger.${trig.id}`, now - 3_600_000)
+        .first<{ cnt: number }>()
+        .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER })); // not countable: hold the email
+      const sentByWorkspace = await db
+        // Platform-import invitations share this daily workspace quota.
+        .prepare("SELECT COUNT(*) AS cnt FROM email_deliveries WHERE org_id = ? AND (template LIKE 'trigger.%' OR template = 'partner.imported_welcome') AND created_at > ?")
+        .bind(ctx.orgId, now - 86_400_000)
+        .first<{ cnt: number }>()
+        .catch(() => ({ cnt: Number.MAX_SAFE_INTEGER }));
+      if ((sentByTrigger?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_TRIGGER_PER_HOUR || (sentByWorkspace?.cnt ?? 0) >= AUTOMATION_EMAILS_PER_WORKSPACE_PER_DAY) {
+        console.warn(JSON.stringify({ message: "automation_email_rate_capped", orgId: ctx.orgId, triggerId: trig.id }));
+        return "email_limit";
+      }
+      const prog = await db
+        .prepare("SELECT name FROM programs WHERE id = ? AND org_id = ? LIMIT 1")
+        .bind(programId, ctx.orgId)
+        .first<{ name: string | null }>()
+        .catch(() => null);
+      const plainBody = cfg.body ?? `Trigger "${trig.name}" fired for event ${eventType}.`;
+      await this.dispatchAndLogEmail(db, {
+        orgId: ctx.orgId,
+        programId: programId,
+        template: `trigger.${trig.id}`,
+        to,
+        // Always the program's own sender name: a trigger can't pose as someone else.
+        fromName: partnerSenderName(prog?.name),
+        subject: String(cfg.subject ?? `Automation: ${trig.name}`).replace(/[\r\n\u0000]+/g, " ").slice(0, 150),
+        html: `<p>${escapeHtml(plainBody)}</p>`,
+        text: plainBody,
+      });
+      return null;
+    } else if (trig.action_type === "move_group" && cfg.targetGroupId && typeof contextData.affiliateId === "string") {
+      const validGrp = await db
+        .prepare("SELECT id FROM affiliate_groups WHERE id = ? AND org_id = ? AND program_id = ? LIMIT 1")
+        .bind(cfg.targetGroupId, ctx.orgId, programId)
+        .first<{ id: string }>();
+      if (validGrp) {
+        await db
+          .prepare("UPDATE affiliates SET group_id = ? WHERE id = ? AND org_id = ?")
+          .bind(cfg.targetGroupId, contextData.affiliateId, ctx.orgId)
+          .run();
+        return null;
+      }
+      return "group_missing";
+    } else if (trig.action_type === "provision_coupon" && typeof contextData.affiliateId === "string" && (cfg.suffix || cfg.template)) {
+      const named =
+        typeof contextData.referralHandle === "string" && contextData.referralHandle
+          ? contextData.referralHandle
+          : (
+              await db
+                .prepare("SELECT referral_handle FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ? LIMIT 1")
+                .bind(contextData.affiliateId, ctx.orgId, programId)
+                .first<{ referral_handle: string }>()
+            )?.referral_handle;
+      const handle = (named || contextData.affiliateId.slice(-4)).toUpperCase();
+      const rawCode = cfg.template
+        ? cfg.template.replace(/\{HANDLE\}/gi, handle)
+        : `${handle}${cfg.suffix}`;
+      try {
+        await this.createAndSyncCoupon(db, ctx, {
+          programId,
+          affiliateId: contextData.affiliateId,
+          code: rawCode,
+          generated: true,
+          buyerDiscountLabel: cfg.discountLabel ?? (cfg as { buyerDiscountLabel?: string }).buyerDiscountLabel ?? "Automated Partner Code",
         });
-        executed++;
-      } else if (trig.action_type === "move_group" && cfg.targetGroupId && typeof contextData.affiliateId === "string") {
-        const validGrp = await db
-          .prepare("SELECT id FROM affiliate_groups WHERE id = ? AND org_id = ? AND program_id = ? LIMIT 1")
-          .bind(cfg.targetGroupId, ctx.orgId, programId)
-          .first<{ id: string }>();
-        if (validGrp) {
-          await db
-            .prepare("UPDATE affiliates SET group_id = ? WHERE id = ? AND org_id = ?")
-            .bind(cfg.targetGroupId, contextData.affiliateId, ctx.orgId)
-            .run();
-          executed++;
-        }
-      } else if (trig.action_type === "provision_coupon" && typeof contextData.affiliateId === "string" && (cfg.suffix || cfg.template)) {
-        const handle = String(contextData.referralHandle ?? contextData.affiliateId.slice(-4)).toUpperCase();
-        const rawCode = cfg.template
-          ? cfg.template.replace(/\{HANDLE\}/gi, handle)
-          : `${handle}${cfg.suffix}`;
-        try {
-          await this.createAndSyncCoupon(db, ctx, {
-            programId,
-            affiliateId: contextData.affiliateId,
-            code: rawCode,
-            generated: true,
-            buyerDiscountLabel: cfg.discountLabel ?? (cfg as { buyerDiscountLabel?: string }).buyerDiscountLabel ?? "Automated Partner Code",
-          });
-          executed++;
-        } catch {
-          // Code already exists
-        }
-      } else if (trig.action_type === "fire_webhook") {
-        const urlScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.url" };
-        // Legacy configs keep a plaintext `url`; an encrypted value that does not open is never used.
-        const rawFireUrl = cfg.urlEnc
-          ? ((await this.decryptSecretCompat(cfg.urlEnc, urlScope)) ?? "")
-          : cfg.url
-            ? isEncryptedValue(cfg.url)
-              ? ((await this.decryptSecretCompat(cfg.url, urlScope)) ?? "")
-              : cfg.url
-            : "";
-        if (rawFireUrl) {
-          const check = isSafeOutboundWebhookUrl(rawFireUrl);
-          if (check.ok) {
-            const bodyStr = JSON.stringify({
-              id: createId("evt"),
-              type: `trigger.${eventType}`,
-              triggerId: trig.id,
-              triggerName: trig.name,
-              orgId: ctx.orgId,
-              programId,
-              createdAt: Date.now(),
-              data: contextData,
-            });
-            const sigScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.signingSecret" };
-            const decryptedSigSecret = cfg.signingSecretEnc
-              ? ((await this.decryptSecretCompat(cfg.signingSecretEnc, sigScope)) ?? "")
-              : typeof cfg.signingSecret === "string" && cfg.signingSecret !== "[REDACTED]"
-                ? isEncryptedValue(cfg.signingSecret)
-                  ? ((await this.decryptSecretCompat(cfg.signingSecret, sigScope)) ?? "")
-                  : cfg.signingSecret
-                : "";
-            const triggerSecret =
-              decryptedSigSecret.trim().length >= 16
-                ? decryptedSigSecret.trim()
-                : `whsec_trig_${(await sha256Hex(`trigger_sig:${ctx.orgId}:${trig.id}:${this.bindings.SIGNING_SECRET ?? "of"}`)).slice(0, 32)}`;
-            const sig = await signWebhookHeader(bodyStr, triggerSecret);
-            await fetch(rawFireUrl, {
-              method: "POST",
-              redirect: "manual",
-              signal: AbortSignal.timeout(10_000),
-              headers: {
-                "Content-Type": "application/json",
-                "OpenFiliate-Signature": sig,
-                "X-OpenFiliate-Signature": sig,
-                "OpenFiliate-Event-Type": `trigger.${eventType}`,
-              },
-              body: bodyStr,
-            }).catch(() => {});
-            executed++;
-          }
-        } else {
-          await this.emitOutboundEvent(db, ctx, programId, `trigger.${eventType}`, {
+        return null;
+      } catch (err) {
+        if (await this.promoCodeOwner(db, ctx, programId, rawCode, contextData.affiliateId)) return null;
+        console.warn(JSON.stringify({ message: "automation_code_failed", orgId: ctx.orgId, triggerId: trig.id, error: err instanceof Error ? err.message : String(err) }));
+        return "code_failed";
+      }
+    } else if (trig.action_type === "fire_webhook") {
+      const urlScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.url" };
+      // Legacy configs keep a plaintext `url`; an encrypted value that does not open is never used.
+      const rawFireUrl = cfg.urlEnc
+        ? ((await this.decryptSecretCompat(cfg.urlEnc, urlScope)) ?? "")
+        : cfg.url
+          ? isEncryptedValue(cfg.url)
+            ? ((await this.decryptSecretCompat(cfg.url, urlScope)) ?? "")
+            : cfg.url
+          : "";
+      if (rawFireUrl) {
+        const check = isSafeOutboundWebhookUrl(rawFireUrl);
+        if (check.ok) {
+          const bodyStr = JSON.stringify({
+            id: createId("evt"),
+            type: `trigger.${eventType}`,
             triggerId: trig.id,
             triggerName: trig.name,
-            ...contextData,
+            orgId: ctx.orgId,
+            programId,
+            createdAt: Date.now(),
+            data: contextData,
           });
-          executed++;
-        }
-      } else if (trig.action_type === "slack_notify" && (cfg.webhookUrlEnc || cfg.webhookUrl)) {
-        const slackScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.webhookUrl" };
-        const rawSlackUrl = cfg.webhookUrlEnc
-          ? ((await this.decryptSecretCompat(cfg.webhookUrlEnc, slackScope)) ?? "")
-          : cfg.webhookUrl
-            ? isEncryptedValue(cfg.webhookUrl)
-              ? ((await this.decryptSecretCompat(cfg.webhookUrl, slackScope)) ?? "")
-              : cfg.webhookUrl
-            : "";
-        const check = rawSlackUrl ? isSafeOutboundWebhookUrl(rawSlackUrl) : { ok: false as const };
-        if (check.ok) {
-          await fetch(rawSlackUrl, {
+          const sigScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.signingSecret" };
+          const decryptedSigSecret = cfg.signingSecretEnc
+            ? ((await this.decryptSecretCompat(cfg.signingSecretEnc, sigScope)) ?? "")
+            : typeof cfg.signingSecret === "string" && cfg.signingSecret !== "[REDACTED]"
+              ? isEncryptedValue(cfg.signingSecret)
+                ? ((await this.decryptSecretCompat(cfg.signingSecret, sigScope)) ?? "")
+                : cfg.signingSecret
+              : "";
+          const triggerSecret =
+            decryptedSigSecret.trim().length >= 16
+              ? decryptedSigSecret.trim()
+              : `whsec_trig_${(await sha256Hex(`trigger_sig:${ctx.orgId}:${trig.id}:${this.bindings.SIGNING_SECRET ?? "of"}`)).slice(0, 32)}`;
+          const sig = await signWebhookHeader(bodyStr, triggerSecret);
+          return await outcomeOf(fetch(rawFireUrl, {
             method: "POST",
             redirect: "manual",
             signal: AbortSignal.timeout(10_000),
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              text: `⚡ *OpenFiliate Automation [${trig.name}]* — Event \`${eventType}\` fired (${JSON.stringify(contextData)})`,
-            }),
-          }).catch(() => {});
-          executed++;
+            headers: {
+              "Content-Type": "application/json",
+              "OpenFiliate-Signature": sig,
+              "X-OpenFiliate-Signature": sig,
+              "OpenFiliate-Event-Type": `trigger.${eventType}`,
+            },
+            body: bodyStr,
+          }));
         }
+        return "address_refused";
+      } else {
+        await this.emitOutboundEvent(db, ctx, programId, `trigger.${eventType}`, {
+          triggerId: trig.id,
+          triggerName: trig.name,
+          ...contextData,
+        });
+        return null;
       }
-      await this.writeAuditLog(db, ctx.orgId, "system_workflow", trig.id, `trigger.executed:${eventType}`, "trigger", trig.id, contextData);
+    } else if (trig.action_type === "slack_notify" && (cfg.webhookUrlEnc || cfg.webhookUrl)) {
+      const slackScope = { orgId: ctx.orgId, purpose: "automation_triggers.action_config_json.webhookUrl" };
+      const rawSlackUrl = cfg.webhookUrlEnc
+        ? ((await this.decryptSecretCompat(cfg.webhookUrlEnc, slackScope)) ?? "")
+        : cfg.webhookUrl
+          ? isEncryptedValue(cfg.webhookUrl)
+            ? ((await this.decryptSecretCompat(cfg.webhookUrl, slackScope)) ?? "")
+            : cfg.webhookUrl
+          : "";
+      const check = rawSlackUrl ? isSafeOutboundWebhookUrl(rawSlackUrl) : { ok: false as const };
+      if (check.ok) {
+        return await outcomeOf(fetch(rawSlackUrl, {
+          method: "POST",
+          redirect: "manual",
+          signal: AbortSignal.timeout(10_000),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: `⚡ *OpenFiliate Automation [${trig.name}]* — Event \`${eventType}\` fired (${JSON.stringify(contextData)})`,
+          }),
+        }));
+      }
+      return "address_refused";
     }
-    return executed;
+    return "incomplete";
+  }
+
+  /** Whether this partner already has the code: an automation that ran before has nothing left to do. */
+  private async promoCodeOwner(db: D1Database, ctx: TenantContext, programId: string, code: string, affiliateId: string): Promise<boolean> {
+    const row = await db
+      .prepare("SELECT 1 AS found FROM coupons WHERE org_id = ? AND program_id = ? AND affiliate_id = ? AND UPPER(code) = ? LIMIT 1")
+      .bind(ctx.orgId, programId, affiliateId, code.trim().toUpperCase())
+      .first<{ found: number }>();
+    return Boolean(row);
   }
 
   /**
@@ -2769,6 +3005,13 @@ export class OpenFiliateService {
             affiliateId: affiliate.id,
             newGroupId: grp.id,
             newGroupName: grp.name,
+          });
+          await this.executeMatchingTriggers(db, ctx, program.id, "affiliate.tier_upgraded", {
+            affiliateId: affiliate.id,
+            affiliateEmail: affiliate.email,
+            referralHandle: affiliate.referral_handle,
+            toGroupId: grp.id,
+            toGroupName: grp.name,
           });
           const mail = renderTierOrBonusUnlockedEmail(
             { brandName: program.name, portalUrl: await this.partnerPortalUrl(ctx.orgId, program) },
@@ -5444,6 +5687,7 @@ export class OpenFiliateService {
             );
             await this.dispatchAndLogEmail(db, {
               orgId: ctx.orgId,
+              programId: program.id,
               template: "merchant.coupon_leak_alert",
               to: merchantEmail,
               fromName: "OpenFiliate Risk Guard",
@@ -5597,6 +5841,9 @@ export class OpenFiliateService {
         status: convStatus,
         riskScore: fraudResult.riskScore,
         commissionTotalMinor: totalCommissionPosted,
+        referralHandle: primaryAff.referral_handle,
+        amountMinor: grossBaseMinor,
+        currency: program.currency,
       },
     });
 
@@ -5720,6 +5967,8 @@ export class OpenFiliateService {
     ctx: TenantContext,
     convId: string,
     decision: "approve" | "reject",
+    /** With "reject": why, shown to the partner. */
+    reason?: string | null,
   ): Promise<{ reviewed: boolean; status: string; accruedCount?: number }> {
     // Defence in depth: never treat an unexpected value as a rejection (that voids commissions).
     if (decision !== "approve" && decision !== "reject") throw new Error("Invalid review decision");
@@ -5978,8 +6227,8 @@ export class OpenFiliateService {
 
     await db.prepare("UPDATE conversions SET status = 'rejected' WHERE id = ?").bind(convId).run();
     await db
-      .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE conversion_id = ?")
-      .bind(now, convId)
+      .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ?, reversal_code = 'rejected', reversal_note = ? WHERE conversion_id = ?")
+      .bind(now, reasonForPartner(reason), convId)
       .run();
     await db
       .prepare(`UPDATE fraud_flags SET resolution = 'confirmed_fraud', resolved_at = ?, evidence_json = ${EVIDENCE_WITHOUT_TERMS} WHERE conversion_id = ?`)
@@ -6333,6 +6582,7 @@ export class OpenFiliateService {
     const refundReasonLower = (input.reason ?? "").toLowerCase();
     const isChargebackRefund =
       input.isDispute === true || refundReasonLower.includes("dispute") || refundReasonLower.includes("chargeback");
+    const partnerNote = reasonForPartner(input.reason);
     // The program's refund policy (or the partner's tier override) decides whether this refund takes
     // back commission at all.
     const refundPolicyRow = await db
@@ -6355,19 +6605,24 @@ export class OpenFiliateService {
 
     const sendClawbackNotice = async (com: CommissionRow, takenMinor: number, reason: string | null) => {
       const aff = await db
-        .prepare("SELECT display_name, email FROM affiliates WHERE id = ?")
-        .bind(com.affiliate_id)
-        .first<{ display_name: string; email: string }>();
+        .prepare("SELECT display_name, email, preferred_locale FROM affiliates WHERE id = ? AND org_id = ?")
+        .bind(com.affiliate_id, ctx.orgId)
+        .first<{ display_name: string; email: string; preferred_locale: string | null }>();
       const progRow = await db
-        .prepare("SELECT id, name, custom_domain FROM programs WHERE id = ? AND org_id = ?")
+        .prepare(
+          `SELECT p.id, p.name, p.custom_domain, g.default_locale, g.i18n_overrides_json FROM programs p
+           LEFT JOIN program_guardrails g ON g.program_id = p.id WHERE p.id = ? AND p.org_id = ?`,
+        )
         .bind(conv.program_id, ctx.orgId)
-        .first<{ id: string; name: string; custom_domain: string | null }>();
+        .first<{ id: string; name: string; custom_domain: string | null; default_locale: string | null; i18n_overrides_json: string | null }>();
       const bal = await ledgerDO.getAffiliateBalance(com.affiliate_id, com.currency);
       if (aff) {
         const rendered = renderClawbackNoticeEmail(
           {
             brandName: progRow?.name ?? "Partner Program",
             portalUrl: await this.partnerPortalUrl(ctx.orgId, progRow ?? { id: conv.program_id }, { tab: "earnings" }),
+            locale: normalizeLocale(aff.preferred_locale ?? progRow?.default_locale),
+            i18nOverrides: parseCustomI18nOverridesJson(progRow?.i18n_overrides_json),
           },
           {
             displayName: aff.display_name,
@@ -6461,9 +6716,9 @@ export class OpenFiliateService {
       const [claimRes] = await db.batch([
         db
           .prepare(
-            "UPDATE commissions SET amount_minor = ?, status = ?, updated_at = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ?",
+            "UPDATE commissions SET amount_minor = ?, status = ?, updated_at = ?, reversal_code = ?, reversal_note = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ?",
           )
-          .bind(newEffectiveCommissionMinor, nextComStatus, now, com.id, ctx.orgId, com.status, com.amount_minor),
+          .bind(newEffectiveCommissionMinor, nextComStatus, now, isChargebackRefund ? "chargeback" : "refund", partnerNote, com.id, ctx.orgId, com.status, com.amount_minor),
         ...(intent ? [recordLedgerIntent(db, intent)] : []),
       ]);
       if ((claimRes?.meta?.changes ?? 1) === 0) {
@@ -6490,7 +6745,7 @@ export class OpenFiliateService {
         }
         if (isReleased) {
           anyClawback = true;
-          if (!postRes?.duplicate) await sendClawbackNotice(com, deltaReductionMinor, input.reason ?? null);
+          if (!postRes?.duplicate) await sendClawbackNotice(com, deltaReductionMinor, partnerNote);
         }
       }
 
@@ -6606,6 +6861,15 @@ export class OpenFiliateService {
 
     const updated = (await db.prepare("SELECT * FROM conversions WHERE id = ?").bind(conv.id).first<ConversionRow>())!;
 
+    if (basisDelta > 0) {
+      await this.addToActivity(ctx.orgId, {
+        type: "conversion.refunded",
+        envMode: conv.env_mode,
+        programId: conv.program_id,
+        summary: `Refund of ${formatMinorCurrency(basisDelta, conv.base_currency)} on ${conv.external_order_id}`,
+        payload: { conversionId: conv.id, orderId: conv.external_order_id, amountMinor: basisDelta, currency: conv.base_currency },
+      });
+    }
     await this.emitOutboundEvent(
       db,
       { ...ctx, envMode: conv.env_mode },
@@ -6746,7 +7010,7 @@ export class OpenFiliateService {
         const [claim] = await db.batch([
           db
             .prepare(
-              "UPDATE commissions SET amount_minor = 0, status = 'clawed_back', updated_at = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ? AND updated_at = ?",
+              "UPDATE commissions SET amount_minor = 0, status = 'clawed_back', updated_at = ?, reversal_code = 'bonus_lost', reversal_note = NULL WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ? AND updated_at = ?",
             )
             .bind(now, part.id, orgId, part.status, part.amount_minor, part.updated_at),
           recordLedgerIntent(db, intent),
@@ -7284,6 +7548,9 @@ export class OpenFiliateService {
         conversionId: conv.id,
         reinstatedCommissions,
         totalReinstatedMinor,
+        orderId: conv.external_order_id,
+        amountMinor: totalReinstatedMinor,
+        currency: conv.base_currency,
       },
     });
 
@@ -8174,7 +8441,7 @@ export class OpenFiliateService {
           programId,
           timestamp: event.timestampMs,
           summary: `New ${event.channel.toUpperCase()} Free Trial started (${event.couponCode ?? "referral link"})`,
-          payload: { customerExternalId: event.customerExternalId, affiliateId },
+          payload: { customerExternalId: event.customerExternalId, affiliateId, displayName: aff?.display_name ?? null },
         });
 
         if (aff) {
@@ -9012,6 +9279,8 @@ export class OpenFiliateService {
       });
     }
 
+    // Not for a partner who was approved before and is back.
+    if (!options?.suppressWelcomeEmail && aff.approved_at == null) await this.partnerJoinedActivity(ctx.orgId, program.id, aff);
     await this.emitOutboundEvent(db, { ...ctx, envMode: aff.env_mode }, program.id, "affiliate.approved", {
       affiliateId: aff.id,
       referralHandle: aff.referral_handle,
@@ -9583,7 +9852,7 @@ export class OpenFiliateService {
           programId: program.id,
           timestamp: now,
           summary: `UGC Deliverable ${decision.replace("_", " ")} (@${aff.referral_handle})`,
-          payload: { deliverableId: dlv.id, affiliateId: aff.id, decision, reviewerNote: reviewerNote ?? null },
+          payload: { deliverableId: dlv.id, affiliateId: aff.id, decision, reviewerNote: reviewerNote ?? null, referralHandle: aff.referral_handle },
         });
       }
 
@@ -9710,7 +9979,7 @@ export class OpenFiliateService {
       programId: program.id,
       timestamp: now,
       summary: `UGC Deliverable approved (@${aff.referral_handle}) — Bounty ${formatMinorCurrency(bountyMinor, program.currency)}`,
-      payload: { deliverableId: dlv.id, affiliateId: aff.id, bountyMinor },
+      payload: { deliverableId: dlv.id, affiliateId: aff.id, bountyMinor, referralHandle: aff.referral_handle, amountMinor: bountyMinor, currency: program.currency },
     });
 
     await this.emitOutboundEvent(db, { ...ctx, envMode: bountyEnv }, program.id, "creator.deliverable_approved", {
@@ -10148,6 +10417,13 @@ export class OpenFiliateService {
       });
     }
 
+    await this.addToActivity(ctx.orgId, {
+      type: "payout.item_failed",
+      envMode: itemEnv,
+      programId: item.program_id,
+      summary: `A payout of ${formatMinorCurrency(item.amount_minor, item.currency)} failed`,
+      payload: { payoutItemId: item.id, batchId: item.batch_id, affiliateId: item.affiliate_id, amountMinor: item.amount_minor, currency: item.currency },
+    });
     await this.emitOutboundEvent(db, { ...ctx, envMode: itemEnv }, item.program_id, "payout.item_failed", {
       payoutItemId: item.id,
       batchId: item.batch_id,
@@ -10349,6 +10625,13 @@ export class OpenFiliateService {
       });
     }
 
+    await this.addToActivity(ctx.orgId, {
+      type: "payout.item_failed",
+      envMode: itemEnv,
+      programId: item.program_id,
+      summary: `A payout of ${formatMinorCurrency(item.amount_minor, item.currency)} failed`,
+      payload: { payoutItemId: item.id, batchId: item.batch_id, affiliateId: item.affiliate_id, amountMinor: item.amount_minor, currency: item.currency },
+    });
     await this.emitOutboundEvent(db, { ...ctx, envMode: itemEnv }, item.program_id, "payout.item_failed", {
       payoutItemId: item.id,
       batchId: item.batch_id,
@@ -10620,7 +10903,7 @@ export class OpenFiliateService {
       programId: program.id,
       timestamp: now,
       summary: `Manual bonus ${formatMinorCurrency(amountMinor, program.currency)} granted to @${aff.referral_handle}`,
-      payload: { commissionId: comId, affiliateId: aff.id, amountMinor, status: comStatus },
+      payload: { commissionId: comId, affiliateId: aff.id, amountMinor, status: comStatus, referralHandle: aff.referral_handle, currency: program.currency },
     });
 
     await this.emitOutboundEvent(db, { ...ctx, envMode: affEnv }, program.id, "commission.manual_granted", {

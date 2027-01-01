@@ -43,13 +43,50 @@ export function portalEarningStatusText(status: string | null | undefined, t: T)
   }
 }
 
+/** Why a commission was taken back or reduced, from `reversal_code`; older ones have none. */
+export interface EarningReversal {
+  code?: string | null;
+  /** What the brand wrote about it. */
+  note?: string | null;
+  /** It's less than it was, or nothing. */
+  reduced?: boolean;
+}
+
+/** One sentence saying why a commission was taken back or reduced. */
+export function portalReversalText(code: string | null | undefined, status: string, t: T): string {
+  const gone = isReversedEarningStatus(status);
+  switch (code) {
+    case "refund":
+      return gone
+        ? status.toLowerCase() === "clawed_back"
+          ? t("portal.reasonClawedBack", undefined, "Clawed back because the order was refunded after the commission became available.")
+          : t("portal.reasonVoided", undefined, "Voided because the order was refunded or canceled before it became available.")
+        : t("portal.reasonPartlyRefunded", undefined, "Part of the order was refunded, so the commission was reduced.");
+    case "chargeback":
+      return t("portal.reasonChargeback", undefined, "Taken back because the customer disputed the payment.");
+    case "rejected":
+      return t("portal.reasonRejected", undefined, "Not credited by the brand (for example a self-referral, a duplicate or a test order).");
+    case "bonus_lost":
+      return t("portal.reasonBonusLost", undefined, "Taken back because refunds brought you below the bonus target.");
+    case "reassigned":
+      return t("portal.reasonReassigned", undefined, "The brand credited this order to another partner.");
+    default:
+      return gone
+        ? t("portal.reasonNotPaid", undefined, "Not paid: the order was refunded, canceled or not approved.")
+        : t("portal.reasonPartlyRefunded", undefined, "Part of the order was refunded, so the commission was reduced.");
+  }
+}
+
 /** One sentence saying why a commission or order has its status. */
 export function portalEarningStatusReason(
   status: string | null | undefined,
   t: T,
-  opts: { maturesAt?: number | null; fmtDate?: FormatDate } = {},
+  opts: { maturesAt?: number | null; fmtDate?: FormatDate; reversal?: EarningReversal } = {},
 ): string | null {
   const s = String(status ?? "").toLowerCase();
+  if (opts.reversal && (opts.reversal.code || isReversedEarningStatus(s)) && (opts.reversal.reduced || isReversedEarningStatus(s))) {
+    return portalReversalText(opts.reversal.code, s, t);
+  }
   const date = opts.maturesAt && opts.fmtDate ? opts.fmtDate(opts.maturesAt) : null;
   switch (s) {
     case "pending":
@@ -83,19 +120,27 @@ export function PortalEarningStatus({
   t,
   maturesAt,
   fmtDate,
+  reversal,
 }: {
   status: string;
   t: T;
   maturesAt?: number | null;
   fmtDate?: FormatDate;
+  reversal?: EarningReversal;
 }) {
-  const reason = portalEarningStatusReason(status, t, { maturesAt, fmtDate });
+  const reason = portalEarningStatusReason(status, t, { maturesAt, fmtDate, reversal });
+  const note = reversal?.note && (reversal.reduced || isReversedEarningStatus(status)) ? reversal.note : null;
   return (
     <span className="of-stack" style={{ gap: 2, display: "inline-flex", alignItems: "flex-start" }}>
       <StatusBadge status={status} label={portalEarningStatusText(status, t)} />
       {reason && (
         <span className="of-muted" style={{ fontSize: 11.5, maxWidth: 260, whiteSpace: "normal" }}>
           {reason}
+        </span>
+      )}
+      {note && (
+        <span style={{ fontSize: 11.5, maxWidth: 260, whiteSpace: "normal" }}>
+          {t("portal.brandNote", undefined, "From the brand:")} {note}
         </span>
       )}
     </span>
@@ -105,19 +150,23 @@ export function PortalEarningStatus({
 /** "+$12.00" for money earned; struck through and neutral when it was voided or taken back. */
 export function PortalEarningAmount({
   amountMinor,
+  originalMinor,
   currency,
   status,
   formatMoney,
   t,
 }: {
   amountMinor: number;
+  /** What it was before it was taken back: a reversed commission itself is 0. */
+  originalMinor?: number | null;
   currency: string;
   status: string;
   formatMoney: FormatMoney;
   t: T;
 }) {
-  const text = formatMoney(amountMinor, currency);
-  if (isReversedEarningStatus(status)) {
+  const reversed = isReversedEarningStatus(status);
+  const text = formatMoney(reversed && originalMinor ? originalMinor : amountMinor, currency);
+  if (reversed) {
     return (
       <span style={{ color: "var(--muted)" }}>
         <s>{text}</s>

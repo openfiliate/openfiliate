@@ -534,13 +534,6 @@ export function CustomersPanel({
   return (
     <div className="of-stack ofj" style={{ gap: 12 }} data-testid="customers-panel">
       <Styles />
-      <p className="of-muted" style={{ margin: 0, fontSize: 13.5 }}>
-        {t(
-          "journey.customersIntro",
-          undefined,
-          "Everyone who signed up or bought through a partner. Open a customer to see how they found you: every partner click, code, sign-up and sale, and which one earned the commission.",
-        )}
-      </p>
       <div className="ofj-toolbar" role="search">
         <label className="of-sr-only" htmlFor="ofj-q">
           {t("journey.searchLabel", undefined, "Search by customer id")}

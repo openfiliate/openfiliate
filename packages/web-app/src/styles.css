@@ -481,6 +481,10 @@ code, pre {
   gap: 9px;
   color: var(--text);
 }
+/* A long title must not squeeze its icon. */
+.of-card-title > svg {
+  flex-shrink: 0;
+}
 
 .of-muted {
   color: var(--muted);
@@ -509,6 +513,11 @@ code, pre {
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+/* A badge is as wide as its text, never as its column. */
+.of-stack > .of-badge {
+  align-self: flex-start;
 }
 
 .of-row {
@@ -543,6 +552,14 @@ code, pre {
   margin-top: 6px;
 }
 
+.of-period-change {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
 /* =========================================================================
    Granola Full-Pill Buttons & Crisp Inputs
    ========================================================================= */
@@ -562,6 +579,10 @@ code, pre {
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease, color 0.18s ease;
   white-space: nowrap;
+  text-align: center;
+}
+.of-btn > svg {
+  flex-shrink: 0;
 }
 
 .of-btn:hover:not(:disabled) {
@@ -683,6 +704,8 @@ input[type="checkbox"] {
    ========================================================================= */
 .of-badge {
   display: inline-flex;
+  /* Also inside a heading, which has its own font. */
+  font-family: var(--font-sans);
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
@@ -731,6 +754,15 @@ input[type="checkbox"] {
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
+}
+
+/* "Nothing here yet" stays inside the visible part of a table that is wider than the screen. */
+.of-table-message {
+  display: inline-block;
+  position: sticky;
+  left: 14px;
+  right: 14px;
+  max-width: min(560px, calc(100vw - 118px));
 }
 
 .of-table {
@@ -1313,5 +1345,101 @@ input[type="checkbox"] {
 @media (max-width: 640px) {
   button .of-kbd {
     display: none;
+  }
+}
+
+/* Long labels (German, French, Portuguese) wrap on a phone instead of running out of their button. */
+@media (max-width: 640px) {
+  .of-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.of-table-cell {
+  display: contents;
+}
+
+/* On a phone every row is a card with its labels, so amounts and statuses are never off-screen. The column
+   titles stay as one scrolling line above: they sort the list and select every row. */
+@media (max-width: 640px) {
+  .of-table-cards,
+  .of-table-cards > tbody,
+  .of-table-cards > tbody > tr {
+    display: block;
+  }
+  .of-table-cards > thead {
+    display: block;
+    overflow-x: auto;
+  }
+  .of-table-cards > thead > tr {
+    display: flex;
+    align-items: stretch;
+  }
+  .of-table-cards > thead th {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .of-table-cards > tbody > tr {
+    position: relative;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .of-table-cards > tbody > tr:last-child {
+    border-bottom: 0;
+  }
+  .of-table-cards > tbody > tr > td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    min-width: 0 !important;
+    padding: 4px 0;
+    border: 0;
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
+  .of-table-cards > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 50%;
+    hyphens: auto;
+    overflow-wrap: break-word;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: start;
+  }
+  .of-table-cell {
+    display: block;
+    min-width: 0;
+  }
+  .of-table-cards > tbody > tr > td .of-stack,
+  .of-table-cards > tbody > tr > td .of-row {
+    align-items: flex-end !important;
+    justify-content: flex-end !important;
+  }
+  .of-table-cards > tbody > tr > td .of-stack > .of-badge {
+    align-self: flex-end;
+  }
+  .of-table-cards > tbody > tr > td:has(> .of-table-cell:empty) {
+    display: none;
+  }
+  .of-table-cards > tbody > tr > th[scope="row"] {
+    display: block;
+    padding: 4px 0;
+    border: 0;
+  }
+  /* Without sorting or selecting, the line of titles has nothing to offer. */
+  .of-table-plain > thead {
+    display: none;
+  }
+  .of-table-cards > tbody > tr > td[colspan] {
+    display: block;
+    padding: 18px 0;
+    text-align: center;
+  }
+  .of-table-cards > tbody > tr > td.of-table-pick {
+    width: auto !important;
+    justify-content: flex-start;
   }
 }

@@ -9,7 +9,12 @@ export interface PortalRenderOptions {
 
 export { sanitizeCustomCssSafe, portalSsoSwitchesAccount } from "@openfiliate/core";
 /** Rewrites legacy `?program=<slug>` portal URLs to the canonical `?program=<programId>`. */
-export { canonicalProgramSearch } from "@openfiliate/core";
+export { useWorkspaceSearch, type SearchHit } from "./components/workspace-search.js";
+export { PendingInvitesList, type PendingInvite } from "./components/PendingInvitesList.js";
+export { PartnerPayoutsTable, type PartnerPayoutRow } from "./components/PartnerPayoutsTable.js";
+export { signupQuestionLabel } from "./components/signup-question-label.js";
+export { nextPayoutBlockTexts, portalAccountNotice, requestBlockTexts } from "./components/portal-account-state.js";
+export { canonicalProgramSearch, portalLinkOpensSignUp } from "@openfiliate/core";
 /** Every currency the server accepts (`packages/core/src/money.ts`), for currency pickers. */
 export { CURRENCY_EXPONENTS } from "@openfiliate/core";
 export {
@@ -120,6 +125,7 @@ export {
   TrendAreaChart,
   useActionLock,
   useWorkspaceRbac,
+  WorkspaceAccess,
   type CurrencyAmountInputProps,
   type DateRangePickerPillProps,
   centerActiveTab,
@@ -170,6 +176,8 @@ export {
   handlePortalTabListKeyDown,
   isReversedEarningStatus,
   portalEarningStatusReason,
+  portalReversalText,
+  type EarningReversal,
   portalEarningStatusText,
   portalTabDomId,
   usePortalAttributionRules,
@@ -201,6 +209,8 @@ export {
   DEFAULT_PORTAL_PAYOUT_METHODS,
   blocksPayoutRequest,
   classifyPayoutApproveResult,
+  shownPaymentStatus,
+  shownRunStatus,
   describePayoutBlock,
   findOpenPayoutRequest,
   portalPayoutStateLabel,
@@ -258,3 +268,21 @@ export { ProgramIdentityFields } from "./components/ProgramIdentityFields.js";
 export { appStoreOf, defaultLinkMode, partnerShareUrl, withLinkLabels } from "@openfiliate/core/store-links";
 /** Setting up with an AI agent: the agents, how each connects, and the prompt to paste. */
 export { buildAgentSetupPrompt, buildAgentSetupTargets, type AgentPromptContext, type AgentSetupTarget } from "@openfiliate/core/agent-setup";
+export { PortalCommissionsCard, PORTAL_COMMISSION_FILTERS } from "./components/PortalCommissionsCard.js";
+export { taxCountryOptions, taxFormContradictsCountry, taxFormForCountry, type TaxFormType } from "./components/tax-country.js";
+export { commissionFactText, creditReasonText } from "./components/order-facts.js";
+export { automationProblemText } from "./components/automation-problem.js";
+export { activityTime, describeActivity, type ActivityEvent, type ActivityLine } from "./components/activity.js";
+export { OpenRunsCard, type OpenPayoutRun } from "./components/OpenRunsCard.js";
+export { PeriodChange, percentChange } from "./components/PeriodChange.js";
+export { PayProgramsCard, type PayProgramsCardProps } from "./components/PayProgramsCard.js";
+export {
+  checkProgramRun,
+  payPrograms,
+  totalsByCurrency,
+  type PostPayoutBatch,
+  type ProgramReadyToPay,
+  type ProgramRunCheck,
+  type ProgramRunPreview,
+  type ProgramRunResult,
+} from "./components/pay-programs.js";

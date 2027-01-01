@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "만료된 링크입니다",
     "optOutExpiredBody": "파트너 포털을 열고 계정에서 이메일 설정을 변경하세요.",
     "optOutUnavailableTitle": "링크를 사용할 수 없습니다",
-    "optOutUnavailableBody": "지금은 이메일 설정을 변경할 수 없습니다. 나중에 다시 시도해 주세요."
+    "optOutUnavailableBody": "지금은 이메일 설정을 변경할 수 없습니다. 나중에 다시 시도해 주세요.",
+    "merchantPayoutsSubject": "{{program}}에서 처리를 기다리는 지급이 있습니다",
+    "merchantPayoutsTitle": "파트너가 지급을 기다리고 있습니다",
+    "merchantPayoutsRuns": "지급할 지급 실행이 {{count}}건 있습니다({{amount}}). 송금한 뒤 지급 완료로 표시하면 파트너에게 영수증이 전송됩니다.",
+    "merchantPayoutsRequests": "승인하거나 거절할 출금 요청이 {{count}}건 있습니다({{amount}}).",
+    "merchantPayoutsCta": "지급 열기"
   },
   "errors": {
     "unauthorized": "이 리소스에 접근하려면 로그인이 필요합니다.",

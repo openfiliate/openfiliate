@@ -28,6 +28,11 @@ import {
 } from "lucide-react";
 import {
   canonicalProgramSearch,
+  nextPayoutBlockTexts,
+  portalAccountNotice,
+  portalLinkOpensSignUp,
+  requestBlockTexts,
+  signupQuestionLabel,
   ProgramLanding,
   type LandingPageData,
   PortalMessagesPanel,
@@ -55,6 +60,9 @@ import {
   normalizePayoutBlockReasons,
   resolvePortalPayoutMethods,
   stripeConnectCountryOptions,
+  taxCountryOptions,
+  taxFormForCountry,
+  taxFormContradictsCountry,
   STRIPE_CONNECT_COUNTRIES,
   type MergedPayoutRow,
   type PayoutBlockKind,
@@ -67,6 +75,7 @@ import {
   readMagicLinkTokenFromLocation,
   sanitizeInternalRedirectPath,
   StatusBadge,
+  PortalCommissionsCard,
   PortalEarningStatus,
   PortalEarningAmount,
   portalEarningStatusText,
@@ -291,6 +300,10 @@ interface PortalMeResponse {
     net_basis_amount_minor: number;
     your_commission_minor?: number;
     status: string;
+    /** Where the partner's own money for this order stands; `status` is only the order's. */
+    your_status?: string;
+    your_status_matures_at?: number | null;
+    your_status_reversal_code?: string | null;
     created_at: number;
   }>;
   topSources?: Array<{ domain: string | null; clicks: number }>;
@@ -576,7 +589,7 @@ export function PortalPage({
   initialTab?: PortalTab;
 }) {
   const boot = getBootConfig();
-  const { locale, setLocale, setCustomOverrides, t } = useI18n();
+  const { locale, setLocale, setCustomOverrides, t, formatDate } = useI18n();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -735,7 +748,7 @@ export function PortalPage({
   }, [ssoToken]);
 
   useEffect(() => {
-    if (inviteToken || recruiterHandle || routeSearch.program || routeSearch.slug) setAuthView("join");
+    if (portalLinkOpensSignUp({ invite: inviteToken, recruiter: recruiterHandle, program: routeSearch.program, slug: routeSearch.slug })) setAuthView("join");
   }, [inviteToken, recruiterHandle, routeSearch.program, routeSearch.slug]);
 
   const [email, setEmail] = useState(() =>
@@ -877,16 +890,13 @@ export function PortalPage({
   const [withdrawNote, setWithdrawNote] = useState("");
   const cashoutIdemKeyRef = useRef<string>(createIdempotencyKey("portal_cashout"));
 
-  const [commissionStatusFilter, setCommissionStatusFilter] = useState<
-    "all" | "pending" | "payable" | "processing" | "paid" | "refunded"
-  >("all");
   const [contractPreview, setContractPreview] = useState<PortalContractItem | null>(null);
   const [contractSignerNames, setContractSignerNames] = useState<Record<string, string>>({});
 
   const [taxLegalName, setTaxLegalName] = useState("");
   const [taxEntityType, setTaxEntityType] = useState<"individual" | "corporation" | "llc">("individual");
   const [taxFormType, setTaxFormType] = useState<"W9" | "W8BEN" | "W8BENE" | "DAC7">("W9");
-  const [taxCountry, setTaxCountry] = useState("US");
+  const [taxCountry, setTaxCountry] = useState("");
   const [taxTinLast4, setTaxTinLast4] = useState("");
   const [taxFullTin, setTaxFullTin] = useState("");
   const [taxVatId, setTaxVatId] = useState("");
@@ -1077,6 +1087,14 @@ export function PortalPage({
   });
 
   const me = meQuery.data;
+
+  // Emails link to a section of a tab (`?tab=earnings#payout-settings`), which exists only once the account has loaded.
+  const accountLoaded = Boolean(me);
+  useEffect(() => {
+    if (accountLoaded && window.location.hash === "#payout-settings") {
+      document.getElementById("payout-settings")?.scrollIntoView({ block: "center" });
+    }
+  }, [accountLoaded]);
   // A person the partner invited (team member) rather than the partner: owner-only settings are hidden.
   const memberViewer = me?.viewer?.role === "member" ? me.viewer : null;
   // A brand previewing this partner: the partner's own account tab is hidden.
@@ -1376,23 +1394,12 @@ export function PortalPage({
     });
   }
 
-  const isPendingCommissionStatus = (status: string) => {
-    const s = status.toLowerCase();
-    return s === "pending" || s === "pending_hold" || s === "flagged_hold";
-  };
-  const commissionTypeLabel = (tier: number, externalOrderId?: string | null) =>
-    tier === 2
-      ? t("portal.commissionTypeReferredPartner", undefined, "From a partner you referred")
-      : !externalOrderId
-        ? t("portal.commissionTypeBonus", undefined, "Bonus")
-        : t("portal.commissionTypeDirect", undefined, "Your sale");
-
   const conversionColumns: ColumnDef<PortalMeResponse["conversions"][number], unknown>[] = [
     { accessorKey: "external_order_id", header: t("portal.colOrderRef", undefined, "Order"), cell: (i) => <span className="of-mono">{String(i.getValue())}</span> },
     {
       accessorKey: "created_at",
       header: t("portal.colDate", undefined, "Date"),
-      cell: (i) => <span className="of-muted">{new Date(Number(i.getValue())).toLocaleDateString()}</span>,
+      cell: (i) => <span className="of-muted">{formatDate(Number(i.getValue()))}</span>,
     },
     { accessorKey: "channel", header: t("portal.colChannel", undefined, "Channel"), cell: (i) => <span className="of-badge">{String(i.getValue())}</span> },
     {
@@ -1407,7 +1414,7 @@ export function PortalPage({
         <PortalEarningAmount
           amountMinor={Number(i.getValue() ?? 0)}
           currency={me?.program.currency ?? "USD"}
-          status={i.row.original.status}
+          status={i.row.original.your_status ?? i.row.original.status}
           formatMoney={formatMoney}
           t={t}
         />
@@ -1416,54 +1423,19 @@ export function PortalPage({
     {
       accessorKey: "status",
       header: t("common.status"),
-      cell: (i) => <PortalEarningStatus status={String(i.getValue())} t={t} />,
-    },
-  ];
-
-  const fmtPortalDate = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleDateString() : "");
-
-  type CommissionRow = NonNullable<PortalMeResponse["recentCommissions"]>[number];
-  const commissionColumns: ColumnDef<CommissionRow, unknown>[] = [
-    {
-      accessorKey: "external_order_id",
-      header: t("portal.colOrderSource", undefined, "Order / source"),
-      cell: (i) => <span className="of-mono">{String(i.getValue() || t("portal.sourceSponsorshipBonus", undefined, "Sponsorship or bonus"))}</span>,
-    },
-    {
-      accessorKey: "commission_tier",
-      header: t("portal.colCommissionType", undefined, "Type"),
-      cell: (i) => <span className="of-badge">{commissionTypeLabel(Number(i.getValue()), (i.row.original as { external_order_id?: string | null }).external_order_id)}</span>,
-    },
-    {
-      accessorKey: "amount_minor",
-      header: t("portal.colCommission", undefined, "Commission"),
       cell: (i) => (
-        <PortalEarningAmount
-          amountMinor={Number(i.getValue())}
-          currency={i.row.original.currency || me?.program.currency || "USD"}
-          status={i.row.original.status}
-          formatMoney={formatMoney}
+        <PortalEarningStatus
+          status={i.row.original.your_status ?? String(i.getValue())}
           t={t}
+          maturesAt={i.row.original.your_status_matures_at}
+          fmtDate={(ms) => formatDate(ms)}
+          reversal={i.row.original.your_status_reversal_code ? { code: i.row.original.your_status_reversal_code } : undefined}
         />
       ),
     },
-    {
-      accessorKey: "status",
-      header: t("common.status"),
-      cell: (i) => <PortalEarningStatus status={String(i.getValue())} t={t} maturesAt={i.row.original.matures_at} fmtDate={fmtPortalDate} />,
-    },
-    {
-      accessorKey: "matures_at",
-      header: t("portal.colAvailableOn", undefined, "Available on"),
-      // Only pending commissions have a meaningful "available on" date.
-      cell: (i) =>
-        isPendingCommissionStatus(i.row.original.status) ? (
-          <span className="of-muted">{new Date(Number(i.getValue())).toLocaleDateString()}</span>
-        ) : (
-          <span className="of-muted">—</span>
-        ),
-    },
   ];
+
+  const fmtPortalDate = (ms: number | null | undefined) => (ms ? formatDate(ms) : "");
 
   if (magicToken) {
     return (
@@ -1474,7 +1446,7 @@ export function PortalPage({
             errorText={(err) => (err instanceof Error ? err.message : null)}
             onCancel={() => setMagicToken("")}
             onConfirm={async () => {
-              const res = await apiFetch<{ token: string; returnTo?: string | null }>(
+              const res = await apiFetch<{ token: string; returnTo?: string | null; passwordRemoved?: boolean }>(
                 "/portal/api/auth/magic-link/consume",
                 { method: "POST", body: JSON.stringify({ token: magicToken }) },
                 publicPortalCtx,
@@ -1482,7 +1454,11 @@ export function PortalPage({
               localStorage.setItem("of_portal_token", res.token);
               setPortalToken(res.token);
               setMagicToken("");
-              notify(t("portal.signedIn", undefined, "You're signed in."));
+              notify(
+                res.passwordRemoved
+                  ? t("portal.signedInPasswordRemoved", undefined, "You're signed in. Your email is now confirmed, and the old password was removed for your security. You can set a new one from the sign-in page.")
+                  : t("portal.signedIn", undefined, "You're signed in."),
+              );
               const back = sanitizeInternalRedirectPath(res.returnTo, "");
               if (back && back !== `${window.location.pathname}${window.location.search}`) {
                 const parsed = parseInternalHref(back);
@@ -1553,6 +1529,18 @@ export function PortalPage({
           >
             {t("auth.saveNewPassword")}
           </button>
+          <button
+            type="button"
+            className="of-btn"
+            onClick={() => {
+              setAuthError(null);
+              setResetToken("");
+              scrubSensitiveUrlParams(["reset"]);
+              setAuthView("login");
+            }}
+          >
+            {t("auth.backToSignIn")}
+          </button>
         </div>
       </main>
     );
@@ -1592,6 +1580,8 @@ export function PortalPage({
 
   const meErrorStatus = meQuery.isError ? (meQuery.error as { status?: number } | null)?.status : undefined;
   const meUnauthorized = meQuery.isError && meErrorStatus === 401;
+  // Nothing to retry: the brand closed the account while this session was open.
+  const meAccountClosed = meQuery.isError && (meQuery.error as { code?: string } | null)?.code === "account_suspended";
 
   if (portalToken && meQuery.isError && !meUnauthorized && !wantsProgramJoin) {
     return (
@@ -1599,24 +1589,32 @@ export function PortalPage({
         <div className="of-card of-stack" role="alert" style={{ padding: 24, gap: 12 }}>
           <div className="of-row" style={{ gap: 10 }}>
             <AlertCircle size={18} color="var(--err)" aria-hidden="true" />
-            <strong>{t("portal.meLoadErrorTitle", undefined, "Couldn't load your dashboard")}</strong>
+            <strong>
+              {meAccountClosed
+                ? t("portal.accountClosedTitle", undefined, "This partner account is closed")
+                : t("portal.meLoadErrorTitle", undefined, "Couldn't load your dashboard")}
+            </strong>
           </div>
           <p className="of-muted" style={{ margin: 0 }}>
-            {t(
-              "portal.meLoadErrorBody",
-              undefined,
-              "Something went wrong on our side or your connection dropped. Your account and earnings are safe.",
-            )}
+            {meAccountClosed
+              ? t("portal.accountClosedBody", undefined, "The brand closed it or didn't approve the application. Write to the brand if you have questions.")
+              : t(
+                  "portal.meLoadErrorBody",
+                  undefined,
+                  "Something went wrong on our side or your connection dropped. Your account and earnings are safe.",
+                )}
           </p>
           <div className="of-row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="of-btn of-btn-primary"
-              disabled={meQuery.isFetching}
-              onClick={() => void meQuery.refetch()}
-            >
-              {meQuery.isFetching ? t("common.pleaseWait") : t("portal.retry", undefined, "Try again")}
-            </button>
+            {!meAccountClosed && (
+              <button
+                type="button"
+                className="of-btn of-btn-primary"
+                disabled={meQuery.isFetching}
+                onClick={() => void meQuery.refetch()}
+              >
+                {meQuery.isFetching ? t("common.pleaseWait") : t("portal.retry", undefined, "Try again")}
+              </button>
+            )}
             <button
               type="button"
               className="of-btn"
@@ -1948,7 +1946,7 @@ export function PortalPage({
                     <div className="of-stack" style={{ gap: 8 }}>
                       {pubProg!.customSignupFields.map((field) => (
                         <div key={field.key} className="of-field">
-                          <label className="of-label" htmlFor={`portal-join-field-${field.key}`}>{field.label}</label>
+                          <label className="of-label" htmlFor={`portal-join-field-${field.key}`}>{signupQuestionLabel(field, t)}</label>
                           <input
                             id={`portal-join-field-${field.key}`}
                             className="of-input"
@@ -2161,7 +2159,7 @@ export function PortalPage({
     nextPayoutBlockKinds.length > 0 ? null : (me?.nextPayoutAt !== undefined ? me.nextPayoutAt : payoutSchedule?.nextPayoutAt) ?? null;
   const payoutScheduleText = (() => {
     if (!payoutSchedule && nextPayoutAt == null) return null;
-    const when = nextPayoutAt ? new Date(nextPayoutAt).toLocaleDateString() : null;
+    const when = nextPayoutAt ? formatDate(nextPayoutAt) : null;
     if (when) {
       if (payoutSchedule?.frequency === "monthly_1st") return t("portal.nextPayoutMonthly", { date: when }, "Next payout: {{date}} (paid monthly)");
       if (payoutSchedule?.frequency === "weekly") return t("portal.nextPayoutWeekly", { date: when }, "Next payout: {{date}} (paid weekly)");
@@ -2177,7 +2175,7 @@ export function PortalPage({
   const taxFormRequired = payoutSchedule?.requiresVerifiedTaxForm ?? true;
   // A form past its expiry date counts as expired even if the server still says "verified".
   const taxStatus = isTaxProfileExpired(me?.taxProfile) ? "expired" : (me?.taxProfile?.status ?? null);
-  const taxExpiredOn = me?.taxProfile?.expires_at ? new Date(me.taxProfile.expires_at).toLocaleDateString() : null;
+  const taxExpiredOn = me?.taxProfile?.expires_at ? formatDate(me.taxProfile.expires_at) : null;
 
   const isCoolingPeriodActive = Boolean(
     payoutCoolingNotice ||
@@ -2207,9 +2205,8 @@ export function PortalPage({
     taxExpiredOn,
   };
   /** Each reason the next payout can't happen yet, in plain words. */
-  const nextPayoutBlockTexts: string[] = nextPayoutBlockKinds
-    .map((k) => describePayoutBlock(k, t, payoutBlockCtx))
-    .filter((s): s is string => Boolean(s));
+  const payoutAccount = { leftProgram: me?.affiliate.status === "paused" && me.affiliate.leftProgram === true, availableMinor: payableMinor };
+  const nextPayoutTexts: string[] = nextPayoutBlockTexts(nextPayoutBlockKinds, payoutAccount, t, payoutBlockCtx);
 
   /** Why "Request Payout" is disabled, in plain words (empty when it can be used). */
   const cashoutBlockReasons: string[] = (() => {
@@ -2225,9 +2222,11 @@ export function PortalPage({
       );
     }
     // A partner who left the program can still withdraw what they already earned.
-    const leftProgram = me.affiliate.status === "paused" && me.affiliate.leftProgram === true;
+    const { leftProgram } = payoutAccount;
     const local =
-      me.affiliate.status !== "active" && !leftProgram
+      me.affiliate.status === "paused" && !leftProgram
+        ? t("portal.payoutBlockedPaused", undefined, "The brand paused your partnership, so you can't request a payout. What you earned is still paid when the brand runs payouts.")
+        : me.affiliate.status !== "active" && !leftProgram
         ? t("portal.cashoutBlockedNotActive", undefined, "Payouts unlock once the brand approves your account.")
         : !hasPayoutDetails
           ? t("portal.cashoutBlockedNoMethod", undefined, "Add a payout method below before requesting a payout.")
@@ -2249,10 +2248,8 @@ export function PortalPage({
     // the payout itself, so they are shown under "Next payout" instead). Without a local reason the
     // server knows something the page doesn't.
     if (!local) {
-      for (const k of nextPayoutBlockKinds) {
-        if (!blocksPayoutRequest(k) || (k === "request_open" && openPayoutRequest)) continue;
-        const text = describePayoutBlock(k, t, payoutBlockCtx);
-        if (text && !out.includes(text)) out.push(text);
+      for (const text of requestBlockTexts(nextPayoutBlockKinds, payoutAccount, t, payoutBlockCtx, Boolean(openPayoutRequest))) {
+        if (!out.includes(text)) out.push(text);
       }
     }
     return out;
@@ -2298,27 +2295,15 @@ export function PortalPage({
   }
 
   function renderCappedNote(count: number, total?: number) {
-    if (count < 30) return null;
+    if (count < 30 || (typeof total === "number" && total <= count)) return null;
     return (
       <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
-        {typeof total === "number" && total > count
-          ? t("portal.showingLatestOf", { count: 30, total }, "Showing your latest {{count}} of {{total}}.")
-          : t("portal.showingLatest", { count: 30 }, "Showing your latest {{count}}.")}
+        {typeof total === "number"
+          ? t("portal.showingLatestOf", { count, total }, "Showing your latest {{count}} of {{total}}.")
+          : t("portal.showingLatest", { count }, "Showing your latest {{count}}.")}
       </p>
     );
   }
-
-  const allCommissions = me?.recentCommissions ?? [];
-  const filteredCommissions = allCommissions.filter((cm) => {
-    if (commissionStatusFilter === "all") return true;
-    const s = cm.status.toLowerCase();
-    if (commissionStatusFilter === "pending") return s === "pending" || s === "pending_hold" || s === "flagged_hold";
-    if (commissionStatusFilter === "payable") return s === "payable" || s === "approved";
-    if (commissionStatusFilter === "processing") return s === "locked" || s === "sent" || s === "processing";
-    if (commissionStatusFilter === "paid") return s === "paid" || s === "settled";
-    if (commissionStatusFilter === "refunded") return s === "clawed_back" || s === "voided" || s === "partially_refunded";
-    return true;
-  });
 
   function renderContractsSection() {
     if (contractsQuery.isError) {
@@ -2474,27 +2459,6 @@ export function PortalPage({
               }
             }}
           />
-          {me && me.emailVerified === false && (
-            <button
-              type="button"
-              className="of-btn of-btn-sm"
-              title={t("portal.verifyEmailBanner")}
-              data-testid="portal-verify-email"
-              onClick={async () => {
-                try {
-                  await apiFetch("/portal/api/verify-email/send", {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${portalToken}` },
-                  }, portalCtx);
-                  notify(t("portal.verifyEmailSent"));
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : t("portal.verifyEmailFailed"), "error");
-                }
-              }}
-            >
-              {t("portal.verifyEmailResend")}
-            </button>
-          )}
           {(me?.joinedPrograms?.length ?? 0) > 1 && (
             <select
               className="of-select"
@@ -2528,19 +2492,6 @@ export function PortalPage({
               ))}
             </select>
           )}
-          {me && !memberViewer && !brandPreview && (
-            <button
-              type="button"
-              className="of-btn of-btn-sm"
-              data-testid="portal-account-btn"
-              onClick={() => {
-                selectTab("account");
-                setTimeout(() => document.getElementById("portal-account")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-              }}
-            >
-              {t("portal.accountTitle", undefined, "Your account")}
-            </button>
-          )}
           <button
             type="button"
             className="of-btn of-btn-sm"
@@ -2551,6 +2502,30 @@ export function PortalPage({
           </button>
         </div>
       </div>
+
+      {me && me.emailVerified === false && (
+        <div className="of-card of-row" role="note" style={{ marginBottom: 16, padding: "10px 14px", justifyContent: "space-between", flexWrap: "wrap", gap: 10, fontSize: 13 }}>
+          <span style={{ flex: "1 1 220px" }}>{t("portal.verifyEmailBanner")}</span>
+          <button
+            type="button"
+            className="of-btn of-btn-sm"
+            data-testid="portal-verify-email"
+            onClick={async () => {
+              try {
+                await apiFetch("/portal/api/verify-email/send", {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${portalToken}` },
+                }, portalCtx);
+                notify(t("portal.verifyEmailSent"));
+              } catch (err) {
+                notify(err instanceof Error ? err.message : t("portal.verifyEmailFailed"), "error");
+              }
+            }}
+          >
+            {t("portal.verifyEmailResend")}
+          </button>
+        </div>
+      )}
 
       {me && me.affiliate.status !== "active" && (
         <div
@@ -2565,33 +2540,17 @@ export function PortalPage({
           <div className="of-row" style={{ gap: 10 }}>
             <AlertCircle size={16} color={me.affiliate.status === "pending" ? "var(--warn)" : "var(--err)"} />
             <span style={{ fontSize: 13 }}>
-              {me.affiliate.status === "pending"
-                ? t(
-                    "portal.pendingReviewNotice",
-                    undefined,
-                    "Your application is being reviewed by the brand. Your link, promo codes and payouts unlock as soon as you're approved.",
-                  )
-                : me.affiliate.status === "paused"
-                  ? t(
-                      "portal.pausedNotice",
-                      undefined,
-                      "Your partnership is paused. While paused, your links and codes don't earn new commission and payouts are on hold; your history stays here. Contact the brand to resume.",
-                    )
-                  : t(
-                      "portal.inactiveNotice",
-                      undefined,
-                      "Your partner account isn't active right now. Contact the brand team if you have questions.",
-                    )}
+              {portalAccountNotice(me.affiliate, t)}
               {me.affiliate.status === "pending" && me.affiliate.appliedAt ? (
                 <span className="of-muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
                   {t(
                     "portal.appliedOn",
-                    { date: new Date(me.affiliate.appliedAt).toLocaleDateString() },
+                    { date: formatDate(me.affiliate.appliedAt) },
                     "Applied {{date}}. You'll get an email as soon as the brand decides.",
                   )}
                 </span>
               ) : null}
-              {me.affiliate.status === "paused" && me.affiliate.statusReason ? (
+              {me.affiliate.status === "paused" && !me.affiliate.leftProgram && me.affiliate.statusReason ? (
                 <span style={{ display: "block", fontSize: 12.5, marginTop: 2 }}>
                   {t("portal.statusReason", { reason: me.affiliate.statusReason }, "Note: {{reason}}")}
                 </span>
@@ -2869,9 +2828,9 @@ export function PortalPage({
               {renderMinimumProgress()}
               {payoutScheduleText ? (
                 <div className="of-kpi-sub" style={{ marginTop: 4 }}>{payoutScheduleText}</div>
-              ) : nextPayoutBlockTexts.length > 0 ? (
+              ) : nextPayoutTexts.length > 0 ? (
                 <div className="of-kpi-sub" style={{ marginTop: 4 }}>
-                  {t("portal.noPayoutDateReason", { reason: nextPayoutBlockTexts[0] }, "No payout date yet: {{reason}}")}
+                  {t("portal.noPayoutDateReason", { reason: nextPayoutTexts[0] }, "No payout date yet: {{reason}}")}
                 </div>
               ) : null}
             </div>
@@ -2988,7 +2947,7 @@ export function PortalPage({
                   <div className="of-row" style={{ justifyContent: "space-between" }}>
                     <strong>{ann.title}</strong>
                     <span className="of-muted" style={{ fontSize: 11.5 }}>
-                      {new Date(ann.published_at).toLocaleDateString()}
+                      {formatDate(ann.published_at)}
                     </span>
                   </div>
                   <p className="of-muted" style={{ margin: "6px 0 0", whiteSpace: "pre-line" }}>{ann.body_markdown}</p>
@@ -3492,7 +3451,7 @@ export function PortalPage({
                         ? ` • ${t("portal.dealEstimate", { amount: formatMoney(dl.estimated_value_minor, dl.currency) }, "est. {{amount}}")}`
                         : ""}
                       {dl.expires_at
-                        ? ` • ${t("portal.dealExpires", { date: new Date(dl.expires_at).toLocaleDateString() }, "Credited to you until {{date}}")}`
+                        ? ` • ${t("portal.dealExpires", { date: formatDate(dl.expires_at) }, "Credited to you until {{date}}")}`
                         : ""}
                     </span>
                     <StatusBadge status={dl.status} />
@@ -3592,7 +3551,7 @@ export function PortalPage({
                         )}
                         {cmp.reapplyAfter != null && cmp.reapplyAfter > Date.now() && (
                           <span className="of-muted">
-                            {t("portal.briefReapplyFrom", { date: new Date(cmp.reapplyAfter).toLocaleDateString() }, "You can apply again from {{date}}.")}
+                            {t("portal.briefReapplyFrom", { date: formatDate(cmp.reapplyAfter) }, "You can apply again from {{date}}.")}
                           </span>
                         )}
                       </div>
@@ -4010,11 +3969,11 @@ export function PortalPage({
                 <div className="of-stack" style={{ gap: 3, marginTop: 6, fontSize: 12.5 }}>
                   {holdWindowText && <span className="of-muted">{holdWindowText}</span>}
                   {payoutScheduleText && <span className="of-muted">{payoutScheduleText}</span>}
-                  {!payoutScheduleText && nextPayoutBlockTexts.length > 0 && (
+                  {!payoutScheduleText && nextPayoutTexts.length > 0 && (
                     <div className="of-stack" style={{ gap: 2 }} data-testid="portal-next-payout-blocked">
                       <span className="of-muted">{t("portal.noPayoutDateYet", undefined, "No payout date yet:")}</span>
                       <ul style={{ margin: 0, paddingInlineStart: 18 }}>
-                        {nextPayoutBlockTexts.map((text) => (
+                        {nextPayoutTexts.map((text) => (
                           <li key={text}>{text}</li>
                         ))}
                       </ul>
@@ -4049,7 +4008,7 @@ export function PortalPage({
                       <strong>
                         {t("portal.taxStatusVerified", { form: me.taxProfile!.tax_form_type }, "{{form}} approved")}
                         {me.taxProfile!.expires_at
-                          ? ` · ${t("portal.taxValidUntil", { date: new Date(me.taxProfile!.expires_at).toLocaleDateString() }, "valid until {{date}}")}`
+                          ? ` · ${t("portal.taxValidUntil", { date: formatDate(me.taxProfile!.expires_at) }, "valid until {{date}}")}`
                           : ""}
                       </strong>
                     ) : taxStatus === "pending_review" ? (
@@ -4202,7 +4161,7 @@ export function PortalPage({
                         { header: "Tax withheld", accessor: (r) => (r.taxWithheldMinor != null ? formatMoney(r.taxWithheldMinor, r.currency) : "") },
                         { header: "Method", accessor: (r) => payoutMethodLabel(r.rail) },
                         { header: "Status", accessor: (r) => portalPayoutStateLabel(r.state, t, me.program.name, r.rawStatus) },
-                        { header: "Reason", accessor: (r) => (r.state === "failed" || r.state === "held_missing_tax" ? r.failureReason ?? "" : "") },
+                        { header: "Reason", accessor: (r) => (r.failureReason ?? "") },
                         { header: "Date", accessor: (r) => new Date(r.createdAt).toISOString().slice(0, 10) },
                       ]);
                     }}
@@ -4211,13 +4170,13 @@ export function PortalPage({
                   </button>
                 )}
               </div>
-              {renderCappedNote(Math.max(me.payoutRequests?.length ?? 0, me.payoutItems?.length ?? 0))}
+              {renderCappedNote(payoutHistory.length, Math.max(me.totals?.payouts ?? 0, payoutHistory.length))}
               {payoutHistory.length === 0 ? (
                 <p className="of-muted">{t("portal.noPaymentsSentYet", undefined, "No payments sent yet.")}</p>
               ) : (
                 payoutHistory.map((row) => {
                   const reasonText =
-                    row.state === "failed" || row.state === "held_missing_tax"
+                    row.state === "failed" || row.state === "held_missing_tax" || row.state === "rejected"
                       ? row.failureReason ??
                         (row.state === "held_missing_tax"
                           ? t("portal.payoutHeldReasonDefault", undefined, "Waiting for your tax form to be approved.")
@@ -4238,7 +4197,7 @@ export function PortalPage({
                             </>
                           )}
                           <strong>{formatMoney(row.amountMinor, row.currency)}</strong> ({payoutMethodLabel(row.rail)}) ·{" "}
-                          <span className="of-muted">{new Date(row.createdAt).toLocaleDateString()}</span>
+                          <span className="of-muted">{formatDate(row.createdAt)}</span>
                         </span>
                         {row.netAmountMinor != null && row.taxWithheldMinor != null && (
                           <span className="of-muted" style={{ fontSize: 12 }}>
@@ -4308,7 +4267,7 @@ export function PortalPage({
             </div>
 
             {/* A brand preview or a team member can't change the partner's payout details, so the editor isn't shown. */}
-            <div className="of-card of-stack" hidden={brandPreview || Boolean(memberViewer)}>
+            <div id="payout-settings" className="of-card of-stack" hidden={brandPreview || Boolean(memberViewer)}>
               <h3 className="of-card-title">
                 <Wallet size={16} /> {t("portal.payoutMethodTitle", undefined, "Where should we send your money?")}
               </h3>
@@ -4519,72 +4478,15 @@ export function PortalPage({
             </div>
           </div>
 
-          <div className="of-card of-stack">
-            <div className="of-card-header" style={{ flexWrap: "wrap", gap: 8 }}>
-              <h3 className="of-card-title">{t("portal.commissionsTitle", undefined, "Your commissions")}</h3>
-              {allCommissions.length > 0 && (
-                <div
-                  className="of-row"
-                  role="group"
-                  aria-label={t("portal.commissionFilterLabel", undefined, "Filter commissions by status")}
-                  style={{ gap: 5, flexWrap: "wrap" }}
-                >
-                  {(
-                    [
-                      ["all", t("ux.filterAllStatuses")],
-                      ["pending", t("portal.pendingNotPayable", undefined, "Pending (not yet payable)")],
-                      ["payable", t("portal.statusAvailable", undefined, "Available")],
-                      ["processing", t("ux.statusProcessing")],
-                      ["paid", t("ux.statusPaid")],
-                      ["refunded", t("portal.filterRefunded", undefined, "Refunded")],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={commissionStatusFilter === id}
-                      className={`of-btn of-btn-sm ${commissionStatusFilter === id ? "of-btn-primary" : ""}`}
-                      onClick={() => setCommissionStatusFilter(id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {holdWindowText && (
-              <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>{holdWindowText}</p>
-            )}
-            {renderCappedNote(allCommissions.length, me.totals?.commissions)}
-            {allCommissions.length === 0 ? (
-              <p className="of-muted" style={{ margin: 0 }}>
-                {t(
-                  "portal.noCommissionsYet",
-                  undefined,
-                  "No commissions yet. They show up here after your first referred sale.",
-                )}
-              </p>
-            ) : (
-              <DataTable
-                data={filteredCommissions}
-                columns={commissionColumns}
-                searchPlaceholder={t("portal.searchCommissions", undefined, "Search commissions…")}
-                emptyMessage={t("portal.noCommissionsInFilter", undefined, "No commissions with this status.")}
-                exportCsvFilename="partner-commissions.csv"
-                exportCsvColumns={[
-                  { header: "Order / Source", accessor: (r) => r.external_order_id || "Sponsorship / Bonus" },
-                  { header: t("portal.colCommissionType", undefined, "Type"), accessor: (r) => commissionTypeLabel(r.commission_tier, (r as { external_order_id?: string | null }).external_order_id) },
-                  { header: "Amount", accessor: (r) => formatMoney(r.amount_minor, r.currency) },
-                  { header: "Status", accessor: (r) => portalEarningStatusText(r.status, t) },
-                  {
-                    header: t("portal.colAvailableOn", undefined, "Available on"),
-                    accessor: (r) => (isPendingCommissionStatus(r.status) ? new Date(r.matures_at).toISOString().slice(0, 10) : ""),
-                  },
-                ]}
-                labels={tableLabels}
-              />
-            )}
-          </div>
+          <PortalCommissionsCard
+            t={t}
+            apiFetch={(path, init) => apiFetch(path, init)}
+            formatMoney={formatMoney}
+            formatDate={fmtPortalDate}
+            labels={tableLabels}
+            note={holdWindowText}
+            refreshKey={`${me.affiliate.id}:${me.totals?.commissions ?? 0}:${me.balance.payable_minor}`}
+          />
 
           <div className="of-card of-stack">
             <h3 className="of-card-title">{t("portal.ordersTitle", undefined, "Orders from your referrals")}</h3>
@@ -4599,7 +4501,7 @@ export function PortalPage({
                 { header: "Order Ref", accessor: (r) => r.external_order_id },
                 { header: "Channel", accessor: (r) => r.channel },
                 { header: "Net Revenue", accessor: (r) => formatMoney(r.net_basis_amount_minor, me.program.currency) },
-                { header: "Status", accessor: (r) => portalEarningStatusText(r.status, t) },
+                { header: "Status", accessor: (r) => portalEarningStatusText(r.your_status ?? r.status, t) },
                 { header: "Created", accessor: (r) => new Date(r.created_at).toISOString().slice(0, 10) },
               ]}
               labels={tableLabels}
@@ -4692,13 +4594,9 @@ export function PortalPage({
                     id="portal-tax-form-type"
                     className="of-select"
                     value={taxFormType}
-                    onChange={(e) => {
-                      const next = e.target.value as typeof taxFormType;
-                      setTaxFormType(next);
-                      if (next === "W9" && taxCountry !== "US") setTaxCountry("US");
-                      if (next === "DAC7" && taxCountry === "US") setTaxCountry("DE");
-                      if (next !== "W9" && taxCountry === "US") setTaxCountry("CA");
-                    }}
+                    aria-invalid={taxFormContradictsCountry(taxFormType, taxCountry)}
+                    // Never change the partner's country behind their back; a mismatch is explained below.
+                    onChange={(e) => setTaxFormType(e.target.value as typeof taxFormType)}
                   >
                     <option value="W9">{t("portal.formW9", undefined, "W-9 (US partners)")}</option>
                     <option value="W8BEN">{t("portal.formW8ben", undefined, "W-8BEN (non-US individuals)")}</option>
@@ -4707,21 +4605,26 @@ export function PortalPage({
                   </select>
                 </div>
                 <div className="of-field">
-                  <label className="of-label" htmlFor="portal-tax-country">{t("portal.taxCountryLabel", undefined, "Country (2-letter code)")}</label>
-                  <input
-                    id="portal-tax-country"
-                    className="of-input"
-                    maxLength={2}
-                    value={taxCountry}
-                    onChange={(e) => {
-                      const next = e.target.value.toUpperCase();
-                      setTaxCountry(next);
-                      const euCodes = new Set(["AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE"]);
-                      if (next === "US") setTaxFormType("W9");
-                      else if (euCodes.has(next) && taxFormType === "W9") setTaxFormType("DAC7");
-                      else if (next.length === 2 && taxFormType === "W9") setTaxFormType("W8BEN");
-                    }}
-                  />
+                  <label className="of-label" htmlFor="portal-tax-country">{t("portal.taxCountryLabel", undefined, "Country where you pay tax")}</label>
+                  <select
+                      id="portal-tax-country"
+                      className="of-select"
+                      autoComplete="country"
+                      value={taxCountry}
+                      onChange={(e) => {
+                        setTaxCountry(e.target.value);
+                        setTaxFormType(taxFormForCountry(e.target.value, taxFormType, taxEntityType));
+                      }}
+                    >
+                      <option value="" disabled>
+                        {t("portal.stripeCountryChoose", undefined, "Choose your country…")}
+                      </option>
+                      {taxCountryOptions(locale).map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
                 </div>
                 <div className="of-field">
                   <label className="of-label" htmlFor="portal-tax-tin-last4">
@@ -4828,6 +4731,13 @@ export function PortalPage({
                   )}
                 </span>
               </div>
+              {taxFormContradictsCountry(taxFormType, taxCountry) && (
+                <span className="of-muted" role="status" style={{ fontSize: 12 }}>
+                  {taxFormType === "W9"
+                    ? t("portal.taxW9OnlyUs", undefined, "Form W-9 is only for US partners. Choose another form or change your country.")
+                    : t("portal.taxUsNeedsW9", undefined, "US partners must use Form W-9.")}
+                </span>
+              )}
               <button
                 type="button"
                 className="of-btn of-btn-primary"
@@ -4835,7 +4745,8 @@ export function PortalPage({
                   isLocked("portal-save-tax") ||
                   !taxLegalName.trim() ||
                   taxSignature.trim().length < 2 ||
-                  !/^[A-Za-z]{2}$/.test(taxCountry) ||
+                  !taxCountry ||
+                  taxFormContradictsCountry(taxFormType, taxCountry) ||
                   (taxFormType === "W9" && taxTinLast4.length !== 4) ||
                   (taxFormType === "DAC7" && taxTinLast4.length !== 4 && !taxFullTin.trim() && !taxVatId.trim())
                 }
@@ -4910,6 +4821,7 @@ export function PortalPage({
                   notify={notify}
                   mcpUrl={`${typeof window !== "undefined" ? window.location.origin : ""}/portal/mcp`}
                   signIn="token"
+                  formatDate={formatDate}
                 />
                 <PortalTeamSettings
                   t={t}

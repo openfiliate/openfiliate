@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "This link has expired",
     "optOutExpiredBody": "Open your partner portal and change your email settings under Account.",
     "optOutUnavailableTitle": "Link not available",
-    "optOutUnavailableBody": "Email settings can't be changed right now. Please try again later."
+    "optOutUnavailableBody": "Email settings can't be changed right now. Please try again later.",
+    "merchantPayoutsSubject": "Payouts are waiting for you in {{program}}",
+    "merchantPayoutsTitle": "Partners are waiting for their money",
+    "merchantPayoutsRuns": "{{count}} payout {{count|run|runs}} to pay ({{amount}}). Send the money, then mark {{count|the run|the runs}} as paid so your partners get their receipt.",
+    "merchantPayoutsRequests": "{{count}} withdrawal {{count|request|requests}} to approve or decline ({{amount}}).",
+    "merchantPayoutsCta": "Open payouts"
   },
   "errors": {
     "unauthorized": "Authentication is required to access this resource.",

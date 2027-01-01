@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "Este link expirou",
     "optOutExpiredBody": "Abra seu portal de parceiros e mude as configurações de e-mail em Conta.",
     "optOutUnavailableTitle": "Link indisponível",
-    "optOutUnavailableBody": "Não é possível mudar as configurações de e-mail agora. Tente novamente mais tarde."
+    "optOutUnavailableBody": "Não é possível mudar as configurações de e-mail agora. Tente novamente mais tarde.",
+    "merchantPayoutsSubject": "Há pagamentos esperando por você em {{program}}",
+    "merchantPayoutsTitle": "Parceiros estão esperando o dinheiro deles",
+    "merchantPayoutsRuns": "{{count}} {{count|lote de pagamento|lotes de pagamento}} a pagar ({{amount}}). Envie o dinheiro e marque {{count|o lote como pago|os lotes como pagos}} para que seus parceiros recebam o recibo.",
+    "merchantPayoutsRequests": "{{count}} {{count|solicitação|solicitações}} de saque para aprovar ou recusar ({{amount}}).",
+    "merchantPayoutsCta": "Abrir pagamentos"
   },
   "errors": {
     "unauthorized": "Faça login para acessar este recurso.",

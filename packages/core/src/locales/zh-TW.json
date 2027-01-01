@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "此連結已過期",
     "optOutExpiredBody": "請開啟合作夥伴入口網站，在「帳戶」中變更郵件設定。",
     "optOutUnavailableTitle": "連結無法使用",
-    "optOutUnavailableBody": "目前無法變更郵件設定，請稍後再試。"
+    "optOutUnavailableBody": "目前無法變更郵件設定，請稍後再試。",
+    "merchantPayoutsSubject": "{{program}} 有付款等待您處理",
+    "merchantPayoutsTitle": "合作夥伴正在等待收款",
+    "merchantPayoutsRuns": "{{count}} 個付款批次待付款（{{amount}}）。請匯款後將批次標記為已付款，合作夥伴會收到收據。",
+    "merchantPayoutsRequests": "{{count}} 個提款申請待核准或拒絕（{{amount}}）。",
+    "merchantPayoutsCta": "開啟付款頁面"
   },
   "errors": {
     "unauthorized": "請先登入後再存取此資源。",

@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "Dieser Link ist abgelaufen",
     "optOutExpiredBody": "Öffne dein Partnerportal und ändere deine E-Mail-Einstellungen unter „Konto“.",
     "optOutUnavailableTitle": "Link nicht verfügbar",
-    "optOutUnavailableBody": "Die E-Mail-Einstellungen lassen sich gerade nicht ändern. Bitte versuch es später noch einmal."
+    "optOutUnavailableBody": "Die E-Mail-Einstellungen lassen sich gerade nicht ändern. Bitte versuch es später noch einmal.",
+    "merchantPayoutsSubject": "Auszahlungen in {{program}} warten auf dich",
+    "merchantPayoutsTitle": "Partner warten auf ihr Geld",
+    "merchantPayoutsRuns": "{{count}} {{count|Auszahlungslauf|Auszahlungsläufe}} zu bezahlen ({{amount}}). Überweise das Geld und markiere {{count|den Lauf|die Läufe}} dann als bezahlt, damit deine Partner ihren Beleg bekommen.",
+    "merchantPayoutsRequests": "{{count}} {{count|Auszahlungsanfrage|Auszahlungsanfragen}} zum Genehmigen oder Ablehnen ({{amount}}).",
+    "merchantPayoutsCta": "Auszahlungen öffnen"
   },
   "errors": {
     "unauthorized": "Bitte melde dich an, um auf diese Ressource zuzugreifen.",

@@ -90,7 +90,7 @@ export function resolveApplicantLocale(request: Request, chosen: unknown, progra
  * What happens after a new partner application is stored and waits for the brand's review:
  * the partner's "application received" email (in their language), the live feed event, the
  * `affiliate.applied` webhook, the brand's "new application" email and the advisory AI screening.
- * Shared by every way of applying (Google sign-up today) so no path skips a step.
+ * Shared by every way of applying (form, Google sign-up, applying again) so no path skips a step.
  */
 export async function announcePendingPartnerApplication(
   c: Context,
@@ -138,7 +138,7 @@ export async function announcePendingPartnerApplication(
       programId: program.id,
       timestamp: now,
       summary: `New partner application from ${input.displayName} (@${input.referralHandle})`,
-      payload: { affiliateId: input.affiliateId, email: input.email, referralHandle: input.referralHandle },
+      payload: { affiliateId: input.affiliateId, email: input.email, referralHandle: input.referralHandle, displayName: input.displayName },
     });
   } catch {
     // The live feed is best effort; the application itself is already stored.
@@ -151,6 +151,7 @@ export async function announcePendingPartnerApplication(
   });
   await service.notifyMerchantOfApplication(db, {
     orgId: ctx.orgId,
+    programId: program.id,
     programName: program.name,
     affiliateId: input.affiliateId,
     displayName: input.displayName,

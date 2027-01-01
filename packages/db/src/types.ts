@@ -241,7 +241,13 @@ export interface CommissionRow {
   matures_at: number;
   created_at: number;
   updated_at: number;
+  /** Why it was taken back or reduced; kept when it's given back, so read it only for a reduced or reversed one. */
+  reversal_code?: CommissionReversalCode | null;
+  /** What a person wrote for the partner about it. */
+  reversal_note?: string | null;
 }
+
+export type CommissionReversalCode = "refund" | "chargeback" | "rejected" | "partner_removed" | "bonus_lost" | "reassigned";
 
 export interface AffiliateBalanceRow {
   org_id: string;

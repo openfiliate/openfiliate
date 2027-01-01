@@ -227,6 +227,62 @@ export function updateProfile(io, name, patch) {
   return config.profiles[name];
 }
 
+const LOCK_STALE_MS = 60_000;
+const LOCK_WAIT_MS = 45_000;
+
+/**
+ * Runs `fn` while no other `openfiliate` process renews a sign-in of the same config file. A lock left behind by
+ * a process that died is taken over after a minute; a lock that can't be had in time is an error, because going
+ * on without it would send a refresh token another process has just used, which ends the whole sign-in.
+ */
+export async function withConfigLock(io, fn) {
+  const file = `${configPath(io)}.lock`;
+  const mine = `${process.pid}-${Math.random().toString(36).slice(2)}`;
+  const giveUpAt = Date.now() + LOCK_WAIT_MS;
+  fs.mkdirSync(configDir(io), { recursive: true, mode: 0o700 });
+  for (;;) {
+    try {
+      fs.writeFileSync(file, mine, { flag: "wx", mode: 0o600 });
+      break;
+    } catch (err) {
+      // Windows answers EPERM while the file is being deleted.
+      if (err.code !== "EEXIST" && err.code !== "EPERM") throw new CliError(`Could not write ${file}: ${err.message}`);
+    }
+    try {
+      if (Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS) {
+        // Renaming is atomic: of several processes that see the old lock, one moves it away.
+        const old = `${file}.${mine}`;
+        fs.renameSync(file, old);
+        // Another process may have replaced the old lock in between: then this is its new one, and goes back.
+        if (Date.now() - fs.statSync(old).mtimeMs <= LOCK_STALE_MS) {
+          try {
+            fs.linkSync(old, file);
+          } catch {
+            // a third process has the lock by now
+          }
+        }
+        fs.rmSync(old, { force: true });
+        continue;
+      }
+    } catch (err) {
+      if (err.code !== "ENOENT" && err.code !== "EPERM") throw err;
+    }
+    if (Date.now() > giveUpAt) {
+      throw new CliError("Another openfiliate command is still renewing the sign-in", { code: "sign_in_busy", hint: `Try again. If no other command runs, delete ${file}.` });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25 + Math.random() * 50));
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      if (fs.readFileSync(file, "utf8") === mine) fs.rmSync(file, { force: true });
+    } catch {
+      // already gone
+    }
+  }
+}
+
 export function removeProfile(io, name) {
   const config = loadConfig(io);
   delete config.profiles[name];

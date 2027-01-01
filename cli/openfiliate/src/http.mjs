@@ -2,7 +2,7 @@
  * Authenticated API client: adds the credential and test/live mode, refreshes OAuth tokens before
  * they expire (and once more on a 401), and turns API errors into CliErrors with next steps.
  */
-import { assertSecureUrl, profileOriginMismatchError, updateProfile } from "./config.mjs";
+import { assertSecureUrl, loadConfig, profileOriginMismatchError, updateProfile, withConfigLock } from "./config.mjs";
 import { CliError, EXIT, redact } from "./output.mjs";
 import { refreshTokens, tokensToAuth } from "./oauth.mjs";
 import { VERSION } from "./version.mjs";
@@ -28,12 +28,27 @@ function tokenEndpointFor(ctx) {
   return (ctx.auth && ctx.auth.tokenEndpoint) || `${ctx.apiUrl}/control/oauth/token`;
 }
 
-/** Refreshes the OAuth access token and stores the rotated pair. */
+/**
+ * Refreshes the OAuth access token and stores the rotated pair. A refresh token works once, so commands running
+ * at the same time take turns: the first one renews, the others pick up the tokens it saved.
+ */
 export async function refreshAuth(io, ctx) {
-  const auth = ctx.auth;
-  if (!auth || auth.type !== "oauth" || !auth.refreshToken) {
+  if (!ctx.auth || ctx.auth.type !== "oauth" || !ctx.auth.refreshToken) {
     throw new CliError("Your session has expired", { exitCode: EXIT.AUTH, code: "session_expired", hint: "Run `openfiliate login` again." });
   }
+  if (ctx.authSource !== "profile") return renew(io, ctx);
+  return withConfigLock(io, async () => {
+    const saved = loadConfig(io).profiles[ctx.profile]?.auth;
+    if (saved?.type === "oauth" && saved.refreshToken && saved.refreshToken !== ctx.auth.refreshToken) {
+      ctx.auth = saved;
+      if (!saved.expiresAt || saved.expiresAt - io.now() > REFRESH_SKEW_MS) return saved;
+    }
+    return renew(io, ctx);
+  });
+}
+
+async function renew(io, ctx) {
+  const auth = ctx.auth;
   const endpoint = tokenEndpointFor(ctx);
   assertSecureUrl(endpoint);
   const body = await refreshTokens(io, endpoint, auth.refreshToken, auth.resource);
@@ -61,6 +76,8 @@ export function authHeaders(ctx) {
     // OAuth tokens are not bound to a mode; the header picks test data. Keys carry their own mode.
     if (ctx.mode === "test") headers["X-OpenFiliate-Env"] = "test";
     if (ctx.auth.orgId) headers["X-OpenFiliate-Org"] = ctx.auth.orgId;
+    // For teammates with access to some programs only: which one this is about.
+    if (ctx.programId) headers["X-OpenFiliate-Program"] = ctx.programId;
   } else {
     headers.Authorization = `Bearer ${ctx.auth.key}`;
   }

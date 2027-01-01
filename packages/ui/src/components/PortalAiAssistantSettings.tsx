@@ -36,12 +36,14 @@ export function PortalAiAssistantSettings({
   notify,
   mcpUrl,
   signIn,
+  formatDate,
 }: {
   t: T;
   apiFetch: ApiFetch;
   notify: (msg: string, kind?: "info" | "error") => void;
   mcpUrl: string;
   signIn: "oauth" | "token";
+  formatDate: (ms: number) => string;
 }) {
   const [token, setToken] = useState<string | null>(null);
   const [access, setAccess] = useState<"read" | "write">("write");
@@ -113,7 +115,6 @@ export function PortalAiAssistantSettings({
       await loadConnections();
     }
   };
-  const when = (ms: number) => new Date(ms).toLocaleDateString();
 
   const copy = async (text: string) => {
     const ok = await copyToClipboard(text);
@@ -226,10 +227,10 @@ export function PortalAiAssistantSettings({
                     {conn.name && <strong>{conn.name}</strong>}
                     <span>{conn.write ? t("partnerMcp.accessWriteShort", undefined, "Read and act") : t("partnerMcp.accessRead", undefined, "Read only")}</span>
                     <span className="of-muted">
-                      {t("partnerMcp.connectedSince", { date: when(conn.createdAt) }, `Connected ${when(conn.createdAt)}`)}
+                      {t("partnerMcp.connectedSince", { date: formatDate(conn.createdAt) }, `Connected ${formatDate(conn.createdAt)}`)}
                       {" · "}
                       {conn.lastUsedAt
-                        ? t("partnerMcp.lastUsed", { date: when(conn.lastUsedAt) }, `Last used ${when(conn.lastUsedAt)}`)
+                        ? t("partnerMcp.lastUsed", { date: formatDate(conn.lastUsedAt) }, `Last used ${formatDate(conn.lastUsedAt)}`)
                         : t("partnerMcp.neverUsed", undefined, "Not used yet")}
                     </span>
                     <button type="button" className="of-btn of-btn-sm" disabled={busy} onClick={() => void disconnect(conn.id)}>

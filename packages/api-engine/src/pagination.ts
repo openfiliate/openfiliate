@@ -73,23 +73,25 @@ export function buildPage<T extends { created_at?: unknown; id?: unknown }>(
 }
 
 /**
- * Optional list filters: `status`, `affiliateId`, `createdAfter` / `createdBefore` (ms epoch or
- * ISO-8601). Returns a SQL fragment plus binds, or a field error.
+ * Optional list filters: `status` (one, or several separated by commas), `affiliateId`, `createdAfter` / `createdBefore` (ms epoch or
+ * ISO-8601). Returns a SQL fragment plus binds, or a field error. Write `${org}org_id = ?`: with one partner named,
+ * the "+" makes SQLite go through the partner's rows instead of the whole workspace.
  */
 export function parseListFilters(
   query: (name: string) => string | undefined,
   opts: { statuses?: readonly string[]; affiliate?: boolean; alias?: string; statusColumn?: string },
-): { sql: string; binds: Array<string | number> } | { error: string; field: string } {
+): { sql: string; binds: Array<string | number>; org: "+" | "" } | { error: string; field: string } {
   const p = opts.alias ? `${opts.alias}.` : "";
   let sql = "";
   const binds: Array<string | number> = [];
   const status = query("status");
   if (status !== undefined && status !== "") {
-    if (!opts.statuses || !opts.statuses.includes(status)) {
-      return { error: `status must be one of: ${(opts.statuses ?? []).join(", ")}`, field: "status" };
+    const wanted = [...new Set(status.split(",").map((s) => s.trim()).filter(Boolean))];
+    if (!opts.statuses || wanted.length === 0 || wanted.some((s) => !opts.statuses!.includes(s))) {
+      return { error: `status must be one or more (comma-separated) of: ${(opts.statuses ?? []).join(", ")}`, field: "status" };
     }
-    sql += ` AND ${p}${opts.statusColumn ?? "status"} = ?`;
-    binds.push(status);
+    sql += ` AND ${p}${opts.statusColumn ?? "status"} IN (${wanted.map(() => "?").join(", ")})`;
+    binds.push(...wanted);
   }
   const affiliateId = query("affiliateId");
   if (opts.affiliate && affiliateId) {
@@ -107,5 +109,88 @@ export function parseListFilters(
     sql += ` AND ${p}created_at ${op} ?`;
     binds.push(ms);
   }
-  return { sql, binds };
+  return { sql, binds, org: opts.affiliate && affiliateId ? "+" : "" };
+}
+
+/**
+ * `q` on orders and commissions: the start of an order number, or of a partner's name, handle or email.
+ * Order numbers are matched as typed, in upper and lower case and after a "#", each through the order-number index.
+ */
+export function orderSearchClause(
+  raw: string | undefined,
+  scope: { orgId: string; envMode: string },
+  on: "conversions" | "commissions",
+): { sql: string; binds: string[] } {
+  const q = (raw ?? "").trim().slice(0, 100);
+  if (!q) return { sql: "", binds: [] };
+  const starts = [...new Set([q, q.toUpperCase(), q.toLowerCase(), `#${q}`])];
+  const orders = starts.map(() => "(external_order_id >= ? AND external_order_id < ?)").join(" OR ");
+  const orderBinds = starts.flatMap((s) => [s, `${s}\uffff`]);
+  const partnerLike = `${q.replace(/^@/, "").replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const partners = `affiliate_id IN (SELECT id FROM affiliates WHERE org_id = ? AND env_mode = ? AND (referral_handle LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR normalized_email LIKE ? ESCAPE '\\'))`;
+  const partnerBinds = [scope.orgId, scope.envMode, partnerLike, partnerLike, partnerLike];
+  return on === "conversions"
+    ? { sql: ` AND (${orders} OR ${partners})`, binds: [...orderBinds, ...partnerBinds] }
+    : {
+        sql: ` AND (conversion_id IN (SELECT id FROM conversions WHERE org_id = ? AND env_mode = ? AND (${orders})) OR ${partners})`,
+        binds: [scope.orgId, scope.envMode, ...orderBinds, ...partnerBinds],
+      };
+}
+
+/** Adds how each order's customer was credited to the partner (`attribution_method`: a link, a code, by hand…), so a list can say why. */
+export async function withCreditMethod<T extends object>(db: D1Database, orgId: string, rows: T[]): Promise<Array<T & { attribution_method: string | null }>> {
+  const customerOf = (r: T) => (r as { customer_id?: unknown }).customer_id;
+  const ids = JSON.stringify([...new Set(rows.map(customerOf).filter((v): v is string => typeof v === "string" && v !== ""))]);
+  const customers =
+    ids === "[]"
+      ? []
+      : (
+          await db
+            .prepare(`SELECT cu.id,
+                      CASE WHEN cu.attribution_method = 'link_click' AND (SELECT ac.sub1 FROM attributed_clicks ac WHERE ac.id = cu.click_id) = 'referral_handle'
+                           THEN 'partner_name' ELSE cu.attribution_method END AS attribution_method
+               FROM customers cu WHERE cu.id IN (SELECT value FROM json_each(?)) AND +cu.org_id = ?`)
+            .bind(ids, orgId)
+            .all<{ id: string; attribution_method: string }>()
+        ).results;
+  const methodOf = new Map(customers.map((c) => [c.id, c.attribution_method]));
+  return rows.map((r) => ({ ...r, attribution_method: methodOf.get(customerOf(r) as string) ?? null }));
+}
+
+/** Adds the partner's name and handle (and a commission's order number) to a page of rows, so a list never shows bare ids. */
+export async function withPartnerNames<T extends { affiliate_id?: unknown; conversion_id?: unknown }>(
+  db: D1Database,
+  orgId: string,
+  rows: T[],
+): Promise<Array<T & { partner_name: string | null; partner_handle: string | null; external_order_id?: string | null }>> {
+  const ids = (pick: (r: T) => unknown) => JSON.stringify([...new Set(rows.map(pick).filter((v): v is string => typeof v === "string" && v !== ""))]);
+  const partnerIds = ids((r) => r.affiliate_id);
+  const orderIds = ids((r) => r.conversion_id);
+  const [partners, orders] = await Promise.all([
+    partnerIds === "[]"
+      ? []
+      : db
+          .prepare("SELECT id, display_name, referral_handle FROM affiliates WHERE id IN (SELECT value FROM json_each(?)) AND org_id = ?")
+          .bind(partnerIds, orgId)
+          .all<{ id: string; display_name: string | null; referral_handle: string | null }>()
+          .then((r) => r.results),
+    orderIds === "[]"
+      ? []
+      : db
+          .prepare("SELECT id, external_order_id FROM conversions WHERE id IN (SELECT value FROM json_each(?)) AND org_id = ?")
+          .bind(orderIds, orgId)
+          .all<{ id: string; external_order_id: string | null }>()
+          .then((r) => r.results),
+  ]);
+  const partnerById = new Map(partners.map((a) => [a.id, a]));
+  const orderById = new Map(orders.map((o) => [o.id, o.external_order_id]));
+  return rows.map((r) => {
+    const a = partnerById.get(r.affiliate_id as string);
+    return {
+      ...r,
+      partner_name: a?.display_name ?? null,
+      partner_handle: a?.referral_handle ?? null,
+      ...("conversion_id" in r ? { external_order_id: orderById.get(r.conversion_id as string) ?? null } : {}),
+    };
+  });
 }

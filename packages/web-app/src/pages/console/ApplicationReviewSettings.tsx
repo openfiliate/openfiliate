@@ -120,35 +120,41 @@ export function ApplicationReviewSettings({
           ))}
         </fieldset>
         <label className="ofrv-radio">
-          <input type="checkbox" disabled={!canWrite} checked={expireOn} onChange={(e) => setExpireOn(e.target.checked)} />{" "}
-          {t("reviewSettings.expire", undefined, "Close applications nobody answered after")}
-          <input
-            type="number"
-            className="of-input ofrv-days"
-            min={3}
-            max={365}
-            disabled={!canWrite || !expireOn}
-            value={expireDays}
-            aria-label={t("reviewSettings.days", undefined, "Days")}
-            onChange={(e) => setExpireDays(Math.max(3, Math.min(365, Math.round(Number(e.target.value) || 3))))}
-          />
-          {t("reviewSettings.daysSuffix", undefined, "days")}
+          <input type="checkbox" disabled={!canWrite} checked={expireOn} onChange={(e) => setExpireOn(e.target.checked)} />
+          <span>
+            {t("reviewSettings.expire", undefined, "Close applications nobody answered after")}{" "}
+            <input
+              type="number"
+              className="of-input ofrv-days"
+              min={3}
+              max={365}
+              disabled={!canWrite || !expireOn}
+              value={expireDays}
+              aria-label={t("reviewSettings.days", undefined, "Days")}
+              onChange={(e) => setExpireDays(Math.max(3, Math.min(365, Math.round(Number(e.target.value) || 3))))}
+            />{" "}
+            {t("reviewSettings.daysSuffix", undefined, "days")}
+          </span>
         </label>
         <label className="ofrv-radio">
-          <input type="checkbox" disabled={!canWrite} checked={businessEmailOnly} onChange={(e) => setBusinessEmailOnly(e.target.checked)} />{" "}
-          {t(
-            "reviewSettings.businessEmailOnly",
-            undefined,
-            "Only accept work emails (no Gmail, Outlook, Yahoo and similar). Partners you invite are not affected.",
-          )}
+          <input type="checkbox" disabled={!canWrite} checked={businessEmailOnly} onChange={(e) => setBusinessEmailOnly(e.target.checked)} />
+          <span>
+            {t(
+              "reviewSettings.businessEmailOnly",
+              undefined,
+              "Only accept work emails (no Gmail, Outlook, Yahoo and similar). Partners you invite are not affected.",
+            )}
+          </span>
         </label>
         <label className="ofrv-radio">
-          <input type="checkbox" disabled={!canWrite} checked={onboardingEmails} onChange={(e) => setOnboardingEmails(e.target.checked)} />{" "}
-          {t(
-            "reviewSettings.onboardingEmails",
-            undefined,
-            "Send new partners getting-started tips: a reminder to share their link if it isn't used after 3 days, and a check-in after 2 weeks without a sale.",
-          )}
+          <input type="checkbox" disabled={!canWrite} checked={onboardingEmails} onChange={(e) => setOnboardingEmails(e.target.checked)} />
+          <span>
+            {t(
+              "reviewSettings.onboardingEmails",
+              undefined,
+              "Send new partners getting-started tips: a reminder to share their link if it isn't used after 3 days, and a check-in after 2 weeks without a sale.",
+            )}
+          </span>
         </label>
         <label className="of-stack" style={{ gap: 4 }}>
           <span>{t("reviewSettings.aiCriteria", undefined, "AI fit check (optional): describe your ideal partner")}</span>

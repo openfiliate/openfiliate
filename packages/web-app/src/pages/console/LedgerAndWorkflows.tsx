@@ -3,13 +3,20 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   classifyPayoutApproveResult,
+  shownPaymentStatus,
+  shownRunStatus,
   createIdempotencyKey,
   ModalDialog,
+  OpenRunsCard,
+  type OpenPayoutRun,
+  PayProgramsCard,
   summarizePayoutReadiness,
   useActionLock,
   useWorkspaceRbac,
   type CsvExportColumn,
   type DataTableLabels,
+  type ProgramReadyToPay,
+  automationProblemText,
 } from "@openfiliate/ui";
 import {
   AlertTriangle,
@@ -32,7 +39,8 @@ import { DataTable, downloadRecordsCsv } from "../../components/DataTable";
 import { apiDownloadFile, apiFetch, getApiContext } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
-import type { ProgramItem } from "./OverviewAndPrograms";
+import { fetchAllPages, LoadMoreRow, usePagedList, type ListPage } from "./paged-list";
+import { ConsolePathLink, type ProgramItem } from "./OverviewAndPrograms";
 import {
   CreateProgramFirst,
   notifyBulkResult,
@@ -44,6 +52,7 @@ import {
 } from "./ConsoleShared";
 import { ConfirmDialog, type ConfirmRequest } from "./PartnerFlows";
 import { payModeLabel, PayoutSettingsDrawer, type PayoutConfigData } from "./PayoutSettingsDrawer";
+import "./console-partners.css";
 import "./console-payouts.css";
 
 // ============================================================================
@@ -57,6 +66,14 @@ const PAYOUT_REQUEST_STATUS_FILTERS = ["all", "requested", "held_missing_tax", "
 const PROCESSING_REQUEST_STATUSES = new Set(["locked_in_batch", "sent", "processing"]);
 const PAYOUT_BATCH_STATUS_FILTERS = ["all", "processing", "awaiting_funding", "completed", "failed"] as const;
 const DAY_MS = 86_400_000;
+
+/** `dryRun` of a payout run: what it pays, and who it leaves out and why. */
+interface PayPreview {
+  affiliateCount: number;
+  totalAmountMinor: number;
+  currency: string;
+  held?: Array<{ affiliateId: string; payableMinor: number; reasons: IneligibleReason[] }>;
+}
 
 type ConsoleTranslate = ReturnType<typeof useI18n>["t"];
 
@@ -162,24 +179,44 @@ interface TaxProfileRow {
   review_note?: string | null;
 }
 
-interface PartnerBalanceRow {
-  id: string;
-  display_name: string;
-  referral_handle: string;
-  email: string;
-  status?: string;
-  payout_method_type?: string | null;
-  has_payout_details?: boolean;
-  payable_minor?: number | null;
-  pending_minor?: number | null;
+/** `GET /v1/programs/:id/payout-readiness`: who can be paid now, decided by the same rules as the payout itself. */
+interface PayoutReadinessAnswer {
+  executionMode: string;
+  data: Array<{
+    affiliateId: string;
+    displayName: string;
+    referralHandle: string;
+    payableMinor: number;
+    amountMinor: number;
+    heldMinor: number;
+    nextReleaseAt: number | null;
+    method: string | null;
+    openRequestId: string | null;
+    payableFrom: number | null;
+    reasons: IneligibleReason[];
+  }>;
+  summary: { heldMinor: number; nextReleaseAt: number | null };
+  failedPayouts: FailedPayout[];
+  openPayoutRuns: OpenPayoutRun[];
+  overpaid: Array<{ affiliateId: string; displayName: string; referralHandle: string; payableMinor: number }>;
+  paid: { amountMinor: number; partnerCount: number };
+  minPayoutMinor: number;
+  maxPartnersPerRun: number;
 }
 
-interface PendingCommission {
-  id: string;
-  affiliate_id: string;
-  amount_minor: number;
-  matures_at: number | null;
-  status: string;
+/** A partner whose latest payment failed and who is still owed the money. */
+interface FailedPayout {
+  payoutItemId: string;
+  batchId: string;
+  affiliateId: string;
+  displayName: string;
+  referralHandle: string;
+  amountMinor: number;
+  currency: string;
+  method: string | null;
+  failureReason: string | null;
+  actionBy: "partner" | "brand" | "unknown";
+  failedAt: number;
 }
 
 interface WorkflowRunItem {
@@ -195,7 +232,7 @@ interface WorkflowRunItem {
   completed_at: number | null;
 }
 
-type IneligibleReason = "inactive" | "no_method" | "under_min" | "tax" | "tax_review";
+type IneligibleReason = "inactive" | "no_method" | "unsupported_method" | "cooling_period" | "under_min" | "tax" | "tax_review";
 /** Ready to pay table filter: everyone with a balance, only those who can be paid now, or only those who need action. */
 type ReadyFilter = "all" | "now" | "blocked";
 
@@ -204,6 +241,11 @@ interface ReadyRow {
   name: string;
   handle: string;
   payableMinor: number;
+  /** What a run pays: the amount the partner asked for, or the whole balance. */
+  amountMinor: number;
+  /** With "cooling_period": when they can be paid. */
+  payableFrom: number | null;
+  hasOpenRequest: boolean;
   heldMinor: number;
   nextReleaseAt: number | null;
   method: string | null;
@@ -225,71 +267,6 @@ function isActionableRequest(req: Pick<PayoutRequestRow, "status" | "superseded"
   return req.status === "requested" || req.status === "held_missing_tax" || (req.status === "failed_unlocked" && !req.superseded);
 }
 
-/** One page of a newest-first list: `nextCursor` fetches the next (older) page. */
-interface ListPage<T> {
-  data: T[];
-  hasMore?: boolean;
-  nextCursor?: string | null;
-}
-
-function withCursor(path: string, cursor: string | null): string {
-  return cursor ? `${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : path;
-}
-
-/**
- * A server-paged list: the first page loads, `fetchNextPage` appends older rows. Uses its own cache
- * key (`…, "paged"`) so it never collides with plain queries on the same list elsewhere.
- */
-function usePagedList<T>(queryKey: readonly unknown[], enabled: boolean, path: string) {
-  const query = useInfiniteQuery({
-    queryKey: [...queryKey, "paged"],
-    enabled,
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => apiFetch<ListPage<T>>(withCursor(path, pageParam)),
-    getNextPageParam: (last: ListPage<T>) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
-  });
-  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.data ?? []) ?? [], [query.data]);
-  return { query, rows };
-}
-
-/** Pages every row of a list (for exports), up to a safety cap. */
-async function fetchAllPages<T>(path: string, maxPages = 200): Promise<T[]> {
-  const out: T[] = [];
-  let cursor: string | null = null;
-  for (let i = 0; i < maxPages; i++) {
-    const page: ListPage<T> = await apiFetch<ListPage<T>>(withCursor(path, cursor));
-    out.push(...(page.data ?? []));
-    if (!page.hasMore || !page.nextCursor) break;
-    cursor = page.nextCursor;
-  }
-  return out;
-}
-
-/** "Showing the latest N — Load more" under a list the server returns in pages. */
-function LoadMoreRow({
-  shown,
-  hasMore,
-  loading,
-  onLoadMore,
-  testId,
-}: {
-  shown: number;
-  hasMore: boolean;
-  loading: boolean;
-  onLoadMore: () => void;
-  testId?: string;
-}) {
-  const { t } = useI18n();
-  if (!hasMore) return null;
-  return (
-    <div className="of-row" style={{ gap: 8, flexWrap: "wrap", fontSize: 12.5 }} data-testid={testId}>
-      <span className="of-muted">{t("payoutsUi.showingLatest", { count: shown }, "Showing the latest {{count}}.")}</span>
-      <button type="button" className="of-btn of-btn-sm" disabled={loading} onClick={onLoadMore}>
-        {loading ? t("console.tableLoading", undefined, "Loading…") : t("payoutsUi.loadMore", undefined, "Load more")}
-      </button>
-    </div>
-  );
-}
 
 function formatUsdThresholdClean(minor: number): string {
   return formatMoney(minor, "USD").replace(/\.00(?=$|\s)/, "");
@@ -469,7 +446,9 @@ export function LedgerPayoutsTab({
     ids: string[];
     idemKey: string;
     loading: boolean;
-    preview?: { affiliateCount: number; totalAmountMinor: number; currency: string };
+    /** Picked partners that don't fit in this run. */
+    waiting?: number;
+    preview?: PayPreview;
     error?: string;
   } | null>(null);
   const [lastRun, setLastRun] = useState<PayRunResult | null>(null);
@@ -566,16 +545,14 @@ export function LedgerPayoutsTab({
     queryFn: () => apiFetch<{ data: PayoutItemRow[] }>(`/v1/payout-batches/${expandedBatchId}/items`),
   });
 
-  const affiliatesBalQuery = useQuery({
-    queryKey: ["affiliates", envScope, program?.id],
-    enabled: Boolean(program?.id) && rbac.canReadAffiliates && rbac.canReadLedger,
-    queryFn: () => apiFetch<{ data: PartnerBalanceRow[] }>(`/v1/affiliates?programId=${program!.id}`),
-  });
-
-  const pendingCommissionsQuery = useQuery({
-    queryKey: ["commissions", envScope, program?.id, "on-hold"],
+  const monthStart = useMemo(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  }, []);
+  const readinessQuery = useQuery({
+    queryKey: ["payout-readiness", envScope, program?.id],
     enabled: Boolean(program?.id) && rbac.canReadLedger,
-    queryFn: () => apiFetch<{ data: PendingCommission[] }>(`/v1/commissions?programId=${program!.id}&status=pending&limit=500`),
+    queryFn: () => apiFetch<PayoutReadinessAnswer>(`/v1/programs/${program!.id}/payout-readiness?paidSince=${monthStart}`),
   });
 
   const taxProfilesQuery = useQuery({
@@ -597,6 +574,13 @@ export function LedgerPayoutsTab({
       }>(`/v1/programs/${program!.id}/tax-1099?year=${selectedTaxYear}`),
   });
 
+  // Workspaces with several programs: what every one of them has ready, next to the one that is open.
+  const allReadyQuery = useQuery({
+    queryKey: ["payout-readiness", envScope, "every-program"],
+    enabled: rbac.canReadLedger && view === "ready",
+    queryFn: () => apiFetch<{ data: ProgramReadyToPay[] }>("/v1/payout-readiness"),
+  });
+
   function refreshAllFinancials() {
     for (const key of [
       "payout-batches",
@@ -615,65 +599,36 @@ export function LedgerPayoutsTab({
   }
 
   const cfg = payoutConfigQuery.data?.data;
-  const minPayoutMinor = cfg?.auto_settle_threshold_minor ?? program?.min_payout_minor ?? 0;
-  const requireTax = cfg ? cfg.require_verified_tax_form !== 0 : true;
+  const minPayoutMinor = readinessQuery.data?.minPayoutMinor ?? cfg?.auto_settle_threshold_minor ?? program?.min_payout_minor ?? 0;
 
   // ---- Ready to pay: one row per partner with money they can be paid now ----
-  const holdByPartner = useMemo(() => {
-    const m = new Map<string, { minor: number; next: number | null }>();
-    for (const c of pendingCommissionsQuery.data?.data ?? []) {
-      if (c.status !== "pending") continue;
-      const cur = m.get(c.affiliate_id) ?? { minor: 0, next: null };
-      cur.minor += Number(c.amount_minor) || 0;
-      if (c.matures_at && (cur.next === null || c.matures_at < cur.next)) cur.next = c.matures_at;
-      m.set(c.affiliate_id, cur);
-    }
-    return m;
-  }, [pendingCommissionsQuery.data]);
-
-  const nextReleaseAt = useMemo(() => {
-    let next: number | null = null;
-    for (const v of holdByPartner.values()) if (v.next !== null && (next === null || v.next < next)) next = v.next;
-    return next;
-  }, [holdByPartner]);
-
-  const readyRows: ReadyRow[] = useMemo(() => {
-    const taxOk = new Map<string, boolean>();
-    const taxInReview = new Set<string>();
-    const now = Date.now();
-    for (const tp of taxProfilesQuery.data?.data ?? []) {
-      taxOk.set(tp.affiliate_id, tp.status === "verified" && (tp.expires_at == null || tp.expires_at >= now));
-      if (tp.status === "pending_review") taxInReview.add(tp.affiliate_id);
-    }
-    const knowTax = Boolean(taxProfilesQuery.data);
-    return (affiliatesBalQuery.data?.data ?? [])
-      .filter((a) => Number(a.payable_minor ?? 0) > 0)
-      .map((a) => {
-        const payable = Number(a.payable_minor ?? 0);
-        const reasons: IneligibleReason[] = [];
-        // Paused partners (and partners who left) are paid what they earned; bans and declines stay held.
-        if (a.status && a.status !== "active" && a.status !== "paused") reasons.push("inactive");
-        if (a.has_payout_details === false) reasons.push("no_method");
-        if (payable < minPayoutMinor) reasons.push("under_min");
-        if (requireTax && knowTax && !taxOk.get(a.id)) reasons.push(taxInReview.has(a.id) ? "tax_review" : "tax");
-        const hold = holdByPartner.get(a.id);
-        return {
-          id: a.id,
-          name: a.display_name,
-          handle: a.referral_handle,
-          payableMinor: payable,
-          heldMinor: hold?.minor ?? Number(a.pending_minor ?? 0),
-          nextReleaseAt: hold?.next ?? null,
-          method: a.payout_method_type ?? null,
-          reasons,
-        };
-      })
-      .sort((x, y) => x.reasons.length - y.reasons.length || y.payableMinor - x.payableMinor);
-  }, [affiliatesBalQuery.data, taxProfilesQuery.data, holdByPartner, minPayoutMinor, requireTax]);
+  const readyRows: ReadyRow[] = useMemo(
+    () =>
+      (readinessQuery.data?.data ?? [])
+        .map((r) => ({
+          id: r.affiliateId,
+          name: r.displayName,
+          handle: r.referralHandle,
+          payableMinor: r.payableMinor,
+          amountMinor: r.amountMinor,
+          heldMinor: r.heldMinor,
+          nextReleaseAt: r.nextReleaseAt,
+          method: r.method,
+          payableFrom: r.payableFrom,
+          hasOpenRequest: Boolean(r.openRequestId),
+          reasons: r.reasons,
+        }))
+        .sort((x, y) => x.reasons.length - y.reasons.length || y.payableMinor - x.payableMinor),
+    [readinessQuery.data],
+  );
+  const nextReleaseAt = readinessQuery.data?.summary.nextReleaseAt ?? null;
+  const failedPayouts = readinessQuery.data?.failedPayouts ?? [];
+  const openRuns = readinessQuery.data?.openPayoutRuns ?? [];
+  const maxPartnersPerRun = readinessQuery.data?.maxPartnersPerRun ?? 1000;
 
   const eligibleRows = readyRows.filter((r) => r.reasons.length === 0);
   const selectedRows = eligibleRows.filter((r) => !excluded.has(r.id));
-  const selectedMinor = selectedRows.reduce((s, r) => s + r.payableMinor, 0);
+  const selectedMinor = selectedRows.reduce((s, r) => s + r.amountMinor, 0);
   // The summary tile and the table below it count the same partners: everyone with a balance,
   // split into who can be paid now and who needs action first.
   const readiness = summarizePayoutReadiness(readyRows);
@@ -685,16 +640,9 @@ export function LedgerPayoutsTab({
       : readyFilter === "blocked"
         ? readyRows.filter((r) => r.reasons.length > 0)
         : readyRows;
-  const heldMinor = useMemo(
-    () => (affiliatesBalQuery.data?.data ?? []).reduce((s, a) => s + Math.max(0, Number(a.pending_minor ?? 0)), 0),
-    [affiliatesBalQuery.data],
-  );
-  const monthStart = useMemo(() => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
-  }, []);
-  const paidThisMonth = allBatches.filter((b) => b.status === "completed" && b.created_at >= monthStart);
-  const paidThisMonthMinor = paidThisMonth.reduce((s, b) => s + Number(b.total_amount_minor || 0), 0);
+  const heldMinor = readinessQuery.data?.summary.heldMinor ?? 0;
+  // Opened with a long list, the page draws it in parts.
+  const [readyShown, setReadyShown] = useState(200);
 
   useEffect(() => {
     const el = headerCheckboxRef.current;
@@ -717,7 +665,7 @@ export function LedgerPayoutsTab({
     [allRequests, requestStatusFilter],
   );
   const filteredBatches = useMemo(
-    () => (batchStatusFilter === "all" ? allBatches : allBatches.filter((b) => b.status.toLowerCase() === batchStatusFilter)),
+    () => (batchStatusFilter === "all" ? allBatches : allBatches.filter((b) => shownRunStatus(b).toLowerCase() === batchStatusFilter)),
     [allBatches, batchStatusFilter],
   );
   const filteredLedgerEntries = useMemo(
@@ -730,18 +678,21 @@ export function LedgerPayoutsTab({
   async function openPayConfirm(ids: string[]) {
     if (!program || ids.length === 0) return;
     const idemKey = createIdempotencyKey("pay");
-    setPayConfirm({ ids, idemKey, loading: true });
+    const waiting = Math.max(0, ids.length - maxPartnersPerRun);
+    ids = ids.slice(0, maxPartnersPerRun);
+    setPayConfirm({ ids, idemKey, loading: true, waiting });
     try {
       // Preview first, then require an explicit confirmation: this moves real money.
-      const preview = await apiFetch<{ affiliateCount: number; totalAmountMinor: number; currency: string }>("/v1/payout-batches", {
+      const preview = await apiFetch<PayPreview>("/v1/payout-batches", {
         method: "POST",
         body: JSON.stringify({ programId: program.id, dryRun: true, affiliateIds: ids }),
       });
-      setPayConfirm({ ids, idemKey, loading: false, preview });
+      if (preview.affiliateCount === 0) throw Object.assign(new Error(), { code: "no_eligible_payables" });
+      setPayConfirm({ ids, idemKey, loading: false, preview, waiting });
     } catch (err) {
       const msg =
         rawErrorCode(err) === "no_eligible_payables"
-          ? t("payoutsUi.noneEligible", undefined, "None of these partners can be paid right now. Their balance may be under your minimum.")
+          ? t("payoutsUi.noneEligibleNow", undefined, "None of these partners can be paid right now. The reason is next to each name on Ready to pay.")
           : err instanceof Error && err.message
             ? err.message
             : t("payoutsUi.previewFailed", undefined, "Couldn't check the total. Try again.");
@@ -866,12 +817,16 @@ export function LedgerPayoutsTab({
     });
   }
 
-  const reasonLabel = (r: IneligibleReason): string => {
+  const reasonLabel = (r: IneligibleReason, row?: Pick<ReadyRow, "payableFrom">): string => {
     switch (r) {
       case "inactive":
         return t("payoutsUi.reasonHeldStatus", undefined, "Banned or declined: balance held for review");
       case "no_method":
         return t("payoutsUi.reasonNoMethod", undefined, "No payout method yet");
+      case "unsupported_method":
+        return t("payoutsUi.reasonMethodUnsupported", undefined, "Their payout method can't be used here: ask them to choose another");
+      case "cooling_period":
+        return t("payoutsUi.reasonCooling", { date: formatDate(row?.payableFrom ?? null) }, "Changed their payout details: can be paid from {{date}}");
       case "under_min":
         return t("payoutsUi.reasonUnderMin", { amount: formatMoney(minPayoutMinor, currency) }, "Under the {{amount}} minimum");
       case "tax":
@@ -883,6 +838,12 @@ export function LedgerPayoutsTab({
 
   // ---- Columns ----
 
+  // Paid by hand, approving moves no money: it makes a payout the brand then sends and marks as paid.
+  const byHand = readinessQuery.data?.executionMode === "manual_export";
+  const approveText = (count: number, amount: string) =>
+    byHand
+      ? t("openRuns.confirmApprove", { count, amount }, "Approve {{count}} {{count|request|requests}} for {{amount}}? You then send the money yourself and mark the payout as paid.")
+      : t("confirm.payBatch", { count, amount });
   const requestCols: ColumnDef<PayoutRequestRow, unknown>[] = [
     {
       accessorKey: "invoice_number",
@@ -1012,7 +973,7 @@ export function LedgerPayoutsTab({
                             { name: req.display_name, amount: formatMoney(req.requested_amount_minor, req.currency) },
                             "{{name}} hasn't sent a checked tax form. Pay {{amount}} anyway? Once sent, it can't be pulled back.",
                           )
-                        : t("confirm.payBatch", { count: 1, amount: formatMoney(req.requested_amount_minor, req.currency) });
+                        : approveText(1, formatMoney(req.requested_amount_minor, req.currency));
                     if (!window.confirm(msg)) return;
                     const approveRes = await apiFetch<unknown>(`/v1/payout-requests/${req.id}/approve`, {
                       method: "POST",
@@ -1023,7 +984,9 @@ export function LedgerPayoutsTab({
                     // Say what actually happened to the money, not what was hoped for.
                     const { outcome, reason } = classifyPayoutApproveResult(approveRes);
                     const invoice = req.invoice_number;
-                    if (outcome === "sent") {
+                    if (outcome === "to_pay") {
+                      say(t("openRuns.approvedToPay", { invoice }, "Approved {{invoice}}. Now send the money yourself and mark the payout above as paid."));
+                    } else if (outcome === "sent") {
                       say(t("console.requestPaid", { invoice }, "Approved {{invoice}} and sent the payment."));
                     } else if (outcome === "held_missing_tax") {
                       say(t("console.requestApprovedHeldTax", { invoice }, "{{invoice}} is on hold until the partner's tax form is approved. No money was sent."));
@@ -1046,7 +1009,7 @@ export function LedgerPayoutsTab({
               }
             >
               <CheckCircle2 size={12} aria-hidden="true" />{" "}
-              {t("console.approveAndPay", { amount: formatMoney(req.requested_amount_minor, req.currency) }, "Approve and pay")}
+              {byHand ? t("openRuns.approve", undefined, "Approve") : t("console.approveAndPay", { amount: formatMoney(req.requested_amount_minor, req.currency) }, "Approve and pay")}
             </button>
             <button
               type="button"
@@ -1084,6 +1047,35 @@ export function LedgerPayoutsTab({
     { id: "usdc", label: "USDC" },
   ];
 
+  /** One dialog: confirm, plus the real bank/transfer reference if there is one. */
+  const askMarkRunPaid = (run: { id: string; count: number; amountMinor: number; currency: string }) => {
+    const amount = formatMoney(run.amountMinor, run.currency);
+    setMarkPaidConfirm(
+      markPaidRequest(
+        amount,
+        t(
+          "payoutsUi.confirmMarkRunPaid",
+          { count: run.count, amount },
+          "Mark all {{count}} {{count|payment|payments}} ({{amount}}) as paid? Only do this after the money has actually been sent. Partners get a receipt email.",
+        ),
+        (reference) =>
+          runLocked(`mark-paid:${run.id}`, async () => {
+            try {
+              const res = await apiFetch<{ settledItems: number }>(`/v1/payout-batches/${run.id}/mark-paid`, {
+                method: "POST",
+                body: JSON.stringify({ externalReference: reference || undefined }),
+              });
+              if (lastRun?.batchId === run.id) setLastRun(null);
+              refreshAllFinancials();
+              say(t("console.batchMarkedPaid", { count: res.settledItems }, "Marked as paid: {{count}} {{count|payment|payments}}. Partners were emailed a receipt."));
+            } catch (err) {
+              say(err instanceof Error ? err.message : t("console.batchMarkPaidFailed", undefined, "Couldn't mark this payout run as paid."), "error");
+            }
+          }),
+      ),
+    );
+  };
+
   const batchCols: ColumnDef<PayoutBatch, unknown>[] = [
     {
       accessorKey: "created_at",
@@ -1113,7 +1105,8 @@ export function LedgerPayoutsTab({
       cell: (i) => <span className="of-badge">{payModeLabel(t, String(i.getValue()))}</span>,
     },
     {
-      accessorKey: "status",
+      id: "status",
+      accessorFn: shownRunStatus,
       header: t("common.status"),
       cell: (i) => <StatusBadge status={String(i.getValue())} showIcon />,
     },
@@ -1143,32 +1136,7 @@ export function LedgerPayoutsTab({
                 className="of-btn of-btn-sm"
                 disabled={!rbac.canExecutePayouts || isLocked(markPaidKey)}
                 title={!rbac.canExecutePayouts ? t("errors.forbidden") : undefined}
-                onClick={() =>
-                  // One dialog: confirm, plus the real bank/transfer reference if there is one.
-                  setMarkPaidConfirm(
-                    markPaidRequest(
-                      formatMoney(b.total_amount_minor, b.currency),
-                      t(
-                        "payoutsUi.confirmMarkRunPaid",
-                        { count: b.affiliate_count, amount: formatMoney(b.total_amount_minor, b.currency) },
-                        "Mark all {{count}} {{count|payment|payments}} ({{amount}}) as paid? Only do this after the money has actually been sent. Partners get a receipt email.",
-                      ),
-                      (reference) =>
-                        runLocked(markPaidKey, async () => {
-                          try {
-                            const res = await apiFetch<{ settledItems: number }>(`/v1/payout-batches/${b.id}/mark-paid`, {
-                              method: "POST",
-                              body: JSON.stringify({ externalReference: reference || undefined }),
-                            });
-                            refreshAllFinancials();
-                            say(t("console.batchMarkedPaid", { count: res.settledItems }, "Marked as paid: {{count}} {{count|payment|payments}}. Partners were emailed a receipt."));
-                          } catch (err) {
-                            say(err instanceof Error ? err.message : t("console.batchMarkPaidFailed", undefined, "Couldn't mark this payout run as paid."), "error");
-                          }
-                        }),
-                    ),
-                  )
-                }
+                onClick={() => askMarkRunPaid({ id: b.id, count: b.affiliate_count, amountMinor: b.total_amount_minor, currency: b.currency })}
               >
                 <CheckCircle2 size={12} aria-hidden="true" /> {t("payoutsUi.markRunPaid", undefined, "Mark as paid…")}
               </button>
@@ -1298,10 +1266,11 @@ export function LedgerPayoutsTab({
   const thresholdLabel = formatUsdThresholdClean(resolvedThresholdUsdMinor);
 
   const audit = auditQuery.data;
-  const negativeAffiliates = (affiliatesBalQuery.data?.data ?? []).filter((a) => Number(a.payable_minor ?? 0) < 0);
+  const negativeAffiliates = readinessQuery.data?.overpaid ?? [];
   const runDetailBatch = allBatches.find((b) => b.id === expandedBatchId) ?? null;
   const runItems = batchItemsQuery.data?.data ?? [];
-  const failedItemPartnerIds = [...new Set(runItems.filter((it) => it.status === "failed_unlocked").map((it) => it.affiliate_id))];
+  // Only payments that still stand as failed: someone paid since isn't offered a second payment.
+  const failedItemPartnerIds = failedPayouts.filter((f) => f.batchId === expandedBatchId).map((f) => f.affiliateId);
   const allSelected = eligibleRows.length > 0 && selectedRows.length === eligibleRows.length;
   const payTitle = !rbac.canExecutePayouts ? t("errors.forbidden") : undefined;
 
@@ -1338,6 +1307,22 @@ export function LedgerPayoutsTab({
 
   // ---- Views ----
 
+  // Above the requests too: an approved one becomes a run to pay.
+  const openRunsCard = (
+    <OpenRunsCard
+      // The run made a moment ago has its own message above.
+      runs={openRuns.filter((run) => run.batchId !== lastRun?.batchId)}
+      canPay={rbac.canExecutePayouts}
+      busy={(run) => isLocked(`mark-paid:${run.batchId}`)}
+      t={t}
+      formatMoney={formatMoney}
+      formatDate={formatDate}
+      onMarkPaid={(run) => askMarkRunPaid({ id: run.batchId, count: run.partnerCount, amountMinor: run.amountMinor, currency: run.currency })}
+      onDownload={(run) => void apiDownloadFile(`/v1/payout-batches/${run.batchId}/export.csv?format=generic`, `payout-${run.batchId}-generic.csv`)}
+      onView={(run) => showRun(run.batchId)}
+    />
+  );
+
   const readyView = (
     <div className="of-stack" data-testid="payouts-ready">
       {lastRun && (
@@ -1365,7 +1350,7 @@ export function LedgerPayoutsTab({
             </span>
           </div>
           <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
-            <StatusBadge status={lastRun.status} showIcon />
+            <StatusBadge status={shownRunStatus({ status: lastRun.status, execution_mode: lastRun.mode ?? "" })} showIcon />
             {lastRun.mode === "manual_export" && (
               <button
                 type="button"
@@ -1383,6 +1368,120 @@ export function LedgerPayoutsTab({
             </button>
           </div>
         </div>
+      )}
+
+      {openRunsCard}
+
+      <PayProgramsCard
+        programs={allReadyQuery.data?.data ?? []}
+        currentProgramId={program.id}
+        canPay={rbac.canExecutePayouts}
+        t={t}
+        formatMoney={formatMoney}
+        modeLabel={(mode) => payModeLabel(t, mode)}
+        post={(body, idempotencyKey) =>
+          apiFetch("/v1/payout-batches", {
+            method: "POST",
+            headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+            body: JSON.stringify(body),
+          })
+        }
+        link={(programId, to, label) => (
+          <ConsolePathLink to={{ section: "ledger" }} search={{ program: programId, view: to }} className="ofp-linkish">
+            {label}
+          </ConsolePathLink>
+        )}
+        downloadCsv={(id) => void apiDownloadFile(`/v1/payout-batches/${id}/export.csv?format=generic`, `payout-${id}-generic.csv`)}
+        onPaid={refreshAllFinancials}
+      />
+
+      {failedPayouts.length > 0 && (
+        <section className="of-card of-stack" style={{ borderColor: "var(--err-border)" }} aria-labelledby={`${uid}-failed`} data-testid="payouts-failed">
+          <div className="ofp-toolbar">
+            <h3 className="of-card-title" id={`${uid}-failed`} style={{ margin: 0 }}>
+              <AlertTriangle size={16} color="var(--err)" aria-hidden="true" />{" "}
+              {t("payoutsUi.failedTitle", { count: failedPayouts.length }, "Payments that didn't go through ({{count}})")}
+            </h3>
+            {rbac.canExecutePayouts && failedPayouts.length > 1 && (
+              <button
+                type="button"
+                className="of-btn of-btn-sm"
+                disabled={isLocked("run-payout-batch") || Boolean(payConfirm)}
+                onClick={() => void openPayConfirm(failedPayouts.map((f) => f.affiliateId))}
+              >
+                <RotateCcw size={12} aria-hidden="true" /> {t("payoutsUi.failedPayAll", undefined, "Pay all again…")}
+              </button>
+            )}
+          </div>
+          <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
+            {t("payoutsUi.failedBody", undefined, "The money is back in each partner's balance. Once the cause is fixed, pay them again.")}
+          </p>
+          <div className="of-table-wrap">
+            <table className="of-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("console.colPartner", undefined, "Partner")}</th>
+                  <th scope="col">{t("console.colAmount", undefined, "Amount")}</th>
+                  <th scope="col">{t("payoutsUi.colWhy", undefined, "Why, and what to do")}</th>
+                  <th scope="col">{t("common.actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failedPayouts.map((f) => (
+                  <tr key={f.payoutItemId}>
+                    <td>
+                      <strong>{f.displayName}</strong>{" "}
+                      <span className="of-muted" style={{ fontSize: 12 }}>
+                        @{f.referralHandle}
+                      </span>
+                    </td>
+                    <td>
+                      <strong>{formatMoney(f.amountMinor, f.currency)}</strong>
+                      <div className="of-muted" style={{ fontSize: 11.5 }}>
+                        {payoutMethodLabel(t, f.method)} · {formatDate(f.failedAt)}
+                      </div>
+                    </td>
+                    <td>
+                      {f.actionBy === "partner"
+                        ? t("payoutsUi.failedByPartner", undefined, "The partner has to correct their payout details or choose another method. They got an email about it.")
+                        : f.actionBy === "brand"
+                          ? t("payoutsUi.failedByBrand", undefined, "Check your payout settings: the account you pay from isn't ready or refused the payment.")
+                          : t("payoutsUi.failedUnknown", undefined, "Try again. If it fails again, ask the partner to check their payout details.")}
+                      {f.failureReason ? (
+                        <div className="of-muted" style={{ fontSize: 11.5 }} dir="auto">
+                          {f.failureReason}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <div className="of-row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        {rbac.canExecutePayouts && (
+                          <button
+                            type="button"
+                            className="of-btn of-btn-primary of-btn-sm"
+                            aria-label={t("payoutsUi.failedPayAgainAria", { name: f.displayName }, "Pay {{name}} again")}
+                            disabled={isLocked("run-payout-batch") || Boolean(payConfirm)}
+                            onClick={() => void openPayConfirm([f.affiliateId])}
+                          >
+                            {t("payoutsUi.failedPayAgain", undefined, "Pay again…")}
+                          </button>
+                        )}
+                        {rbac.canExecutePayouts && f.actionBy === "brand" && (
+                          <button type="button" className="of-btn of-btn-sm" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+                            {t("payoutsUi.settingsTitle", undefined, "Payout settings")}
+                          </button>
+                        )}
+                        <button type="button" className="of-btn of-btn-sm" onClick={() => showRun(f.batchId)}>
+                          {t("payoutsUi.viewRun", undefined, "View run")}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       <div className="of-card of-stack">
@@ -1413,14 +1512,14 @@ export function LedgerPayoutsTab({
           </div>
         )}
 
-        {affiliatesBalQuery.isLoading ? (
+        {readinessQuery.isLoading ? (
           <p className="of-muted" role="status" style={{ margin: 0 }}>
             {t("console.tableLoading", undefined, "Loading…")}
           </p>
-        ) : affiliatesBalQuery.isError ? (
+        ) : readinessQuery.isError ? (
           <div className="of-row" style={{ gap: 8 }} role="alert">
             <span style={{ color: "var(--err)" }}>{t("console.tableLoadError", undefined, "Couldn't load this list.")}</span>
-            <button type="button" className="of-btn of-btn-sm" onClick={() => void affiliatesBalQuery.refetch()}>
+            <button type="button" className="of-btn of-btn-sm" onClick={() => void readinessQuery.refetch()}>
               {t("console.retry", undefined, "Try again")}
             </button>
           </div>
@@ -1435,7 +1534,9 @@ export function LedgerPayoutsTab({
                     { amount: formatMoney(heldMinor, currency) },
                     "{{amount}} is still on hold. It shows up here when the hold ends.",
                   )
-                : t("payoutsUi.readyEmptyBody", undefined, "Commissions show up here once their hold period is over.")}
+                : openRuns.length > 0
+                  ? t("openRuns.readyEmpty", undefined, "Everything that could be paid is in the payout run above.")
+                  : t("payoutsUi.readyEmptyBody", undefined, "Commissions show up here once their hold period is over.")}
             </p>
             {allBatches.length > 0 && (
               <button type="button" className="of-btn of-btn-sm" onClick={() => setView("history")}>
@@ -1482,10 +1583,10 @@ export function LedgerPayoutsTab({
                       </td>
                     </tr>
                   )}
-                  {visibleReadyRows.map((r) => {
+                  {visibleReadyRows.slice(0, readyShown).map((r) => {
                     const eligible = r.reasons.length === 0;
                     const included = eligible && !excluded.has(r.id);
-                    const blockedWhy = eligible ? undefined : r.reasons.map(reasonLabel).join("; ");
+                    const blockedWhy = eligible ? undefined : r.reasons.map((x) => reasonLabel(x, r)).join("; ");
                     return (
                       <tr key={r.id} className={included ? undefined : "ofp-row-off"}>
                         <td className="ofp-check-col">
@@ -1517,6 +1618,11 @@ export function LedgerPayoutsTab({
                         </td>
                         <td>
                           <strong>{formatMoney(r.payableMinor, currency)}</strong>
+                          {r.amountMinor < r.payableMinor ? (
+                            <div className="of-muted" style={{ fontSize: 11.5 }}>
+                              {t("payoutsUi.askedFor", { amount: formatMoney(r.amountMinor, currency) }, "asked for {{amount}}")}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="of-muted">
                           {r.heldMinor > 0 ? (
@@ -1532,7 +1638,13 @@ export function LedgerPayoutsTab({
                             "—"
                           )}
                         </td>
-                        <td>{payoutMethodLabel(t, r.method)}</td>
+                        <td>
+                          {r.method ? (
+                            payoutMethodLabel(t, r.method)
+                          ) : (
+                            <span className="of-muted">{t("payoutsUi.reasonNoMethod", undefined, "No payout method yet")}</span>
+                          )}
+                        </td>
                         <td>
                           {eligible ? (
                             included ? (
@@ -1544,7 +1656,7 @@ export function LedgerPayoutsTab({
                             <span className="ofp-reasons">
                               {r.reasons.map((reason) => (
                                 <span key={reason} className="of-badge of-badge-warn">
-                                  {reasonLabel(reason)}
+                                  {reasonLabel(reason, r)}
                                 </span>
                               ))}
                             </span>
@@ -1587,6 +1699,13 @@ export function LedgerPayoutsTab({
                 </tbody>
               </table>
             </div>
+
+            <LoadMoreRow
+              shown={Math.min(readyShown, visibleReadyRows.length)}
+              hasMore={visibleReadyRows.length > readyShown}
+              loading={false}
+              onLoadMore={() => setReadyShown((n) => n + 200)}
+            />
 
             <div className="ofp-paybar" data-testid="payout-paybar">
               <span aria-live="polite" id={`${uid}-paybar-status`}>
@@ -1788,7 +1907,7 @@ export function LedgerPayoutsTab({
                         </td>
                         <td>
                           <StatusBadge
-                            status={it.status}
+                            status={shownPaymentStatus(it.status, runDetailBatch)}
                             showIcon
                             label={
                               it.status === "failed_unlocked"
@@ -1909,6 +2028,8 @@ export function LedgerPayoutsTab({
   );
 
   const requestsView = (
+    <>
+    {openRunsCard}
     <div className="of-card of-stack" data-testid="payouts-requests">
       <div className="ofp-toolbar">
         <h3 className="of-card-title" style={{ margin: 0 }}>
@@ -1969,7 +2090,7 @@ export function LedgerPayoutsTab({
                 disabled={!rbac.canExecutePayouts || actionable.length === 0 || isLocked("bulk-approve-requests")}
                 onClick={() => {
                   const totalMinor = actionable.reduce((sum, r) => sum + Number(r.requested_amount_minor || 0), 0);
-                  if (!window.confirm(t("confirm.payBatch", { count: actionable.length, amount: formatMoney(totalMinor, actionable[0]?.currency || currency) }))) {
+                  if (!window.confirm(approveText(actionable.length, formatMoney(totalMinor, actionable[0]?.currency || currency)))) {
                     return;
                   }
                   void runLocked("bulk-approve-requests", async () => {
@@ -1988,7 +2109,7 @@ export function LedgerPayoutsTab({
                   });
                 }}
               >
-                <CheckCircle2 size={12} aria-hidden="true" /> {t("console.bulkApproveAndPay", undefined, "Approve and pay selected")}
+                <CheckCircle2 size={12} aria-hidden="true" /> {byHand ? t("openRuns.approveSelected", undefined, "Approve selected") : t("console.bulkApproveAndPay", undefined, "Approve and pay selected")}
               </button>
               <button
                 type="button"
@@ -2010,6 +2131,7 @@ export function LedgerPayoutsTab({
         testId="payout-requests-load-more"
       />
     </div>
+    </>
   );
 
   const taxProfiles = taxProfilesQuery.data?.data ?? [];
@@ -2259,12 +2381,12 @@ export function LedgerPayoutsTab({
             )}
           </p>
           {negativeAffiliates.map((aff) => {
-            const writeOffKey = `write-off:${aff.id}`;
+            const writeOffKey = `write-off:${aff.affiliateId}`;
             return (
-              <div key={aff.id} className="of-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div key={aff.affiliateId} className="of-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                 <div>
-                  <strong>{aff.display_name}</strong> (@{aff.referral_handle}) ·{" "}
-                  <strong style={{ color: "var(--err)" }}>{formatMoney(Number(aff.payable_minor ?? 0), currency)}</strong>
+                  <strong>{aff.displayName}</strong> (@{aff.referralHandle}) ·{" "}
+                  <strong style={{ color: "var(--err)" }}>{formatMoney(aff.payableMinor, currency)}</strong>
                 </div>
                 <button
                   type="button"
@@ -2277,7 +2399,7 @@ export function LedgerPayoutsTab({
                         !window.confirm(
                           t(
                             "console.confirmWriteOffAmount",
-                            { name: aff.display_name, amount: formatMoney(Math.abs(Number(aff.payable_minor ?? 0)), currency) },
+                            { name: aff.displayName, amount: formatMoney(Math.abs(aff.payableMinor), currency) },
                             "Forgive {{name}}'s negative balance of {{amount}} (money they owe from refunds)? This can't be undone.",
                           ),
                         )
@@ -2285,12 +2407,12 @@ export function LedgerPayoutsTab({
                         return;
                       }
                       try {
-                        await apiFetch(`/v1/affiliates/${aff.id}/write-off-clawback`, {
+                        await apiFetch(`/v1/affiliates/${aff.affiliateId}/write-off-clawback`, {
                           method: "POST",
                           body: JSON.stringify({ programId: program.id, reason: "90-day unrecoverable refund write-off", force: true }),
                         });
                         refreshAllFinancials();
-                        say(t("console.writeOffDone", { name: aff.display_name }, "Cleared {{name}}'s negative balance."));
+                        say(t("console.writeOffDone", { name: aff.displayName }, "Cleared {{name}}'s negative balance."));
                       } catch (err) {
                         say(err instanceof Error ? err.message : t("console.writeOffFailed", undefined, "Couldn't clear the negative balance."), "error");
                       }
@@ -2496,8 +2618,8 @@ export function LedgerPayoutsTab({
         <SummaryTile
           testId="payout-summary-paid"
           label={t("payoutsUi.tilePaid", undefined, "Paid this month")}
-          value={formatMoney(paidThisMonthMinor, currency)}
-          sub={t("payoutsUi.tilePaidSub", { count: paidThisMonth.length }, "{{count}} payout {{count|run|runs}}")}
+          value={formatMoney(readinessQuery.data?.paid.amountMinor ?? 0, currency)}
+          sub={t("payoutsUi.tileReadySub", { count: readinessQuery.data?.paid.partnerCount ?? 0 }, "{{count}} {{count|partner|partners}}")}
         />
       </div>
 
@@ -2617,11 +2739,34 @@ export function LedgerPayoutsTab({
               <dd>{t("payoutsUi.today", { date: formatDate(Date.now()) }, "Today, {{date}}")}</dd>
             </dl>
             {payConfirm.preview.affiliateCount < payConfirm.ids.length && (
+              <div className="ofp-hint">
+                <p style={{ margin: 0 }}>
+                  {t(
+                    "payoutsUi.leftOut",
+                    { count: payConfirm.ids.length - payConfirm.preview.affiliateCount },
+                    "{{count}} selected {{count|partner|partners}} can't be paid right now. Their money stays in their balance.",
+                  )}
+                </p>
+                {(payConfirm.preview.held ?? []).length > 0 && (
+                  <ul style={{ margin: "4px 0 0", paddingInlineStart: 18 }}>
+                    {(payConfirm.preview.held ?? []).slice(0, 10).map((h) => {
+                      const row = readyRows.find((r) => r.id === h.affiliateId);
+                      return (
+                        <li key={h.affiliateId}>
+                          {row?.name ?? h.affiliateId}: {h.reasons.map((r) => reasonLabel(r, row)).join(" · ")}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+            {(payConfirm.waiting ?? 0) > 0 && (
               <p className="ofp-hint" style={{ margin: 0 }}>
                 {t(
-                  "payoutsUi.someSkipped",
-                  { count: payConfirm.ids.length - payConfirm.preview.affiliateCount },
-                  "{{count}} selected {{count|partner|partners}} can't be paid right now (for example, under the minimum). Their money stays in their balance.",
+                  "payoutsUi.runLimit",
+                  { limit: maxPartnersPerRun, count: payConfirm.waiting ?? 0 },
+                  "One run pays up to {{limit}} partners. Pay the other {{count}} in a second run.",
                 )}
               </p>
             )}
@@ -2834,7 +2979,7 @@ export function WorkflowsTab({
     queryKey: ["automation-triggers", envScope, program?.id],
     enabled: Boolean(program?.id) && rbac.canReadPrograms,
     queryFn: () =>
-      apiFetch<{ data: Array<{ id: string; name: string; event_type: string; action_type: string; action_config_json?: string; active: number }> }>(
+      apiFetch<{ data: Array<{ id: string; name: string; event_type: string; action_type: string; action_config_json?: string; active: number; runnable?: boolean; last_run_at?: number | null; last_problem?: string | null }> }>(
         `/v1/triggers?programId=${program!.id}`,
       ),
   });
@@ -3141,6 +3286,21 @@ export function WorkflowsTab({
                           {t("automationsUi.paused", undefined, "Paused")}
                         </span>
                       )}
+                      {tr.active !== 0 && tr.runnable === false && (
+                        <span className="of-badge of-badge-warn" style={{ marginInlineStart: 8 }}>
+                          {t("automationsUi.overPlan", undefined, "Waiting: over your plan's limit")}
+                        </span>
+                      )}
+                      <span className="of-muted" style={{ display: "block", fontSize: 12 }}>
+                        {tr.last_run_at
+                          ? t("automationsUi.lastRun", { date: formatDate(tr.last_run_at) }, "Last ran {{date}}")
+                          : t("automationsUi.neverRan", undefined, "Hasn't run yet")}
+                      </span>
+                      {tr.last_run_at && tr.last_problem ? (
+                        <span role="note" style={{ display: "block", fontSize: 12, color: "var(--err)" }}>
+                          {automationProblemText(t, tr.last_problem)}
+                        </span>
+                      ) : null}
                     </span>
                     {canEditRules && (
                       <button
@@ -3262,6 +3422,7 @@ export function WorkflowsTab({
               {(trigAction === "provision_coupon" || trigAction === "send_email") && (
                 <details className="ofp-advanced" open={moreOpen} onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}>
                   <summary>{t("automationsUi.more", undefined, "More options")}</summary>
+                  <div className="ofp-advanced-body">
                   {trigAction === "provision_coupon" ? (
                     <div className="of-field">
                       <label className="of-label" htmlFor={fid("discount")}>
@@ -3317,6 +3478,7 @@ export function WorkflowsTab({
                       </div>
                     </div>
                   )}
+                  </div>
                 </details>
               )}
 

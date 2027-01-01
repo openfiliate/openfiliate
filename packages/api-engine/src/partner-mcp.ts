@@ -1089,7 +1089,7 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
     const rows = (
       await db
         .prepare(
-          `SELECT cm.id, cm.amount_minor, cm.currency, cm.status, cm.commission_tier, cm.bonus_id, cm.matures_at, cm.created_at,
+          `SELECT cm.id, cm.amount_minor, cm.original_amount_minor, cm.currency, cm.status, cm.reversal_code, cm.reversal_note, cm.commission_tier, cm.bonus_id, cm.matures_at, cm.created_at,
                   cv.external_order_id, cv.channel
            FROM commissions cm
            LEFT JOIN conversions cv ON cv.id = cm.conversion_id AND cv.org_id = cm.org_id
@@ -1100,8 +1100,11 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
         .all<{
           id: string;
           amount_minor: number;
+          original_amount_minor: number;
           currency: string;
           status: string;
+          reversal_code: string | null;
+          reversal_note: string | null;
           commission_tier: number;
           bonus_id: string | null;
           matures_at: number | null;
@@ -1117,6 +1120,10 @@ export function registerPartnerMcpRoutes(app: Hono, deps: PartnerMcpRouteDeps): 
       data: page.map((r) => ({
         id: r.id,
         amountMinor: r.amount_minor,
+        // What it was before a refund, chargeback or rejection, and why it changed.
+        ...(r.amount_minor < r.original_amount_minor || r.status === "voided" || r.status === "clawed_back"
+          ? { originalAmountMinor: r.original_amount_minor, reversalReason: r.reversal_code, reversalNote: r.reversal_note }
+          : {}),
         currency: r.currency,
         status: r.status,
         tier: r.commission_tier,

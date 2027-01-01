@@ -13,7 +13,7 @@ export const BRANDS_GUIDE: DocGuideEntry = {
   shortTitle: "Several brands",
   summary:
     "Run a partner program for each website, app or brand from one workspace: what each one keeps separate, what they share, and how every sale reaches the right one.",
-  readingMinutes: 5,
+  readingMinutes: 7,
   surfaces: ["cloud"],
   sections: [
     {
@@ -28,7 +28,7 @@ export const BRANDS_GUIDE: DocGuideEntry = {
       id: "separate-and-shared",
       heading: "What is separate and what is shared",
       paragraphs: [
-        "Partners see only the program they joined: its name, logo and support email, not your other brands. Two things can still show the connection: the workspace's short name in `partners.openfiliate.com` addresses, and the same address opened without a program, which lists them all. A [custom domain](guide:domains) for each program avoids both.",
+        "Partners see only the program they joined: its name, logo and support email. Two things can still show that your programs belong together: the workspace's short name in `partners.openfiliate.com` addresses, and the list partners get when they open that address without a program or have joined more than one. Turn on **Keep programs separate** under **Settings** → **General** to avoid both. Links you already shared keep working. Each program can also have its own [custom domain](guide:domains).",
       ],
       table: {
         headers: ["Belongs to", "What"],
@@ -63,6 +63,26 @@ export const BRANDS_GUIDE: DocGuideEntry = {
       ],
     },
     {
+      id: "team-per-program",
+      heading: "Give a teammate only some programs",
+      paragraphs: [
+        "When you invite an agency or the manager of one brand under **Settings** → **Team**, choose **Only the programs you choose**. They don't see your other programs, billing, the team or workspace settings, and get no emails about them. Use **Change** in the team list to add or remove programs later.",
+        "The owner always has every program. Everyone else can be limited, admins too. Secret keys a teammate created never reach further than the teammate does.",
+      ],
+    },
+    {
+      id: "pay-several-programs",
+      heading: "Pay partners of several programs together",
+      paragraphs: [
+        "When two or more programs have money ready, **Payouts** shows **Ready to pay in all programs**. **Pay several programs** lists how much each one pays, to how many partners, and who can't be paid yet and why. Pick the programs and confirm once.",
+      ],
+      bullets: [
+        "Each program still gets its own payout run, records and emails, so partners see only their own brand.",
+        "With **We pay everyone for you**, each program has its own funding invoice.",
+        "If a run fails, try it again: no partner is paid twice.",
+      ],
+    },
+    {
       id: "name-the-program",
       heading: "Name the program in the API, CLI and chat",
       paragraphs: [
@@ -77,9 +97,21 @@ export const BRANDS_GUIDE: DocGuideEntry = {
     },
     {
       id: "compare-programs",
-      heading: "Compare your programs",
+      heading: "Compare and search all programs",
       paragraphs: [
         "**Compare all programs** in the same list shows partners, clicks, sales, commissions and open to-dos of every program for the last 30 days. `GET /v1/analytics/programs` returns the same figures for any period. Amounts in different currencies are never added together.",
+        "To find a partner or an order in any program, press `Ctrl K` (`⌘K` on a Mac) and type a name, email, promo code or order number. Opening a result switches to its program.",
+      ],
+    },
+    {
+      id: "plan-ends",
+      heading: "If your plan ends",
+      paragraphs: ["Nothing is deleted when you move to a smaller plan, and partners keep what they earned."],
+      bullets: [
+        "All your programs keep running. You can't add another while you have more than your plan includes.",
+        "Custom domains are paused: partner pages open at OpenFiliate's address. Links already shared on your domain and your tracking code keep working.",
+        "On Free, we no longer pay partners for you. Pay them from **Payouts** with your own payout accounts or a CSV file.",
+        "Your team keeps its access. You can't invite anyone else while the team is larger than your plan allows.",
       ],
     },
   ],

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Download, LogOut, Trash2, UserRound } from "lucide-react";
 import { formatMoney } from "../lib/boot";
 import { useI18n } from "../lib/i18n";
@@ -12,7 +12,7 @@ export interface PortalAccountPanelProps {
   apiFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   notify: (msg: string, kind?: "info" | "error") => void;
   me: {
-    affiliate: { email: string; display_name: string; status: string };
+    affiliate: { email: string; display_name: string; status: string; leftProgram?: boolean };
     program: { name?: string; currency?: string; minPayoutMinor?: number };
     balance?: { payable_minor?: number };
   };
@@ -35,6 +35,8 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
   const [name, setName] = useState(me.affiliate.display_name);
   const [busy, setBusy] = useState<string | null>(null);
   const [mode, setMode] = useState<"leave" | "erase" | null>(null);
+  /** The question opens below its button: on a phone that is under the menu bar, so bring it into view. */
+  const showPanel = useCallback((el: HTMLElement | null) => el?.scrollIntoView({ behavior: "smooth", block: "center" }), []);
   /** What is left is under the payout minimum: erasing needs the partner to give it up. */
   const [giveUpOffered, setGiveUpOffered] = useState(false);
   const [giveUp, setGiveUp] = useState(false);
@@ -44,6 +46,7 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
   const currency = me.program.currency ?? "USD";
   const programName = me.program.name ?? "";
   const left = me.affiliate.status === "paused";
+  const payableMinor = me.balance?.payable_minor ?? 0;
 
   useEffect(() => setName(me.affiliate.display_name), [me.affiliate.display_name]);
 
@@ -311,7 +314,9 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
       <div className="of-stack of-portal-account-danger" style={{ gap: 8, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
         <span className="of-muted" style={{ fontSize: 13 }}>
           {left
-            ? t("portal.accountAlreadyLeft", undefined, "Your partnership is paused. Your history stays here; contact the brand to resume.")
+            ? me.affiliate.leftProgram
+              ? t("portal.accountLeftAlready", undefined, "You left this program. Your history stays here; write to the brand if you want to come back.")
+              : t("portal.accountAlreadyLeft", undefined, "Your partnership is paused. Your history stays here; contact the brand to resume.")
             : t(
                 "portal.accountLeaveHelp",
                 { program: programName },
@@ -331,7 +336,7 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
       </div>
 
       {mode && (
-        <div className="of-card of-stack" role="group" aria-label={t("portal.accountConfirmAria", undefined, "Confirm")} style={{ gap: 10 }}>
+        <div key={mode} ref={showPanel} className="of-card of-stack" role="group" aria-label={t("portal.accountConfirmAria", undefined, "Confirm")} style={{ gap: 10 }}>
           <strong>
             {mode === "erase"
               ? t("portal.accountEraseTitle", undefined, "Erase your personal data?")
@@ -345,8 +350,21 @@ export function PortalAccountPanel({ apiFetch, notify, me, onChanged, onErased, 
                   "Your name, email, payout details and tax details are removed and you are signed out. Payment records the brand must keep by law are kept without your personal details. This can't be undone — download your data first if you want a copy.",
                 )
               : t("portal.accountLeaveConfirmHelp", undefined, "The brand is told you left. You can ask the brand to resume your partnership later.")}
-            {mode === "leave" && (me.balance?.payable_minor ?? 0) > 0 && (
-              <> {t("portal.accountLeaveBalanceHelp", undefined, "Released earnings stay yours: after leaving you can cash out any amount, even below the minimum.")}</>
+            {mode === "leave" && payableMinor > 0 && (
+              <>
+                {" "}
+                {payableMinor >= (me.program.minPayoutMinor ?? 0)
+                  ? t(
+                      "portal.accountLeaveCashOutFirst",
+                      { amount: formatMoney(payableMinor, currency) },
+                      "You have {{amount}} ready to cash out. Request that payout first: you can leave once it has been paid.",
+                    )
+                  : t(
+                      "portal.accountLeaveBelowMinimum",
+                      { amount: formatMoney(payableMinor, currency) },
+                      "The {{amount}} you earned stays yours: after leaving you can cash it out, even though it is below the minimum.",
+                    )}
+              </>
             )}
           </span>
           <label className="of-stack" style={{ gap: 4 }}>

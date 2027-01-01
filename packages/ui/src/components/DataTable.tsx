@@ -125,6 +125,8 @@ export interface DataTableProps<TData> {
     | ((selectedRows: TData[], clearSelection: () => void) => React.ReactNode);
   exportCsvFilename?: string;
   exportCsvColumns?: CsvExportColumn<TData>[];
+  /** For a list loaded in parts: fetches every row of the current search and filter, so the file is complete. */
+  exportCsvAllRows?: () => Promise<TData[]>;
   onRowClick?: (row: TData) => void;
   labels?: DataTableLabels;
   /** While true the body shows a loading row instead of "no records". */
@@ -161,6 +163,7 @@ export function DataTable<TData>({
   bulkActions,
   exportCsvFilename,
   exportCsvColumns,
+  exportCsvAllRows,
   onRowClick,
   labels: labelsProp,
   loading = false,
@@ -291,6 +294,23 @@ export function DataTable<TData>({
   }, [exportCsvColumns, columns]);
 
   const canExportCsv = Boolean(exportCsvFilename) && resolvedCsvColumns.length > 0;
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
+  const exportCsv = async () => {
+    setExportFailed(false);
+    if (selectedDataRows.length > 0 || !exportCsvAllRows) {
+      downloadRecordsCsv(exportCsvFilename!, selectedDataRows.length > 0 ? selectedDataRows : filteredRows.map((r) => r.original), resolvedCsvColumns);
+      return;
+    }
+    setExporting(true);
+    try {
+      downloadRecordsCsv(exportCsvFilename!, await exportCsvAllRows(), resolvedCsvColumns);
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(false);
+    }
+  };
   const displayPageSizeSelector = showPageSizeSelector ?? data.length > 10;
 
   return (
@@ -350,17 +370,17 @@ export function DataTable<TData>({
               type="button"
               className="of-btn of-btn-sm"
               data-testid="datatable-export-csv"
-              disabled={filteredRows.length === 0}
-              onClick={() => {
-                const exportTarget =
-                  selectedDataRows.length > 0
-                    ? selectedDataRows
-                    : filteredRows.map((r) => r.original);
-                downloadRecordsCsv(exportCsvFilename!, exportTarget, resolvedCsvColumns);
-              }}
+              disabled={filteredRows.length === 0 || exporting}
+              aria-busy={exporting || undefined}
+              onClick={() => void exportCsv()}
             >
               <Download size={13} /> {labels?.exportCsvLabel ?? "Export CSV"}
             </button>
+          )}
+          {exportFailed && (
+            <span role="alert" style={{ color: "var(--err)", fontSize: 12.5 }}>
+              {errorMessage}
+            </span>
           )}
           <span className="of-muted" style={{ fontSize: 12.5 }}>
             {labels?.rowsSummary
@@ -401,7 +421,7 @@ export function DataTable<TData>({
       )}
 
       <div className="of-table-wrap">
-        <table className="of-table">
+        <table className="of-table of-table-cards">
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id}>
@@ -493,8 +513,10 @@ export function DataTable<TData>({
                   colSpan={columns.length + (selectable ? 1 : 0)}
                   style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}
                 >
-                  <div>{emptyMessage}</div>
-                  {emptyAction ? <div style={{ marginTop: 10 }}>{emptyAction}</div> : null}
+                  <div className="of-table-message">
+                    <div>{emptyMessage}</div>
+                    {emptyAction ? <div style={{ marginTop: 10 }}>{emptyAction}</div> : null}
+                  </div>
                 </td>
               </tr>
             ) : (
@@ -524,6 +546,7 @@ export function DataTable<TData>({
                   >
                     {selectable && (
                       <td
+                        className="of-table-pick"
                         style={{ width: 38, textAlign: "center" }}
                         onClick={(e) => e.stopPropagation()}
                       >
@@ -539,10 +562,11 @@ export function DataTable<TData>({
                       // Names and other phrases keep a readable width: the table scrolls sideways instead of
                       // breaking them into one word per line.
                       const value = cell.getValue();
+                      const header = cell.column.columnDef.header;
                       const phrase = typeof value === "string" && value.length > 12 && value.trim().includes(" ");
                       return (
-                        <td key={cell.id} style={phrase ? { minWidth: 140 } : undefined}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        <td key={cell.id} data-label={typeof header === "string" ? header : undefined} style={phrase ? { minWidth: 140 } : undefined}>
+                          <div className="of-table-cell">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
                         </td>
                       );
                     })}

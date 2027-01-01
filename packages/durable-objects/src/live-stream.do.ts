@@ -49,6 +49,7 @@ export interface LiveFeedEvent {
     | "commission.approved"
     | "commission.manual_granted"
     | "affiliate.applied"
+    | "affiliate.joined"
     | "affiliate.left"
     | "deal.registered"
     | "creator.deliverable_approved"
@@ -57,6 +58,7 @@ export interface LiveFeedEvent {
     | "payout.withdrawal_requested"
     | "campaign.application_resubmitted"
     | "payout.completed"
+    | "payout.item_failed"
     | "domain.active";
   envMode: "live" | "test";
   programId?: string;

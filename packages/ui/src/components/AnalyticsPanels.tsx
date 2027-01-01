@@ -164,7 +164,8 @@ export function FunnelReport({
         label: t("charts.stageSignups", undefined, "Sign-ups"),
         value: s.signups,
         display: fmtInt(s.signups, locale),
-        note: t("charts.ofClicks", { rate: signupRate.text }, "{{rate}} of clicks"),
+        // Nothing to compare with: sign-ups by promo code or by name have no click.
+        note: s.clicks > 0 ? t("charts.ofClicks", { rate: signupRate.text }, "{{rate}} of clicks") : undefined,
       },
       {
         key: "sales",

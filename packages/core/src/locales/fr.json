@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "Ce lien a expiré",
     "optOutExpiredBody": "Ouvrez votre portail partenaire et modifiez vos réglages d'e-mail sous Compte.",
     "optOutUnavailableTitle": "Lien indisponible",
-    "optOutUnavailableBody": "Les réglages d'e-mail ne peuvent pas être modifiés pour le moment. Réessayez plus tard."
+    "optOutUnavailableBody": "Les réglages d'e-mail ne peuvent pas être modifiés pour le moment. Réessayez plus tard.",
+    "merchantPayoutsSubject": "Des versements vous attendent dans {{program}}",
+    "merchantPayoutsTitle": "Vos partenaires attendent leur argent",
+    "merchantPayoutsRuns": "{{count}} {{count|cycle|cycles}} de versement à payer ({{amount}}). Envoyez l'argent, puis marquez {{count|le cycle comme payé|les cycles comme payés}} pour que vos partenaires reçoivent leur reçu.",
+    "merchantPayoutsRequests": "{{count}} {{count|demande|demandes}} de retrait à approuver ou à refuser ({{amount}}).",
+    "merchantPayoutsCta": "Ouvrir les versements"
   },
   "errors": {
     "unauthorized": "Connexion requise pour accéder à cette ressource.",

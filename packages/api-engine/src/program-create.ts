@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SIGNUP_QUESTIONS,
   createApiKey,
   createId,
   effectiveBuyerDiscountLabel,
@@ -442,8 +443,8 @@ export async function createProgram(
     await db
       .prepare(
         `INSERT INTO program_guardrails
-           (program_id, org_id, double_sided_enabled, buyer_discount_label, buyer_discount_percent, auto_issue_coupon_on_approve, mlm_max_tiers, landing_page_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (program_id, org_id, double_sided_enabled, buyer_discount_label, buyer_discount_percent, auto_issue_coupon_on_approve, mlm_max_tiers, landing_page_json, custom_signup_fields_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(program_id) DO NOTHING`,
       )
       .bind(
@@ -455,6 +456,7 @@ export async function createProgram(
         autoCoupons ? 1 : 0,
         switchedOn.partnerLevels,
         landingDraft ? JSON.stringify(landingDraft) : null,
+        JSON.stringify(DEFAULT_SIGNUP_QUESTIONS),
         now,
       )
       .run();

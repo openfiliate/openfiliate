@@ -29,6 +29,7 @@ import {
   OpenFiliateMark,
   useActionLock,
   useWorkspaceRbac,
+  useWorkspaceSearch,
 } from "@openfiliate/ui";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import {
@@ -45,6 +46,7 @@ import {
   CreativesBrandTab,
   DevelopersCloudTab,
 } from "./AnalyticsCreativesDevCloud";
+import { useFreshSummaries } from "./fresh-summaries";
 import { LedgerPayoutsTab, WorkflowsTab } from "./LedgerAndWorkflows";
 import {
   ConsolePathLink,
@@ -295,6 +297,7 @@ export function ConsolePage() {
     programs[0] ??
     null;
 
+  useFreshSummaries();
   // Same query (and cache) as Home's "Needs attention" row.
   const reviewQueueQuery = useQuery({
     queryKey: reviewQueueQueryKey("org_default", envMode, selectedProgram?.id),
@@ -385,10 +388,19 @@ export function ConsolePage() {
     return {
       partners: c.applications + c.deliverables + c.deals,
       conversions: c.ordersToReview,
-      ledger: rbac.canReadLedger ? c.payoutRequests : 0,
+      ledger: rbac.canReadLedger ? c.payoutRequests + c.failedPayouts + c.openPayoutRuns : 0,
     };
   }, [reviewQueueQuery.data, rbac.canReadLedger]);
 
+  const found = useWorkspaceSearch({
+    open: cmdkOpen,
+    query: cmdkQuery,
+    scope: envMode,
+    apiFetch,
+    formatMoney,
+    showProgram: programs.length > 1,
+    t,
+  });
   const cmdkItems = useMemo(() => {
     const q = cmdkQuery.trim().toLowerCase();
     type Entry = {
@@ -582,14 +594,35 @@ export function ConsolePage() {
       },
     ];
     if (!q) return entries;
-    return entries.filter(
-      (it) =>
-        it.label.toLowerCase().includes(q) ||
-        it.keywords.toLowerCase().includes(q) ||
-        it.hint.toLowerCase().includes(q),
-    );
+    return [
+      ...entries.filter(
+        (it) =>
+          it.label.toLowerCase().includes(q) ||
+          it.keywords.toLowerCase().includes(q) ||
+          it.hint.toLowerCase().includes(q),
+      ),
+      // Partners and orders of every program; opening one switches to its program.
+      ...found.hits.map((h) =>
+        page(
+          h.id,
+          h.label,
+          h.kind === "partner"
+            ? { section: "partners", partnerId: h.target }
+            : { section: "conversions" },
+          "",
+          {
+            search: {
+              program: h.programId,
+              ...(h.kind === "order" ? { order: h.target } : {}),
+            },
+          },
+          h.hint,
+        ),
+      ),
+    ];
   }, [
     cmdkQuery,
+    found.hits.map((h) => h.id).join(),
     visibleNavItems,
     programs,
     selectedProgram?.id,
@@ -1075,26 +1108,6 @@ export function ConsolePage() {
                       </ConsoleLink>
                     )}
                   />
-                  {selectedProgram && (
-                    <ContestsPanel
-                      t={t}
-                      apiFetch={(path, init) => apiFetch(path, init)}
-                      programId={selectedProgram.id}
-                      canWrite={rbac.canWriteAffiliates}
-                      notify={notify}
-                      renderPartnerLink={(affiliateId, label) => (
-                        <ConsoleLink
-                          to={{
-                            section: "partners",
-                            partnerId: affiliateId,
-                            partnerTab: "payouts",
-                          }}
-                        >
-                          {label}
-                        </ConsoleLink>
-                      )}
-                    />
-                  )}
                 </>
               )}
               {section === "partners" && (
@@ -1103,6 +1116,26 @@ export function ConsolePage() {
                   userRole={rbac.role}
                   notify={notify}
                   onNavigate={navigateToSection}
+                />
+              )}
+              {section === "partners" && selectedProgram && (
+                <ContestsPanel
+                  t={t}
+                  apiFetch={(path, init) => apiFetch(path, init)}
+                  programId={selectedProgram.id}
+                  canWrite={rbac.canWriteAffiliates}
+                  notify={notify}
+                  renderPartnerLink={(affiliateId, label) => (
+                    <ConsoleLink
+                      to={{
+                        section: "partners",
+                        partnerId: affiliateId,
+                        partnerTab: "payouts",
+                      }}
+                    >
+                      {label}
+                    </ConsoleLink>
+                  )}
                 />
               )}
               {section === "conversions" && (
@@ -1163,6 +1196,7 @@ export function ConsolePage() {
               {section === "developers" && (
                 <DevelopersCloudTab
                   program={selectedProgram}
+                  programCount={programs.length}
                   userRole={rbac.role}
                   actorEmail={ossAuthQuery.data?.actor?.email}
                   notify={notify}
@@ -1195,9 +1229,9 @@ export function ConsolePage() {
               ref={cmdkInputRef}
               className="of-cmdk-input"
               placeholder={t(
-                "shell.cmdkPlaceholder",
+                "shell.cmdkPlaceholderAll",
                 undefined,
-                "Search pages or create something…",
+                "Find a partner, order or page…",
               )}
               aria-label={t(
                 "console.commandPaletteLabel",
@@ -1246,11 +1280,13 @@ export function ConsolePage() {
                   className="of-muted"
                   style={{ margin: 0, padding: "10px 12px", fontSize: 13 }}
                 >
-                  {t(
-                    "shell.cmdkNoResults",
-                    undefined,
-                    "Nothing matches. Try a page name like “Payouts”.",
-                  )}
+                  {found.searching
+                    ? t("shell.cmdkSearching", undefined, "Searching…")
+                    : t(
+                        "shell.cmdkNoResults",
+                        undefined,
+                        "Nothing matches. Try a page name like “Payouts”.",
+                      )}
                 </p>
               )}
               {cmdkItems.map((it, idx) =>

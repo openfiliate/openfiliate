@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
+import { fetchAllPages, LoadMoreRow, useDebounced, usePagedList, withQuery, type ListPage } from "./paged-list";
 import { isPartnerWhoLeft, parseRiskFlags } from "./PartnerReviewFacts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -13,6 +14,9 @@ import {
   toSafeExternalHref,
   useActionLock,
   useWorkspaceRbac,
+  PendingInvitesList,
+  type PendingInvite,
+  copyToClipboard,
 } from "@openfiliate/ui";
 import { DataTable, downloadRecordsCsv, type CsvExportColumn } from "../../components/DataTable";
 import { apiFetch, getApiContext } from "../../lib/auth-client";
@@ -70,12 +74,32 @@ import {
 
 const PARTNER_STATUS_FILTERS = ["all", "pending", "active", "no_clicks", "no_sales", "suspended", "left"] as const;
 type PartnerStatusFilter = (typeof PARTNER_STATUS_FILTERS)[number];
+/** The other filters appear once a partner is in them. */
+const ALWAYS_SHOWN_FILTERS = new Set<PartnerStatusFilter>(["all", "active", "pending"]);
 const COMMISSION_STATUS_FILTERS = ["all", "pending", "payable", "processing", "paid", "refunded"] as const;
+/** What each filter asks the server for. */
+const ORDER_FILTER_STATUSES: Record<(typeof ORDER_FILTERS)[number], string | undefined> = {
+  all: undefined,
+  review: "flagged_hold",
+  approved: "approved,pending",
+  rejected: "rejected,voided",
+  refunded: "clawed_back,partially_refunded",
+};
+const COMMISSION_FILTER_STATUSES: Record<(typeof COMMISSION_STATUS_FILTERS)[number], string | undefined> = {
+  all: undefined,
+  pending: "pending,flagged_hold",
+  payable: "approved",
+  processing: "locked_in_batch",
+  paid: "paid",
+  refunded: "clawed_back,voided",
+};
 const ORDERS_VIEWS = ["orders", "commissions", "customers"] as const;
 
 type AffiliateItem = PartnerDrawerAffiliateItem;
 
 interface CustomerItem {
+  partner_name?: string | null;
+  partner_handle?: string | null;
   id: string;
   external_id: string;
   affiliate_id?: string | null;
@@ -172,9 +196,7 @@ export function PartnersTab({
     queryKey: ["partner-invitations", envScope, program?.id],
     enabled: !!program?.id && rbac.canReadAffiliates,
     queryFn: () =>
-      apiFetch<{
-        data: Array<{ id: string; email: string; display_name: string | null; custom_rate_bps: number | null; status: string }>;
-      }>(`/v1/programs/${program!.id}/invitations`),
+      apiFetch<{ data: PendingInvite[] }>(`/v1/programs/${program!.id}/invitations`),
   });
 
   const affiliatesQuery = useQuery({
@@ -299,7 +321,8 @@ export function PartnersTab({
       (!needle ||
         a.display_name.toLowerCase().includes(needle) ||
         a.email.toLowerCase().includes(needle) ||
-        a.referral_handle.toLowerCase().includes(needle)),
+        a.referral_handle.toLowerCase().includes(needle) ||
+        promoCodes.some((c) => c.affiliate_id === a.id && c.code.toLowerCase().includes(needle))),
   );
   const statusCount = (f: PartnerStatusFilter) => affiliates.filter((a) => partnerMatchesStatus(a, f)).length;
 
@@ -506,6 +529,9 @@ export function PartnersTab({
                 "Waiting: {{hold}} • Paid: {{paid}}",
               )}
             </div>
+            {(a.locked_minor ?? 0) > 0 && (
+              <div className="of-muted">{t("openRuns.partnerLocked", { amount: formatMoney(a.locked_minor ?? 0, currency) }, "Being paid out: {{amount}}")}</div>
+            )}
           </div>
         );
       },
@@ -525,7 +551,8 @@ export function PartnersTab({
                   : t("partnerFlows.filterNoSales", undefined, "Clicks, no sales yet")}
               </span>
             )}
-            {aff.group_id && groupNameById.get(aff.group_id) && (
+            {/* With one group, its name says nothing. */}
+            {groups.length > 1 && aff.group_id && groupNameById.get(aff.group_id) && (
               <span className="of-muted" style={{ fontSize: 11.5 }}>
                 {groupNameById.get(aff.group_id)}
               </span>
@@ -686,6 +713,29 @@ export function PartnersTab({
     });
   };
 
+  /** Declines the selected applications with one reason; partners who already joined are left alone. */
+  const askBulkDecline = (rows: AffiliateItem[], clearSelection: () => void) => {
+    const pending = rows.filter((a) => a.status === "pending");
+    if (!rbac.canWriteAffiliates || pending.length === 0) return;
+    setConfirm({
+      title: t("partnerFlows.bulkDeclineTitle", { count: pending.length }, "Decline {{count}} {{count|application|applications}}?"),
+      body: t("partnerFlows.bulkDeclineBody", undefined, "Each applicant gets an email with the reason below."),
+      confirmLabel: t("console.decline", undefined, "Decline"),
+      danger: true,
+      reason: {
+        label: t("partnerFlows.declineReason", undefined, "Reason (shared with the applicant)"),
+        placeholder: t("partnerFlows.declineReasonPlaceholder", undefined, "e.g. Your audience doesn't match our customers yet"),
+        initial: t("console.defaultDeclineReason", undefined, "Application did not match current partner audience criteria."),
+        required: true,
+      },
+      onConfirm: async (reason) => {
+        const result = await runForEachRow(pending, (aff) => patchPartner(aff, { status: "rejected", rejectionReason: reason }));
+        clearSelection();
+        notifyBulkResult(notify, t, result, (a) => `${a.display_name} (@${a.referral_handle})`);
+      },
+    });
+  };
+
   const runBulkGroup = (rows: AffiliateItem[], clearSelection: () => void) => {
     if (!rbac.canWriteAffiliates || !bulkGroupId) return;
     const eligible = rows.filter((a) => a.group_id !== bulkGroupId);
@@ -766,36 +816,18 @@ export function PartnersTab({
 
         {pendingInvites.length > 0 && (
           <AdvancedOptions label={t("console.pendingInvites", { count: pendingInvites.length }, "Waiting for a reply ({{count}})")}>
-            {pendingInvites.map((inv) => (
-              <div key={inv.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12, gap: 8 }}>
-                <span>
-                  {inv.display_name ? `${inv.display_name} · ` : ""}
-                  {inv.email}{" "}
-                  {inv.custom_rate_bps ? t("console.inviteRateSuffix", { rate: inv.custom_rate_bps / 100 }, "({{rate}}% rate)") : ""}
-                </span>
-                {rbac.canWriteAffiliates && (
-                  <button
-                    type="button"
-                    className="of-btn of-btn-sm"
-                    aria-label={t("partnerFlows.cancelInviteFor", { email: inv.email }, "Cancel invite for {{email}}")}
-                    disabled={isLocked(`revoke-inv-${inv.id}`)}
-                    onClick={() =>
-                      void runLocked(`revoke-inv-${inv.id}`, async () => {
-                        try {
-                          await apiFetch(`/v1/invitations/${inv.id}`, { method: "DELETE" });
-                          qc.invalidateQueries({ queryKey: ["partner-invitations"] });
-                          notify(t("console.inviteRevoked", { email: inv.email }, "Cancelled the invitation for {{email}}."));
-                        } catch (err) {
-                          notify(err instanceof Error ? err.message : t("console.inviteRevokeFailed", undefined, "Couldn't cancel the invitation"), "error");
-                        }
-                      })
-                    }
-                  >
-                    {t("partnerFlows.cancelInvite", undefined, "Cancel invite")}
-                  </button>
-                )}
-              </div>
-            ))}
+            <PendingInvitesList
+              t={t}
+              programId={program.id}
+              invites={pendingInvites}
+              canWrite={rbac.canWriteAffiliates}
+              lock={{ isLocked, runLocked }}
+              apiFetch={apiFetch}
+              formatDate={formatDate}
+              notify={notify}
+              copyText={copyToClipboard}
+              onChanged={() => void qc.invalidateQueries({ queryKey: ["partner-invitations"] })}
+            />
           </AdvancedOptions>
         )}
 
@@ -827,7 +859,7 @@ export function PartnersTab({
         ) : (
           <>
             <FilterChips
-              options={statusOptions}
+              options={statusOptions.filter((o) => o.count > 0 || ALWAYS_SHOWN_FILTERS.has(o.id) || o.id === statusFilter)}
               value={statusFilter}
               onChange={(v) => setStatusFilter(v)}
               ariaLabel={t("partnerFlows.filterByStatus", undefined, "Filter by status")}
@@ -888,6 +920,17 @@ export function PartnersTab({
                         >
                           <PauseCircle size={12} aria-hidden="true" /> {t("partnerFlows.bulkPause", undefined, "Pause")}
                         </button>
+                        {selectedRows.some((a) => a.status === "pending") && (
+                          <button
+                            type="button"
+                            className="of-btn of-btn-sm"
+                            disabled={isLocked("bulk-partners")}
+                            title={t("partnerFlows.bulkDeclineHint", undefined, "Declines the selected applications. Partners who already joined are skipped.")}
+                            onClick={() => askBulkDecline(selectedRows, clearSelection)}
+                          >
+                            <XCircle size={12} aria-hidden="true" /> {t("console.decline", undefined, "Decline")}
+                          </button>
+                        )}
                         {groups.length > 0 && (
                           <span className="of-row" style={{ gap: 4 }}>
                             <select
@@ -1470,10 +1513,25 @@ export function ConversionsTab({
   const ctx = getApiContext();
   const envScope = `${ctx.orgId || ""}:${ctx.envMode || "live"}`;
 
-  const convsQuery = useQuery({
-    queryKey: ["conversions", envScope, program?.id],
-    enabled: !!program?.id && rbac.canReadConversions,
-    queryFn: () => apiFetch<{ data: ConversionItem[] }>(`/v1/conversions?programId=${program!.id}`),
+  // Search and filters are answered by the server: an order from last year is found as easily as today's.
+  const [orderSearch, setOrderSearch] = useState("");
+  const [commissionSearch, setCommissionSearch] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const orderQ = useDebounced(orderSearch.trim());
+  const commissionQ = useDebounced(commissionSearch.trim());
+  const customerQ = useDebounced(customerSearch.trim());
+  const ordersPath = withQuery("/v1/conversions", { programId: program?.id, status: ORDER_FILTER_STATUSES[orderStatusFilter], q: orderQ });
+  const { query: convsQuery, rows: allOrders } = usePagedList<ConversionItem>(
+    ["conversions", envScope, program?.id, orderStatusFilter, orderQ],
+    Boolean(program?.id) && rbac.canReadConversions,
+    ordersPath,
+  );
+  // Everything that waits for a decision, whatever the list below shows.
+  const toReviewQuery = useQuery({
+    queryKey: ["conversions", envScope, program?.id, "to-review"],
+    enabled: Boolean(program?.id) && rbac.canReadConversions,
+    queryFn: () =>
+      apiFetch<ListPage<ConversionItem>>(withQuery("/v1/conversions", { programId: program!.id, status: "flagged_hold", limit: "500" })),
   });
 
   const fraudFlagsQuery = useQuery({
@@ -1491,15 +1549,16 @@ export function ConversionsTab({
           resolution: string;
           created_at: number;
         }>;
-      }>(`/v1/fraud-flags`),
+      }>(`/v1/fraud-flags?programId=${encodeURIComponent(program!.id)}`),
   });
 
   // Zero-403 RBAC Guard (`FE-10`): `GET /v1/commissions` requires `ledger:read`.
-  const commissionsQuery = useQuery({
-    queryKey: ["commissions", envScope, program?.id],
-    enabled: !!program?.id && rbac.canReadLedger,
-    queryFn: () => apiFetch<{ data: CommissionItem[] }>(`/v1/commissions?programId=${program!.id}`),
-  });
+  const commissionsPath = withQuery("/v1/commissions", { programId: program?.id, status: COMMISSION_FILTER_STATUSES[commissionStatusFilter], q: commissionQ });
+  const { query: commissionsQuery, rows: allCommissions } = usePagedList<CommissionItem>(
+    ["commissions", envScope, program?.id, commissionStatusFilter, commissionQ],
+    Boolean(program?.id) && rbac.canReadLedger && view === "commissions",
+    commissionsPath,
+  );
 
   const partnersListQuery = useQuery({
     queryKey: ["affiliates", envScope, program?.id],
@@ -1507,38 +1566,40 @@ export function ConversionsTab({
     queryFn: () => apiFetch<{ data: AffiliateItem[] }>(`/v1/affiliates?programId=${program!.id}`),
   });
 
-  const customersQuery = useQuery({
-    queryKey: ["customers", envScope, program?.id],
-    enabled: !!program?.id && rbac.canReadConversions,
-    queryFn: () => apiFetch<{ data: CustomerItem[] }>(`/v1/customers?programId=${program!.id}`),
-  });
+  const customersPath = withQuery("/v1/customers", { programId: program?.id, q: customerQ });
+  const { query: customersQuery, rows: allCustomers } = usePagedList<CustomerItem>(
+    ["customers", envScope, program?.id, customerQ],
+    Boolean(program?.id) && rbac.canReadConversions && view === "customers",
+    customersPath,
+  );
 
   const partners = partnersListQuery.data?.data ?? [];
   const partnerNameById = useMemo(
     () => new Map(partners.map((a) => [a.id, `${a.display_name} (@${a.referral_handle})`] as const)),
     [partners],
   );
-  const partnerLabel = (id: string) => partnerNameById.get(id) ?? id;
+  /** Names come with each row, so they show for every partner, not only the ones loaded in the picker. */
+  const partnerLabel = (id: string, row?: { partner_name?: string | null; partner_handle?: string | null }) =>
+    row?.partner_name ? `${row.partner_name}${row.partner_handle ? ` (@${row.partner_handle})` : ""}` : (partnerNameById.get(id) ?? id);
 
-  const allOrders = convsQuery.data?.data ?? [];
-  const filteredOrders = allOrders.filter((cv) => orderMatchesFilter(cv.status, orderStatusFilter));
-  const reviewQueue = allOrders.filter((cv) => cv.status === "flagged_hold").map((cv) => cv.id);
-  const openOrder = openOrderId ? (allOrders.find((cv) => cv.id === openOrderId) ?? null) : null;
-
-  const allCommissions = commissionsQuery.data?.data ?? [];
-  const filteredCommissions = allCommissions.filter((cm) => {
-    if (commissionStatusFilter === "all") return true;
-    const s = cm.status.toLowerCase();
-    if (commissionStatusFilter === "pending") return s === "pending" || s === "pending_hold" || s === "flagged_hold";
-    if (commissionStatusFilter === "payable") return s === "payable" || s === "approved";
-    if (commissionStatusFilter === "processing") return s === "locked" || s === "sent";
-    if (commissionStatusFilter === "paid") return s === "paid" || s === "settled";
-    return s === "clawed_back" || s === "voided" || s === "partially_refunded";
+  const reviewOrders = toReviewQuery.data?.data ?? [];
+  const reviewQueue = reviewOrders.map((cv) => cv.id);
+  const loadedOrder = openOrderId ? (allOrders.find((cv) => cv.id === openOrderId) ?? reviewOrders.find((cv) => cv.id === openOrderId) ?? null) : null;
+  const openOrderQuery = useQuery({
+    queryKey: ["conversions", envScope, "one", openOrderId],
+    enabled: Boolean(openOrderId) && !loadedOrder && !convsQuery.isLoading && !toReviewQuery.isLoading && rbac.canReadConversions,
+    queryFn: () => apiFetch<{ data: ConversionItem }>(`/v1/conversions/${encodeURIComponent(openOrderId)}`),
+  });
+  const openOrder = loadedOrder ?? (openOrderId ? (openOrderQuery.data?.data ?? null) : null);
+  const openOrderCommissionsQuery = useQuery({
+    queryKey: ["commissions", envScope, "order", openOrder?.id],
+    enabled: Boolean(openOrder) && rbac.canReadLedger,
+    queryFn: () => apiFetch<{ data: CommissionItem[] }>(withQuery("/v1/commissions", { conversionId: openOrder!.id })),
   });
 
   const orderCsvColumns: CsvExportColumn<ConversionItem>[] = [
     { header: "Order ID", accessor: (r) => r.external_order_id },
-    { header: "Partner", accessor: (r) => (r.affiliate_id ? partnerLabel(r.affiliate_id) : "Unattributed") },
+    { header: "Partner", accessor: (r) => (r.affiliate_id ? partnerLabel(r.affiliate_id, r) : "Unattributed") },
     { header: "Channel", accessor: (r) => r.channel },
     { header: "Kind", accessor: (r) => r.event_kind },
     { header: "Gross", accessor: (r) => formatMoney(r.gross_amount_minor, currency) },
@@ -1564,7 +1625,7 @@ export function ConversionsTab({
     {
       id: "partner",
       header: t("console.colPartner", undefined, "Partner"),
-      accessorFn: (row) => (row.affiliate_id ? partnerLabel(row.affiliate_id) : ""),
+      accessorFn: (row) => (row.affiliate_id ? partnerLabel(row.affiliate_id, row) : ""),
       cell: (i) =>
         i.getValue() ? <span>{String(i.getValue())}</span> : <span className="of-muted">{t("console.unassigned", undefined, "No partner")}</span>,
     },
@@ -1645,8 +1706,9 @@ export function ConversionsTab({
 
   const commissionCsvColumns: CsvExportColumn<CommissionItem>[] = [
     { header: "Commission ID", accessor: (r) => r.id },
-    { header: "Partner", accessor: (r) => partnerLabel(r.affiliate_id) },
+    { header: "Partner", accessor: (r) => partnerLabel(r.affiliate_id, r) },
     { header: "Type", accessor: (r) => (r.commission_tier === 2 ? "From a recruited partner's sale" : "Own sale") },
+    { header: "Order", accessor: (c) => c.external_order_id ?? "" },
     { header: "Amount", accessor: (r) => formatMoney(r.amount_minor, r.currency || currency) },
     { header: "Status", accessor: (r) => r.status },
     { header: "Available On", accessor: (r) => new Date(r.matures_at).toISOString().slice(0, 10) },
@@ -1661,7 +1723,7 @@ export function ConversionsTab({
     {
       id: "partner",
       header: t("console.colPartner", undefined, "Partner"),
-      accessorFn: (row) => partnerLabel(row.affiliate_id),
+      accessorFn: (row) => partnerLabel(row.affiliate_id, row),
       cell: (i) => <span>{String(i.getValue())}</span>,
     },
     {
@@ -1697,10 +1759,9 @@ export function ConversionsTab({
       header: t("console.colOrder", undefined, "Order"),
       cell: (i) => {
         const convId = i.row.original.conversion_id;
-        const order = convId ? allOrders.find((o) => o.id === convId) : null;
-        return order ? (
-          <button type="button" className="ofp-linkish of-mono" onClick={() => setOpenOrderId(order.id)}>
-            {order.external_order_id}
+        return convId ? (
+          <button type="button" className="ofp-linkish of-mono" onClick={() => setOpenOrderId(convId)}>
+            {i.row.original.external_order_id ?? t("partnerFlows.orders.viewOrder", undefined, "View order")}
           </button>
         ) : (
           <span className="of-muted">—</span>
@@ -1715,7 +1776,7 @@ export function ConversionsTab({
       header: "Credited Partner",
       accessor: (r) => {
         const pid = r.affiliate_id ?? r.attributed_affiliate_id ?? "";
-        return pid ? partnerLabel(pid) : "None";
+        return pid ? partnerLabel(pid, r) : "None";
       },
     },
     { header: "How Referred", accessor: (r) => r.attribution_method },
@@ -1763,13 +1824,13 @@ export function ConversionsTab({
       header: t("console.colCreditedPartner", undefined, "Credited partner"),
       accessorFn: (row) => {
         const pid = row.affiliate_id ?? row.attributed_affiliate_id ?? "";
-        return pid ? partnerLabel(pid) : "";
+        return pid ? partnerLabel(pid, row) : "";
       },
       cell: (i) => {
         const cu = i.row.original;
         const currentAffId = cu.affiliate_id ?? cu.attributed_affiliate_id ?? "";
         if (!rbac.canWriteConversions) {
-          return <span>{currentAffId ? partnerLabel(currentAffId) : t("console.unassigned", undefined, "No partner")}</span>;
+          return <span>{currentAffId ? partnerLabel(currentAffId, i.row.original) : t("console.unassigned", undefined, "No partner")}</span>;
         }
         return (
           <select
@@ -1888,23 +1949,24 @@ export function ConversionsTab({
 
   const activePartners = partners.filter((a) => a.status === "active");
   const programFlags = (fraudFlagsQuery.data?.data ?? []).filter((f) => f.program_id === program.id);
-  const orderCount = (f: (typeof ORDER_FILTERS)[number]) => allOrders.filter((cv) => orderMatchesFilter(cv.status, f)).length;
+  const reviewCount = toReviewQuery.data?.hasMore ? `${reviewQueue.length}+` : String(reviewQueue.length);
   const orderFilterOptions = [
     { id: "all" as const, label: t("partnerFlows.filterAll", undefined, "All") },
-    { id: "review" as const, label: t("partnerFlows.orders.filterReview", undefined, "Needs review"), count: orderCount("review") },
+    { id: "review" as const, label: t("partnerFlows.orders.filterReview", undefined, "Needs review"), count: reviewQueue.length },
     { id: "approved" as const, label: t("partnerFlows.orders.filterApproved", undefined, "Approved") },
     { id: "rejected" as const, label: t("partnerFlows.orders.filterRejected", undefined, "Rejected") },
     { id: "refunded" as const, label: t("partnerFlows.orders.filterRefunded", undefined, "Refunded") },
   ];
+  const ordersNarrowed = orderStatusFilter !== "all" || orderQ !== "";
   const viewTabs: Array<{ id: (typeof ORDERS_VIEWS)[number]; label: string }> = [
-    { id: "orders", label: t("partnerFlows.orders.tabOrders", { count: allOrders.length }, "Orders ({{count}})") },
+    { id: "orders", label: t("console.ordersTitle", undefined, "Orders") },
     {
       id: "commissions",
-      label: t("partnerFlows.orders.tabCommissions", { count: rbac.canReadLedger ? allCommissions.length : "—" }, "Commissions ({{count}})"),
+      label: t("partnerFlows.orders.commissionsTitle", undefined, "Commissions"),
     },
     {
       id: "customers",
-      label: t("partnerFlows.orders.tabCustomers", { count: (customersQuery.data?.data ?? []).length }, "Referred customers ({{count}})"),
+      label: t("partnerFlows.orders.customersTitle", undefined, "Referred customers"),
     },
   ];
 
@@ -1951,7 +2013,7 @@ export function ConversionsTab({
                 }}
               >
                 <ShieldAlert size={12} aria-hidden="true" />{" "}
-                {t("partnerFlows.orders.startReview", { count: reviewQueue.length }, "Review {{count}} {{count|order|orders}}")}
+                {t("partnerFlows.orders.startReview", { count: reviewCount }, "Review {{count}} {{count|order|orders}}")}
               </button>
             )}
           </div>
@@ -1964,28 +2026,31 @@ export function ConversionsTab({
             dataAttr="data-order-filter"
           />
           <DataTable
-            data={filteredOrders}
+            data={allOrders}
             columns={columns}
             getRowId={(row) => row.id}
             selectable={rbac.canWriteConversions}
             onRowClick={(row) => setOpenOrderId(row.id)}
             exportCsvFilename={`orders-${program.slug}.csv`}
             exportCsvColumns={orderCsvColumns}
+            exportCsvAllRows={() => fetchAllPages<ConversionItem>(`${ordersPath}&limit=500`)}
+            searchValue={orderSearch}
+            onSearchChange={setOrderSearch}
             labels={labels}
             {...tableQueryState(convsQuery, t)}
             emptyMessage={
-              allOrders.length > 0
+              ordersNarrowed
                 ? t("console.noOrdersMatch", undefined, "No orders match these filters.")
                 : isTestMode
                   ? t("console.noOrdersTest", undefined, "No test orders yet. Record one above to see how commissions work.")
                   : t("console.noOrdersLive", undefined, "No orders yet. Orders appear here once billing is connected and a referred customer pays.")
             }
             emptyAction={
-              allOrders.length === 0 && !isTestMode && onSwitchEnv && rbac.canWriteConversions ? (
+              !ordersNarrowed && !isTestMode && onSwitchEnv && rbac.canWriteConversions ? (
                 <button type="button" className="of-btn of-btn-primary of-btn-sm" onClick={() => onSwitchEnv("test")}>
                   {t("console.switchToTestMode", undefined, "Switch to test mode")}
                 </button>
-              ) : allOrders.length > 0 && orderStatusFilter !== "all" ? (
+              ) : orderStatusFilter !== "all" ? (
                 <button type="button" className="of-btn of-btn-sm" onClick={() => setOrderStatusFilter("all")}>
                   {t("partnerFlows.orders.showAll", undefined, "Show all orders")}
                 </button>
@@ -2017,6 +2082,13 @@ export function ConversionsTab({
                 : undefined
             }
           />
+          <LoadMoreRow
+            shown={allOrders.length}
+            hasMore={Boolean(convsQuery.hasNextPage)}
+            loading={convsQuery.isFetchingNextPage}
+            onLoadMore={() => void convsQuery.fetchNextPage()}
+            testId="orders-load-more"
+          />
         </div>
       )}
 
@@ -2031,7 +2103,7 @@ export function ConversionsTab({
               <span>
                 <strong>{reviewReasonLabel(ff.rule_code, t)}</strong> {t("console.riskPoints", { points: ff.risk_points }, "(+{{points}} risk)")} •{" "}
                 {partnerLabel(ff.affiliate_id)} • <span className="of-muted">{formatDate(ff.created_at)}</span>
-                {ff.conversion_id && allOrders.some((o) => o.id === ff.conversion_id) && (
+                {ff.conversion_id && (
                   <>
                     {" "}
                     •{" "}
@@ -2075,19 +2147,29 @@ export function ConversionsTab({
                 dataAttr="data-commission-filter"
               />
               <DataTable
-                data={filteredCommissions}
+                data={allCommissions}
                 columns={commissionColumns}
                 getRowId={(row) => row.id}
                 exportCsvFilename={`commissions-${program.slug}.csv`}
                 exportCsvColumns={commissionCsvColumns}
+                exportCsvAllRows={() => fetchAllPages<CommissionItem>(`${commissionsPath}&limit=500`)}
+                searchValue={commissionSearch}
+                onSearchChange={setCommissionSearch}
                 labels={labels}
                 {...tableQueryState(commissionsQuery, t)}
                 searchPlaceholder={t("console.searchCommissions", undefined, "Search commissions…")}
                 emptyMessage={
-                  allCommissions.length > 0
+                  commissionStatusFilter !== "all" || commissionQ !== ""
                     ? t("console.noCommissionsMatch", undefined, "No commissions match this filter.")
                     : t("console.noCommissionsYet", undefined, "No commissions yet. They appear when a referred customer pays.")
                 }
+              />
+              <LoadMoreRow
+                shown={allCommissions.length}
+                hasMore={Boolean(commissionsQuery.hasNextPage)}
+                loading={commissionsQuery.isFetchingNextPage}
+                onLoadMore={() => void commissionsQuery.fetchNextPage()}
+                testId="commissions-load-more"
               />
             </>
           )}
@@ -2167,11 +2249,14 @@ export function ConversionsTab({
             </form>
           )}
           <DataTable
-            data={customersQuery.data?.data ?? []}
+            data={allCustomers}
             columns={customerColumns}
             getRowId={(row) => row.id}
             exportCsvFilename={`customers-${program.slug}.csv`}
             exportCsvColumns={customerCsvColumns}
+            exportCsvAllRows={() => fetchAllPages<CustomerItem>(`${customersPath}&limit=500`)}
+            searchValue={customerSearch}
+            onSearchChange={setCustomerSearch}
             labels={labels}
             {...tableQueryState(customersQuery, t)}
             searchPlaceholder={t("console.searchCustomers", undefined, "Search customers…")}
@@ -2181,14 +2266,21 @@ export function ConversionsTab({
               "No referred customers yet. A customer appears here after they arrive through a partner link or code.",
             )}
           />
+          <LoadMoreRow
+            shown={allCustomers.length}
+            hasMore={Boolean(customersQuery.hasNextPage)}
+            loading={customersQuery.isFetchingNextPage}
+            onLoadMore={() => void customersQuery.fetchNextPage()}
+            testId="customers-load-more"
+          />
         </div>
       )}
 
       <OrderDetailDrawer
         order={openOrder}
-        orders={openOrder && filteredOrders.some((o) => o.id === openOrder.id) ? filteredOrders : allOrders}
+        orders={openOrder && !allOrders.some((o) => o.id === openOrder.id) ? [...reviewOrders, ...(reviewQueue.includes(openOrder.id) ? [] : [openOrder])] : allOrders}
         reviewQueue={reviewQueue}
-        commissions={allCommissions}
+        commissions={openOrderCommissionsQuery.data?.data ?? []}
         canSeeCommissions={rbac.canReadLedger}
         partnerLabel={partnerLabel}
         currency={currency}

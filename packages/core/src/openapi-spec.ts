@@ -1061,6 +1061,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["affiliates:read"] }],
           parameters: [
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
+            { name: "affiliateId", in: "query", required: false, schema: { type: "string" }, description: "Only this partner's codes." },
             { name: "includeSafelinks", in: "query", required: false, schema: { type: "string", enum: ["1"] }, description: "`1` also returns single-use Safelink codes." },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1 }, description: "Page size (clamped to the endpoint maximum)." },
             { name: "cursor", in: "query", required: false, schema: { type: "string" }, description: "`nextCursor` from the previous page." },
@@ -1133,11 +1134,12 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           tags: ["Conversions & Refunds"],
           operationId: "listConversions",
           summary: "List attributed conversions",
-          description: "Newest first. Returns `{ data, hasMore, nextCursor }`; pass `nextCursor` as `cursor` for the next page.",
+          description: "Newest first. Returns `{ data, hasMore, nextCursor }`; pass `nextCursor` as `cursor` for the next page. Each row names its partner (`partner_name`, `partner_handle`).",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["conversions:read"] }],
           parameters: [
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
-            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["pending", "flagged_hold", "approved", "partially_refunded", "voided", "clawed_back", "rejected"] } },
+            { name: "status", in: "query", required: false, schema: { type: "string" }, description: "One or more of `pending`, `flagged_hold`, `approved`, `partially_refunded`, `voided`, `clawed_back`, `rejected`, separated by commas." },
+            { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 100 }, description: "Orders whose order number starts with this text (with or without `#`), or whose partner's name, handle or email does." },
             { name: "affiliateId", in: "query", required: false, schema: { type: "string" } },
             { name: "createdAfter", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (inclusive)." },
             { name: "createdBefore", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (exclusive)." },
@@ -1277,7 +1279,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           parameters: [
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
             { name: "provider", in: "query", required: false, schema: { type: "string" }, description: "For example `revenuecat` or `stripe`." },
-            { name: "outcome", in: "query", required: false, schema: { type: "string", enum: ["credited", "not_credited", "refused", "applied", "no_match", "duplicate", "error"] } },
+            { name: "outcome", in: "query", required: false, schema: { type: "string" }, description: "One or more outcomes, separated by commas, for example `not_credited,refused,error`." },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 30 } },
           ],
           responses: {
@@ -1399,11 +1401,13 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
           tags: ["Ledger & Payouts"],
           operationId: "listCommissions",
           summary: "List commissions",
-          description: "Newest first. Returns `{ data, hasMore, nextCursor }`; pass `nextCursor` as `cursor` for the next page.",
+          description: "Newest first. Returns `{ data, hasMore, nextCursor }`; pass `nextCursor` as `cursor` for the next page. Each row names its partner (`partner_name`, `partner_handle`) and its order (`external_order_id`).",
           security: [{ SecretApiKey: [] }, { OAuth2PKCE: ["ledger:read"] }],
           parameters: [
             { name: "programId", in: "query", required: false, schema: { type: "string" } },
-            { name: "status", in: "query", required: false, schema: { type: "string", enum: ["pending", "flagged_hold", "approved", "locked_in_batch", "paid", "voided", "clawed_back"] } },
+            { name: "status", in: "query", required: false, schema: { type: "string" }, description: "One or more of `pending`, `flagged_hold`, `approved`, `locked_in_batch`, `paid`, `voided`, `clawed_back`, separated by commas." },
+            { name: "conversionId", in: "query", required: false, schema: { type: "string" }, description: "Only the commissions of this order." },
+            { name: "q", in: "query", required: false, schema: { type: "string", maxLength: 100 }, description: "Commissions whose order number starts with this text (with or without `#`), or whose partner's name, handle or email does." },
             { name: "affiliateId", in: "query", required: false, schema: { type: "string" } },
             { name: "createdAfter", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (inclusive)." },
             { name: "createdBefore", in: "query", required: false, schema: { type: "string" }, description: "Millisecond timestamp or ISO-8601 date (exclusive)." },
@@ -1545,7 +1549,10 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             },
           },
           responses: {
-            "200": { description: "Dry-run preview: `{ dryRun, affiliateCount, totalAmountMinor, currency, partners[] }`" },
+            "200": {
+              description:
+                "Dry-run preview: `{ dryRun, programId, currency, affiliateCount, totalAmountMinor, minPayoutMinor, partners: [{ affiliateId, payableMinor }], heldCount, heldAmountMinor, held: [{ affiliateId, payableMinor, reasons }] }`. `partners` are the ones this run would pay (send them back as `affiliateIds` to pay exactly these); `held` have a balance but can't be paid yet, with the reasons",
+            },
             "201": { description: "Payout batch settled or queued for consolidated rail funding" },
             "400": { description: "`no_eligible_payables` or `validation_failed`" },
             "409": { description: "A request with the same Idempotency-Key is still in progress" },
@@ -1756,7 +1763,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             content: { "application/json": { schema: { type: "object", required: ["token"], properties: { token: { type: "string" } } } } },
           },
           responses: {
-            "200": { description: "Signed in; portal session cookie set" },
+            "200": { description: "Signed in; portal session cookie set. `passwordRemoved: true` when the account had a password that somebody set before this address was ever confirmed: it no longer works" },
             "400": { description: "Link invalid, expired or already used" },
             "415": { description: "Content-Type must be application/json" },
             "429": { description: "Too many sign-in attempts" },

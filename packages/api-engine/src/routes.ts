@@ -1,8 +1,9 @@
+import { MAX_PARTNERS_PER_RUN } from "./payout-readiness.js";
 import { PLATFORM_CANNOT_PAY_ERROR, platformCannotPay } from "./platform-rails.js";
 import { conversionWarnings } from "./conversion-warnings.js";
 import { readIdempotencyKey } from "./idempotency-key.js";
 import { tenantContextForOrg } from "./tenant-context.js";
-import { buildPage, decodeCursor, encodeCursor, keysetClause, parseListFilters, parsePageRequest } from "./pagination.js";
+import { buildPage, decodeCursor, encodeCursor, keysetClause, orderSearchClause, parseListFilters, parsePageRequest, withCreditMethod, withPartnerNames } from "./pagination.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import {
@@ -223,6 +224,7 @@ import { registerPartnerPostbackRoutes } from "./partner-postback-routes.js";
 import { registerContestRoutes } from "./contest-routes.js";
 import { registerRetainerRoutes } from "./retainer-routes.js";
 import { registerScreeningRoutes } from "./screening-routes.js";
+import { registerSearchRoutes } from "./search-routes.js";
 import { registerIdentifyRoutes } from "./identify-routes.js";
 import { registerLandingPageRoutes } from "./landing-page-routes.js";
 import { registerTrademarkRoutes } from "./trademark-routes.js";
@@ -237,7 +239,7 @@ import {
 import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
-import { loadReportPrograms, reportCurrency } from "./analytics-store.js";
+import { loadPeriodTotals, loadReportPrograms, periodBefore, reportCurrency } from "./analytics-store.js";
 import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug } from "./short-slugs.js";
 import { loadSetupStatus } from "./setup-status.js";
 import { fillBodyProgram, fillProgramFromKey, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
@@ -259,6 +261,11 @@ export interface CreateEngineOptions {
   externalAuthVerifier?: (request: Request, orgId: string) => Promise<ExternalAuthResult>;
   /** Optional predicate identifying shared/unscoped default org IDs */
   isDefaultSharedOrg?: (orgId: string) => boolean;
+  /**
+   * True when the workspace keeps its programs separate: partners are never told that two of its programs
+   * belong together, so nothing they see lists or links them (Cloud: Settings > General).
+   */
+  programsKeptSeparate?: (orgId: string) => Promise<boolean>;
   /**
    * True when one deployment serves many independent workspaces (Cloud). A request that names no
    * workspace and no program then never lands in a "default" program: only a single-tenant
@@ -1257,6 +1264,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         "X-D1-Bookmark",
         "X-OpenFiliate-Env",
         "X-OpenFiliate-Org",
+        "X-OpenFiliate-Program",
         "X-OpenFiliate-Key",
         "X-OpenFiliate-Publishable-Key",
         "X-OpenFiliate-Locale",
@@ -1614,6 +1622,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   }
 
   const isDefaultSharedOrg = (orgId: string) => orgId === "org_default" || Boolean(options.isDefaultSharedOrg?.(orgId));
+  const programsKeptSeparate = async (orgId: string) => (await options.programsKeptSeparate?.(orgId)) ?? false;
 
   /**
    * The program a partner-portal request belongs to because of its address: a custom domain bound to one
@@ -1656,6 +1665,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   registerExtendedRoutes(app, {
     initRequest,
     boundPortalProgram,
+    programsKeptSeparate,
     externalAuthVerifier: options.externalAuthVerifier,
     isDefaultSharedOrg,
     multiTenant: options.multiTenant === true,
@@ -1712,6 +1722,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   registerContestRoutes(app, { initRequest, authenticatePortalAffiliate });
   registerRetainerRoutes(app, { initRequest, authenticatePortalAffiliate });
   registerScreeningRoutes(app, { initRequest, checkRateLimit: checkAuthRateLimit });
+  registerSearchRoutes(app, { initRequest, getAuthenticatedActor: (req) => requestActors.get(req) });
   registerIdentifyRoutes(app, { initRequest });
   registerLandingPageRoutes(app, { initRequest, checkRateLimit: checkAuthRateLimit });
   registerTrademarkRoutes(app, { initRequest });
@@ -1870,6 +1881,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
       // Checked against the ticket's own workspace: the WebSocket request carries no workspace header.
       recheckHdrs.set("X-OpenFiliate-Org", bound.orgId);
+      if (bound.programId) recheckHdrs.set("X-OpenFiliate-Program", bound.programId);
       const recheck = await authenticateMerchantRequest({
         request: new Request(c.req.url, { method: "GET", headers: recheckHdrs }),
         db,
@@ -2330,7 +2342,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       programId: link.program_id,
       timestamp: now,
       summary: `Short-link click /r/${slug} (@${link.referral_handle})`,
-      payload: { clickId, slug, affiliateId: link.affiliate_id, mode: link.link_mode },
+      payload: { clickId, slug, affiliateId: link.affiliate_id, mode: link.link_mode, referralHandle: link.referral_handle },
     });
 
     // Flow M4: Privacy-Safe Branded Web-to-App Interstitial ("Copy ALEX20 & Download App") — Localized End-to-End!
@@ -2655,7 +2667,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       programId: aff.prog_id,
       timestamp: now,
       summary: `Web click tracked for @${aff.referral_handle}${body.isLegacyTap ? " (Tapfiliate legacy alias!)" : ""}`,
-      payload: { clickId, affiliateId: aff.id, sub1: body.sub1 ?? null },
+      payload: { clickId, affiliateId: aff.id, sub1: body.sub1 ?? null, referralHandle: aff.referral_handle },
     });
 
     return c.json({
@@ -2934,7 +2946,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         programId: coupon.program_id,
         timestamp: now,
         summary: `Website promo code ${coupon.code} applied (@${coupon.referral_handle})`,
-        payload: { clickId, couponCode: coupon.code, affiliateId: coupon.affiliate_id },
+        payload: { clickId, couponCode: coupon.code, affiliateId: coupon.affiliate_id, referralHandle: coupon.referral_handle },
       });
     }
 
@@ -4429,10 +4441,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         })
         .catch(() => {});
     }
-    const shortUrl = `${origin}/r/${shortLink?.short_slug ?? aff.referral_handle}`;
+    const ownShortUrl = shortLink ? `${origin}/r/${shortLink.short_slug}` : null;
     const referralUrl =
-      partnerShareUrl({ landingUrl: program.primary_landing_url, handle: aff.referral_handle, shortUrl: shortLink ? shortUrl : null }) ??
+      partnerShareUrl({ landingUrl: program.primary_landing_url, handle: aff.referral_handle, shortUrl: ownShortUrl }) ??
       program.primary_landing_url;
+    // Never `/r/<handle>` without a short link of that name: in another program it may belong to someone else.
+    const shortUrl = ownShortUrl ?? referralUrl;
     const branding = JSON.parse(program.branding_json || "{}") as { primaryColor?: string };
     // Only what the program actually offers: no default rule advertises no reward, no buyer discount none.
     const commissionLabel: string | null = !defRule
@@ -4500,14 +4514,17 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   // Programs
   app.get("/v1/programs", async (c) => {
     const { ctx, db } = await initRequest(c.req.raw);
+    // Someone with several programs, but not all, gets the ones they have.
+    const has = requestActors.get(c.req.raw)?.programIds ?? null;
+    const only = has ? null : (ctx.restrictedProgramId ?? null);
     const session = openReadSession(db, c.req.header("X-D1-Bookmark"));
     const rows = await session.queryable
       .prepare("SELECT * FROM programs WHERE org_id = ? AND (? IS NULL OR id = ?) ORDER BY created_at DESC")
-      .bind(ctx.orgId, ctx.restrictedProgramId ?? null, ctx.restrictedProgramId ?? null)
+      .bind(ctx.orgId, only, only)
       .all<ProgramRow>();
     const bm = session.getBookmark();
     if (bm) c.header("X-D1-Bookmark", bm);
-    return c.json({ data: rows.results });
+    return c.json({ data: has ? rows.results.filter((p) => has.includes(p.id)) : rows.results });
   });
 
   // Program templates: starting points for a new program (every value editable before saving).
@@ -4670,6 +4687,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const now = Date.now();
     const id = createId("aff", now);
     const normEmail = normalizeEmail(body.email);
+    const sameEmail = await db
+      .prepare("SELECT id, status FROM affiliates WHERE org_id = ? AND program_id = ? AND env_mode = ? AND normalized_email = ? AND gdpr_redacted_at IS NULL LIMIT 1")
+      .bind(ctx.orgId, program.id, ctx.envMode, normEmail)
+      .first<{ id: string; status: string }>();
+    if (sameEmail) {
+      return c.json(
+        { error: { code: "already_partner", field: "email", message: `This email already belongs to a partner in this program (status: ${sameEmail.status}).`, affiliateId: sameEmail.id } },
+        409,
+      );
+    }
     // Names in non-Latin scripts reduce to nothing here; fall back to a neutral generated handle.
     const handle =
       String(body.referralHandle ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40) ||
@@ -5245,7 +5272,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           );
         }
         await db
-          .prepare("UPDATE commissions SET status = ?, amount_minor = 0, updated_at = ? WHERE id = ?")
+          .prepare("UPDATE commissions SET status = ?, amount_minor = 0, updated_at = ?, reversal_code = 'partner_removed', reversal_note = NULL WHERE id = ?")
           .bind(com.status === "approved" ? "clawed_back" : "voided", now, com.id)
           .run();
         voidedCount++;
@@ -5304,7 +5331,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
               );
             }
             await db
-              .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ? WHERE id = ?")
+              .prepare("UPDATE commissions SET status = 'voided', amount_minor = 0, updated_at = ?, reversal_code = 'rejected', reversal_note = NULL WHERE id = ?")
               .bind(now, t2.id)
               .run();
             voidedCount++;
@@ -5327,7 +5354,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .bind(now, ctx.orgId, id),
         db
           .prepare("UPDATE payout_requests SET status = 'rejected', note = ?, processed_at = ? WHERE +org_id = ? AND affiliate_id = ? AND status IN ('requested', 'held_missing_tax')")
-          .bind(`Partner banned for fraud: ${reason}`, now, ctx.orgId, id),
+          // The brand's reason stays in the audit log.
+          .bind("Partner removed from the program", now, ctx.orgId, id),
       ]);
 
       await service.emitOutboundEvent(db, { ...ctx, envMode: affEnv }, existing.program_id, "affiliate.banned", {
@@ -5341,7 +5369,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         pausedCoupons: activeCoupons.length,
         voidedCommissions: voidedCount,
       });
-      if (existing.status !== "banned_fraud") await notifyPartnerStatus("banned", reason);
+      if (existing.status !== "banned_fraud") await notifyPartnerStatus("banned", null);
     } else if (body.status === "paused") {
       const nowPause = Date.now();
       // The reason is shown to the partner and kept until the partner is resumed.
@@ -5528,14 +5556,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
     const programId = ctx.restrictedProgramId ?? requestedProgramId;
     const includeSafelinks = c.req.query("includeSafelinks") === "1" ? 1 : 0;
+    const affiliateId = c.req.query("affiliateId") || null;
     const couponPage = parsePageRequest((k) => c.req.query(k), { defaultLimit: 500, maxLimit: 1000 });
     if ("error" in couponPage) return c.json(validationErrorBody([{ field: couponPage.field, message: couponPage.error }]), 400);
     const couponKeyset = keysetClause(couponPage);
     const rows = await db
       .prepare(
-        `SELECT * FROM coupons WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (COALESCE(is_safelink, 0) = 0 OR ? = 1)${couponKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM coupons WHERE ${affiliateId ? "+org_id = ? AND affiliate_id = ?" : "org_id = ?"} AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (COALESCE(is_safelink, 0) = 0 OR ? = 1)${couponKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
-      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, includeSafelinks, ...couponKeyset.binds, couponPage.limit + 1)
+      .bind(ctx.orgId, ...(affiliateId ? [affiliateId] : []), ctx.envMode, programId ?? null, programId ?? null, includeSafelinks, ...couponKeyset.binds, couponPage.limit + 1)
       .all<CouponRow>();
     return c.json(buildPage(rows.results as Array<CouponRow & { created_at?: unknown; id?: unknown }>, couponPage.limit));
   });
@@ -6386,13 +6415,15 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const keyset = keysetClause(page);
     const lf = parseListFilters((k) => c.req.query(k), { statuses: ["pending", "flagged_hold", "approved", "partially_refunded", "voided", "clawed_back", "rejected"], affiliate: true });
     if ("error" in lf) return c.json(validationErrorBody([{ field: lf.field, message: lf.error }]), 400);
+    const search = orderSearchClause(c.req.query("q"), ctx, "conversions");
     const rows = await db
       .prepare(
-        `SELECT * FROM conversions WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${lf.sql}${keyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM conversions WHERE ${lf.org}org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)${lf.sql}${search.sql}${keyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
-      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, ...lf.binds, ...keyset.binds, page.limit + 1)
-      .all<{ created_at: number; id: string }>();
-    return c.json(buildPage(rows.results, page.limit));
+      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, ...lf.binds, ...search.binds, ...keyset.binds, page.limit + 1)
+      .all<{ created_at: number; id: string; affiliate_id: string | null; customer_id: string }>();
+    const out = buildPage(rows.results, page.limit);
+    return c.json({ ...out, data: await withCreditMethod(db, ctx.orgId, await withPartnerNames(db, ctx.orgId, out.data)) });
   });
 
   // Retrieve one conversion, scoped exactly like the list.
@@ -6404,7 +6435,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .bind(c.req.param("id"), ctx.orgId, ctx.envMode, programId, programId)
       .first<Record<string, unknown>>();
     if (!row) return c.json({ error: { code: "not_found", message: "No conversion with this id in this workspace." } }, 404);
-    return c.json({ data: row });
+    return c.json({ data: (await withCreditMethod(db, ctx.orgId, await withPartnerNames(db, ctx.orgId, [row])))[0] });
   });
 
   app.post("/v1/conversions", async (c) => {
@@ -6690,7 +6721,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
     }
     try {
-      const res = await service.reviewFlaggedConversion(db, ctx, convId, decision);
+      const res = await service.reviewFlaggedConversion(db, ctx, convId, decision, reviewReason);
       if (res.reviewed) {
         await service
           .writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", `conversion.review_${decision}`, "conversion", convId, {
@@ -6965,7 +6996,47 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     }
 
     const ledgerDO = service.getLedgerDO(ctx.orgId, program.id, ctx.envMode);
-    const allEligible = await ledgerDO.listEligiblePayables(effectiveMinPayout, program.currency);
+    // Preview: what WOULD be paid, and who is held back and why, so a person (or agent) can confirm before
+    // money moves. Nothing is locked or written.
+    if (body.dryRun === true) {
+      await ledgerDO.flushOutboxToD1().catch(() => {});
+      const readiness = await service.payoutReadiness(db, ctx, program, {
+        settings: payoutSettings,
+        affiliateIds: onlyAffiliateIds ? [...onlyAffiliateIds] : null,
+      });
+      const picked = readiness.rows.filter((r) => !excludedAffiliateIds?.has(r.affiliateId));
+      const payable = picked.filter((r) => r.reasons.length === 0);
+      const held = picked.filter((r) => r.reasons.length > 0);
+      if (picked.every((r) => r.reasons.includes("under_min") || r.reasons.includes("inactive"))) {
+        return c.json({ error: { code: "no_eligible_payables", message: "No affiliates meet minimum payout threshold" } }, 400);
+      }
+      return c.json({
+        dryRun: true,
+        programId: program.id,
+        currency: program.currency,
+        affiliateCount: payable.length,
+        totalAmountMinor: payable.reduce((sum, r) => sum + r.amountMinor, 0),
+        minPayoutMinor: effectiveMinPayout,
+        // Everyone one run can hold, so a caller can pay exactly the partners it showed.
+        partners: payable.slice(0, MAX_PARTNERS_PER_RUN).map((r) => ({ affiliateId: r.affiliateId, payableMinor: r.amountMinor })),
+        heldCount: held.length,
+        heldAmountMinor: held.reduce((sum, r) => sum + r.payableMinor, 0),
+        held: held.slice(0, 200).map((r) => ({ affiliateId: r.affiliateId, payableMinor: r.payableMinor, reasons: r.reasons })),
+      });
+    }
+    // Partners who asked to be paid passed the minimum when they asked: a minimum raised since doesn't hold them.
+    const askedToBePaid = new Set(
+      (
+        (await db
+          .prepare("SELECT DISTINCT affiliate_id FROM payout_requests WHERE org_id = ? AND program_id = ? AND status = 'requested'")
+          .bind(ctx.orgId, program.id)
+          .all<{ affiliate_id: string }>()
+          .catch(nullIfMissingSchema)) ?? { results: [] }
+      ).results.map((r) => r.affiliate_id),
+    );
+    const allEligible = (await ledgerDO.listEligiblePayables(askedToBePaid.size > 0 ? 1 : effectiveMinPayout, program.currency)).filter(
+      (b) => b.payableMinor >= effectiveMinPayout || askedToBePaid.has(b.affiliateId),
+    );
     const pickedEligible = onlyAffiliateIds
       ? allEligible.filter((b) => onlyAffiliateIds.has(b.affiliateId))
       : excludedAffiliateIds
@@ -6991,21 +7062,6 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       await releaseIdemClaim();
       return c.json({ error: { code: "no_eligible_payables", message: "No affiliates meet minimum payout threshold" } }, 400);
     }
-    // Preview: what WOULD be paid, so a person (or agent) can confirm before money moves. Nothing
-    // is locked or written. (Tax holds and per-partner checks still apply on the real run.)
-    if (body.dryRun === true) {
-      const previewTotal = eligible.reduce((sum, b) => sum + Math.max(0, b.payableMinor), 0);
-      return c.json({
-        dryRun: true,
-        programId: program.id,
-        currency: program.currency,
-        affiliateCount: eligible.length,
-        totalAmountMinor: previewTotal,
-        minPayoutMinor: effectiveMinPayout,
-        partners: eligible.slice(0, 200).map((b) => ({ affiliateId: b.affiliateId, payableMinor: b.payableMinor })),
-      });
-    }
-
     const now = Date.now();
     const batchId = createId("pbt", now);
     const secretRes = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
@@ -7604,7 +7660,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         programId: program.id,
         timestamp: now,
         summary: `Payout batch ${batchId} settled (${dispatchItems.length} partners • ${formatMinorCurrency(totalAmountMinor, program.currency)})`,
-        payload: { batchId, affiliateCount: dispatchItems.length, totalAmountMinor },
+        payload: { batchId, affiliateCount: dispatchItems.length, totalAmountMinor, amountMinor: totalAmountMinor, currency: program.currency },
       });
       await service.emitOutboundEvent(db, ctx, program.id, "payout.completed", {
         batchId,
@@ -7830,7 +7886,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       programId: batch.program_id,
       timestamp: now,
       summary: `Manual CSV payout batch ${batchId} marked paid (${settledList.length} items)`,
-      payload: { batchId, settledItems: settledList.length },
+      payload: { batchId, settledItems: settledList.length, affiliateCount: settledList.length },
     });
     await service.emitOutboundEvent(db, { ...ctx, envMode: batchEnv }, batch.program_id, "payout.completed", {
       batchId,
@@ -9445,7 +9501,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .first<{ cnt: number }>();
 
     // Time-series aggregations over [fromMs..toMs]
-    const [dailyClicksRes, dailyConvsRes, dailyCommsRes] = await Promise.all([
+    const before = hasExplicitRange && c.req.query("compare") === "previous_period" ? periodBefore({ fromMs, toMs }) : null;
+    const [dailyClicksRes, dailyConvsRes, dailyCommsRes, earlier] = await Promise.all([
       session.queryable
         .prepare(
           `SELECT day_utc, COALESCE(SUM(clicks_total), 0) as clicks
@@ -9484,6 +9541,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, fromMs, toMs)
         .all<{ day_utc: string; currency: string; commissions_minor: number }>()
         .catch(() => ({ results: [] as Array<{ day_utc: string; currency: string; commissions_minor: number }> })),
+      before ? loadPeriodTotals(session.queryable, { orgId: ctx.orgId, envMode: ctx.envMode }, { programId: programId ?? null, ...before }).catch(() => null) : null,
     ]);
 
     // One workspace can sell in several currencies (one per program). They are never added together: `totalsByCurrency`
@@ -9647,6 +9705,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       flaggedFraudCount: openFraudCount?.cnt ?? 0,
     };
 
+    const then = before && earlier ? earlier.of(currency) : null;
+    const previous = then ? { ...before, conversionsTotal: then.conversions, netRevenueMinor: then.netRevenueMinor, totalCommissionsMinor: then.commissionsMinor } : null;
+
     const bm = session.getBookmark();
     if (bm) c.header("X-D1-Bookmark", bm);
     const overviewActor = requestActors.get(c.req.raw);
@@ -9660,6 +9721,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       totalsByCurrency: totalsByCurrency.map((r) => (canReadBalances ? r : { ...r, balances: null })),
       kpis,
       dateRange: { fromMs, toMs, bucket },
+      ...(before ? { previous } : {}),
       series,
       totalClicks: totalClicksVal,
       clicksTotal: totalClicksVal,
@@ -10019,6 +10081,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
   /** The signed-in person is a partner of several programs and named none: the page asks which one to open. */
   const partnerProgramRequired = async (c: Context, db: D1Database, rows: AffiliateRow[]) => {
+    if (await programsKeptSeparate(rows[0]!.org_id)) {
+      return c.json({ error: { code: "program_link_required", message: "Open the portal link of the program you want to sign in to. It's in every email from that program." } }, 400);
+    }
     const programs = await db
       .prepare("SELECT id, name FROM programs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name")
       .bind(JSON.stringify(rows.map((r) => r.program_id)))
@@ -10560,10 +10625,11 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       if (!team) return invalid();
       return signInTeamMember(c, db, service, team, secretRes.secret, consumeIp);
     }
-    // Using one link voids every other outstanding link for this email + purpose in this tenant.
+    // Using one link voids the other outstanding links of the same membership. Links to the partner's other
+    // programs in this workspace are for other accounts, and keep working.
     await db
-      .prepare("UPDATE auth_magic_links SET consumed_at = ? WHERE purpose = ? AND org_id = ? AND email = ? AND consumed_at IS NULL")
-      .bind(now, PORTAL_MAGIC_PURPOSE, spent.org_id, spent.email)
+      .prepare("UPDATE auth_magic_links SET consumed_at = ? WHERE purpose = ? AND org_id = ? AND email = ? AND subject_id = ? AND consumed_at IS NULL")
+      .bind(now, PORTAL_MAGIC_PURPOSE, spent.org_id, spent.email, spent.subject_id)
       .run();
     const aff = await db
       .prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ? AND LOWER(email) = ? AND gdpr_redacted_at IS NULL LIMIT 1")
@@ -10596,6 +10662,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (stateError) return stateError;
     return issuePortalSignInSession(c, db, aff, ctx.orgId, secretRes.secret, {
       returnTo: sanitizeMagicLinkReturnTo(spent.return_to),
+      // The partner is told, so a password that stops working isn't a surprise.
+      ...(!aff.email_verified_at && aff.password_hash ? { passwordRemoved: true } : {}),
     });
   });
 
@@ -10772,7 +10840,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       // host for a request that names no workspace.
       const namedProgram = resolvedProgramId !== null;
       const unnamed = !namedProgram && (hasScopedOrg || !options.multiTenant) ? await pickProgram(db, ctx.orgId) : null;
-      if (unnamed && !unnamed.program && unnamed.reason === "program_required") {
+      if (unnamed && !unnamed.program && unnamed.reason === "program_required" && !(await programsKeptSeparate(ctx.orgId))) {
         return c.json(
           { error: { code: "program_required", message: "This brand runs several partner programs. Open the sign-up link of the one you want to join." } },
           400,
@@ -10970,6 +11038,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       const riskFlags = await assessApplicantRisk(db, {
         orgId: targetOrgId,
         programId: prog.id,
+        affiliateId: newAffId,
         email: cleanEmail,
         ipSubnet: extractIpSubnet(c.req.header("cf-connecting-ip")),
         landingUrl: prog.primary_landing_url,
@@ -11107,6 +11176,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           `SELECT COALESCE(NULLIF(referrer_domain, ''), '') AS domain, COUNT(*) AS clicks
            FROM attributed_clicks
            WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND clicked_at > ?
+             AND (sub1 IS NULL OR sub1 != 'referral_handle') -- a sale sent with the partner's name has a row here, but no click
            GROUP BY 1 ORDER BY clicks DESC LIMIT 6`,
         )
         .bind(aff.org_id, aff.program_id, affEnvMode, aff.id, Date.now() - 30 * 86_400_000)
@@ -11154,13 +11224,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
            LEFT JOIN affiliate_balances_projection b
              ON b.affiliate_id = a.id AND COALESCE(b.env_mode, 'live') = COALESCE(a.env_mode, 'live')
            WHERE +a.org_id = ? AND LOWER(a.email) = LOWER(?)
-             AND (a.id = ? OR ? = 1)
+             AND (a.id = ? OR (? = 1 AND a.status NOT IN ('rejected', 'banned_fraud')))
            ORDER BY a.created_at DESC`,
         )
         // Other memberships under the same address (ids, balances) are only disclosed once this
         // session's email has been verified; until then the caller sees only its own row. A domain bound
-        // to one program never shows the others.
-        .bind(aff.org_id, aff.email, aff.id, emailVerifiedAt && !(await boundPortalProgram(c.req.raw)) ? 1 : 0)
+        // to one program never shows the others, nor does a workspace that keeps its programs separate.
+        .bind(aff.org_id, aff.email, aff.id, emailVerifiedAt && !(await boundPortalProgram(c.req.raw)) && !(await programsKeptSeparate(aff.org_id)) ? 1 : 0)
         .all<{
           affiliate_id: string;
           org_id: string;
@@ -11222,7 +11292,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const recentCommissions = (
       await db
         .prepare(
-          `SELECT cm.id, cm.conversion_id, cm.bonus_id, cm.commission_tier, cm.currency, cm.amount_minor, cm.status, cm.matures_at, cm.created_at,
+          `SELECT cm.id, cm.conversion_id, cm.bonus_id, cm.commission_tier, cm.currency, cm.amount_minor, cm.original_amount_minor, cm.status,
+                  cm.reversal_code, cm.reversal_note, cm.matures_at, cm.created_at,
                   cv.external_order_id, cv.channel
            FROM commissions cm
            LEFT JOIN conversions cv ON cv.id = cm.conversion_id
@@ -11232,6 +11303,14 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .bind(aff.id)
         .all()
     ).results;
+    // Over all of the partner's pending commissions, not just the newest ones listed above.
+    const nextReleaseAt =
+      (
+        await db
+          .prepare("SELECT MIN(matures_at) AS at FROM commissions WHERE affiliate_id = ? AND status = 'pending' AND matures_at > ?")
+          .bind(aff.id, Date.now())
+          .first<{ at: number | null }>()
+      )?.at ?? null;
     const subAffiliates = (
       await db
         .prepare("SELECT id, display_name, referral_handle, status, created_at FROM affiliates WHERE parent_affiliate_id = ? ORDER BY created_at DESC")
@@ -11262,20 +11341,28 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const recentConversions = (
       await db
         .prepare(
-          `SELECT id, external_order_id, channel, event_kind, net_basis_amount_minor, status, created_at,
+          // An approved order says nothing about the partner's money: that may be on hold, in a payout or paid
+          // (your_status). When they earn several commissions on it, the one furthest from being paid counts.
+          `SELECT conversions.id, external_order_id, channel, event_kind, net_basis_amount_minor, conversions.status, conversions.created_at,
                   COALESCE((SELECT SUM(cm.amount_minor) FROM commissions cm
                             WHERE cm.conversion_id = conversions.id AND cm.affiliate_id = ?
-                              AND cm.status NOT IN ('voided', 'clawed_back')), 0) AS your_commission_minor
+                              AND cm.status NOT IN ('voided', 'clawed_back')), 0) AS your_commission_minor,
+                  CASE WHEN conversions.status = 'approved' THEN COALESCE(mine.status, 'approved') ELSE conversions.status END AS your_status,
+                  CASE WHEN conversions.status = 'approved' AND mine.status = 'pending' THEN mine.matures_at END AS your_status_matures_at,
+                  CASE WHEN conversions.status = 'approved' AND mine.status IN ('voided', 'clawed_back') THEN mine.reversal_code END AS your_status_reversal_code
            FROM conversions
+           LEFT JOIN commissions mine ON mine.id = (
+             SELECT cm.id FROM commissions cm WHERE cm.conversion_id = conversions.id AND cm.affiliate_id = ?
+             ORDER BY CASE cm.status WHEN 'flagged_hold' THEN 0 WHEN 'pending' THEN 1 WHEN 'approved' THEN 2 WHEN 'locked_in_batch' THEN 3 WHEN 'paid' THEN 4 ELSE 5 END, cm.matures_at DESC LIMIT 1)
            -- The newest of the partner's own sales and of those they earn a first-tier commission on.
-           WHERE id IN (
+           WHERE conversions.id IN (
              SELECT id FROM (SELECT id FROM conversions WHERE affiliate_id = ? AND org_id = ? ORDER BY created_at DESC LIMIT 30)
              UNION
              SELECT conversion_id FROM (SELECT conversion_id FROM commissions WHERE affiliate_id = ? AND org_id = ? AND commission_tier = 1 AND conversion_id IS NOT NULL ORDER BY created_at DESC LIMIT 200)
            )
-           ORDER BY created_at DESC LIMIT 30`,
+           ORDER BY conversions.created_at DESC LIMIT 30`,
         )
-        .bind(aff.id, aff.id, aff.org_id, aff.id, aff.org_id)
+        .bind(aff.id, aff.id, aff.id, aff.org_id, aff.id, aff.org_id)
         .all()
     ).results;
     // Partner-facing payout history: plain failure wording (never raw provider text), the net amount
@@ -11286,7 +11373,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           `SELECT pi.id, pi.batch_id, pi.amount_minor, COALESCE(pi.tax_withheld_minor, 0) AS tax_withheld_minor, pi.currency, pi.payout_rail,
                   pi.status, pi.failure_reason, pi.created_at, pi.settled_at, pb.status AS batch_status
            FROM payout_items pi LEFT JOIN payout_batches pb ON pb.id = pi.batch_id AND pb.org_id = pi.org_id
-           WHERE pi.affiliate_id = ? AND pi.org_id = ? ORDER BY pi.created_at DESC LIMIT 30`,
+           WHERE pi.affiliate_id = ? AND pi.org_id = ? ORDER BY pi.created_at DESC LIMIT 200`,
         )
         .bind(aff.id, aff.org_id)
         .all<{
@@ -11388,7 +11475,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     ).results;
     const payoutRequests = (
       await db
-        .prepare("SELECT * FROM payout_requests WHERE affiliate_id = ? AND +org_id = ? ORDER BY requested_at DESC LIMIT 30")
+        .prepare("SELECT * FROM payout_requests WHERE affiliate_id = ? AND +org_id = ? ORDER BY requested_at DESC LIMIT 200")
         .bind(aff.id, aff.org_id)
         .all<Record<string, unknown> & { status: string; payout_item_id: string | null; note: string | null; payout_rail: string | null }>()
     ).results.map(({ review_state: _reviewState, review_reason: _reviewReason, ...r }) => {
@@ -11505,9 +11592,18 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const payableNow = Number((balance as { payable_minor?: number } | null)?.payable_minor ?? 0);
     const nextPayoutBlockedBy: string[] = [];
     if (payoutFrequency === "manual") nextPayoutBlockedBy.push("manual_schedule");
-    if (payableNow < effectiveMinPayoutMinor || payableNow <= 0) nextPayoutBlockedBy.push("below_minimum");
+    // A scheduled run pays from the program's minimum up; whoever left takes out less than that by asking.
+    if (payableNow < portalPayoutSettings.minPayoutMinor || payableNow <= 0) nextPayoutBlockedBy.push("below_minimum");
     if (portalPayoutSettings.requireVerifiedTaxForm && !taxCurrentlyVerified) {
-      nextPayoutBlockedBy.push(taxExpired ? "tax_form_expired" : "tax_form_missing");
+      nextPayoutBlockedBy.push(
+        taxExpired
+          ? "tax_form_expired"
+          : taxRow?.status === "pending_review"
+            ? "tax_form_pending_review"
+            : taxRow?.status === "rejected"
+              ? "tax_form_rejected"
+              : "tax_form_missing",
+      );
     }
     if (!decryptedPayoutDetails) nextPayoutBlockedBy.push("no_payout_method");
     else if (methodNotSupported) nextPayoutBlockedBy.push("payout_method_not_supported");
@@ -11635,6 +11731,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       creatives,
       announcements,
       recentCommissions,
+      nextReleaseAt,
       subAffiliates,
       // Also at the top level, where both portals read it (`affiliate.stripeOnboardingComplete` stays).
       stripeOnboardingComplete,
@@ -11965,7 +12062,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
       let rawJson: unknown;
       try {
-        rawJson = await c.req.json();
+        // Read from a copy: the sign-in check below reads the body too, for the program a tool call names.
+        rawJson = await c.req.raw.clone().json();
       } catch {
         return c.json(
           {

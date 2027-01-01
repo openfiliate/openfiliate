@@ -275,3 +275,19 @@ describe("payout account shared between brands", () => {
     expect(evaluateConversionFraud({ ...input, sharedPayoutOnlyInOtherPrograms: true }).decision).toBe("flagged_hold");
   });
 });
+
+describe("when a partner's next money is available", () => {
+  it("counts every pending commission, not only the newest ones listed", async () => {
+    const { e, a } = await twoBrands();
+    const com = (id: string, maturesAt: number, createdAt: number, status = "pending") =>
+      e.insert("commissions", { id, org_id: ORG, program_id: a, env_mode: "live", affiliate_id: "aff_a", commission_tier: 1, currency: "USD", amount_minor: 100, original_amount_minor: 100, ledger_tx_id: `jtx_${id}`, status, matures_at: maturesAt, created_at: createdAt, updated_at: createdAt });
+    const day = 86_400_000;
+    com("com_first", now + 2 * day, now - 28 * day);
+    com("com_paid", now + day, now - 29 * day, "paid");
+    com("com_past", now - day, now - 31 * day);
+    for (let i = 0; i < 35; i++) com(`com_${i}`, now + 30 * day, now - i);
+    const me = (await e.call("/portal/api/me", { method: "GET", headers: await e.portal("aff_a", a) })).json as J;
+    expect(me.recentCommissions.some((c: J) => c.id === "com_first")).toBe(false);
+    expect(me.nextReleaseAt).toBe(now + 2 * day);
+  });
+});

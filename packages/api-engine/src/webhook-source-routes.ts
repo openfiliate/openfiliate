@@ -89,7 +89,7 @@ function describeSource(row: SourceRow, origin: string) {
   };
 }
 
-const REPLAYABLE_OUTCOMES: ReadonlySet<string> = new Set(["captured", "not_valid", "not_credited"]);
+const REPLAYABLE_OUTCOMES: ReadonlySet<string> = new Set(["captured", "not_valid", "not_credited", "refused"]);
 
 export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
   const { initRequest } = helpers;
@@ -231,8 +231,8 @@ export function registerWebhookSourceRoutes(app: Hono, helpers: Pick<ExtendedRou
     await db.prepare("UPDATE webhook_sources SET last_event_at = ? WHERE id = ?").bind(Date.now(), src.id).run().catch(() => {});
     const judged = billingEventOutcome(event as never, result);
     return {
-      // A refused sale is listed as not credited, with the reason; refunds, disputes and status changes as applied.
-      outcome: judged.outcome === "refused" ? "not_credited" : judged.outcome,
+      // "refused": a partner's sale that wasn't recorded, with the reason. "not_credited": nobody referred it.
+      outcome: judged.outcome,
       detail: billingEventReason(event as never, result) ?? undefined,
       eventName: sniffedEvent ?? undefined,
       // Refused (plan or program paused) or named a partner nobody matched: it can be processed again.

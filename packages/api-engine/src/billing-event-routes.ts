@@ -172,13 +172,14 @@ export function registerBillingEventRoutes(app: Hono, helpers: Pick<ExtendedRout
     }
     const programId = restricted || requested;
     const provider = c.req.query("provider") ?? "";
-    const outcome = c.req.query("outcome") ?? "";
+    // One or several, separated by commas.
+    const outcome = (c.req.query("outcome") ?? "").replace(/\s+/g, "");
     const limit = Math.min(100, Math.max(1, Math.trunc(Number(c.req.query("limit") ?? 30)) || 30));
     const rows = (
       await db
         .prepare(
           `SELECT * FROM billing_events
-           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND (? = '' OR outcome = ?)
+           WHERE org_id = ? AND env_mode = ? AND (? = '' OR program_id = ?) AND (? = '' OR provider = ?) AND (? = '' OR INSTR(',' || ? || ',', ',' || outcome || ',') > 0)
            ORDER BY received_at DESC, id DESC LIMIT ?`,
         )
         .bind(ctx.orgId, ctx.envMode, programId, programId, provider, provider, outcome, outcome, limit)

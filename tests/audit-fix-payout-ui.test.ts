@@ -116,6 +116,8 @@ describe("portal payout gating helpers", () => {
     // Today's server: the request row comes back; a request still locked in its batch is processing.
     expect(classifyPayoutApproveResult({ approved: true, data: { status: "locked_in_batch" } }).outcome).toBe("processing");
     expect(classifyPayoutApproveResult({ data: { status: "settled" } }).outcome).toBe("sent");
+    // Paid by hand: approved, but nobody has sent anything yet.
+    expect(classifyPayoutApproveResult({ approved: true, batchStatus: "draft", data: { status: "locked_in_batch" } }).outcome).toBe("to_pay");
     expect(classifyPayoutApproveResult({ data: { status: "held_missing_tax" } }).outcome).toBe("held_missing_tax");
     expect(classifyPayoutApproveResult({ data: { status: "failed_unlocked", note: "Account closed" } })).toEqual({
       outcome: "failed",

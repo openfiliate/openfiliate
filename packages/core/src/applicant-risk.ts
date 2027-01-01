@@ -20,7 +20,7 @@ export type ApplicantRiskFlag = "disposable_email" | "brand_email_domain" | "ban
  */
 export async function assessApplicantRisk(
   db: D1Database,
-  input: { orgId: string; programId: string; email: string; ipSubnet: string | null; landingUrl: string | null },
+  input: { orgId: string; programId: string; /** The application itself, when it is already stored. */ affiliateId?: string | null; email: string; ipSubnet: string | null; landingUrl: string | null },
 ): Promise<ApplicantRiskFlag[]> {
   const flags: ApplicantRiskFlag[] = [];
   const email = input.email.trim().toLowerCase();
@@ -49,8 +49,8 @@ export async function assessApplicantRisk(
   if (alias) flags.push("duplicate_email_alias");
   if (input.ipSubnet) {
     const sameNet = await db
-      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND last_portal_ip_subnet = ? LIMIT 1")
-      .bind(input.orgId, input.programId, input.ipSubnet)
+      .prepare("SELECT id FROM affiliates WHERE org_id = ? AND program_id = ? AND last_portal_ip_subnet = ? AND id != ? LIMIT 1")
+      .bind(input.orgId, input.programId, input.ipSubnet, input.affiliateId ?? "")
       .first()
       .catch(() => null);
     if (sameNet) flags.push("shared_network");

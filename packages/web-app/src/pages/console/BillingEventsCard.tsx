@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { apiFetch } from "../../lib/auth-client";
 import { useI18n } from "../../lib/i18n";
 import type { ProgramItem } from "./OverviewAndPrograms";
+import { useSearchParamState } from "./ConsoleShared";
 
 /**
  * What happened to each event a connected provider sent, with the reason when a sale wasn't credited. The
@@ -54,9 +55,15 @@ export function BillingEventsCard({
   const { t } = useI18n();
   const qc = useQueryClient();
   const { isLocked, runLocked } = useActionLock();
-  const query = new URLSearchParams({ programId: program.id, limit: "30", ...(provider ? { provider } : {}) });
+  const [show, setShow] = useSearchParamState<"all" | "problems">("events", ["all", "problems"], "all");
+  const query = new URLSearchParams({
+    programId: program.id,
+    limit: show === "problems" ? "100" : "30",
+    ...(provider ? { provider } : {}),
+    ...(show === "problems" ? { outcome: "refused,error" } : {}),
+  });
   const events = useQuery({
-    queryKey: ["billing-events", program.id, envMode, provider ?? ""],
+    queryKey: ["billing-events", program.id, envMode, provider ?? "", show],
     queryFn: () => apiFetch<{ data: BillingEvent[] }>(`/v1/billing-events?${query}`),
   });
   const rows = events.data?.data ?? [];
@@ -99,12 +106,25 @@ export function BillingEventsCard({
     });
 
   return (
-    <section className="of-card of-stack" style={{ gap: 10 }} aria-labelledby="of-billing-events-title" data-testid="billing-events">
+    <section id="recent-events" className="of-card of-stack" style={{ gap: 10 }} aria-labelledby="of-billing-events-title" data-testid="billing-events">
       <div className="of-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
         <h3 className="of-card-title" id="of-billing-events-title" style={{ margin: 0 }}>
           {t("billingEvents.title", undefined, "Recent events")}
         </h3>
         <div className="of-row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <div className="of-row" style={{ gap: 6 }} role="group" aria-label={t("billingEvents.filter", undefined, "Filter events")}>
+            {(["all", "problems"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={show === value}
+                className={`of-btn of-btn-sm ${show === value ? "of-btn-primary" : ""}`}
+                onClick={() => setShow(value)}
+              >
+                {value === "all" ? t("billingEvents.showAll", undefined, "All") : t("billingEvents.oRefused", undefined, "Not recorded")}
+              </button>
+            ))}
+          </div>
           {canWrite && rows.filter((e) => e.canReplay).length > 1 ? (
             <button type="button" className="of-btn of-btn-sm" disabled={isLocked("billing-event-replay-all")} onClick={replayAll}>
               {t("billingEvents.replayAll", undefined, "Process all again")}
@@ -128,7 +148,11 @@ export function BillingEventsCard({
         </p>
       ) : rows.length === 0 ? (
         <p className="of-muted" style={{ margin: 0 }}>
-          {t("billingEvents.empty", undefined, "No events yet. Make a test purchase, then refresh.")}
+          {show === "problems"
+            ? t("billingEvents.noProblems", undefined, "Every sale was recorded.")
+            : envMode === "live"
+              ? t("billingEvents.emptyLive", undefined, "No live events yet. A test purchase shows up here in test mode.")
+              : t("billingEvents.empty", undefined, "No events yet. Make a test purchase, then refresh.")}
         </p>
       ) : (
         <div style={{ overflowX: "auto" }}>
@@ -224,7 +248,7 @@ function outcomeLabel(t: T, outcome: string): string {
   }
 }
 
-function reasonLabel(t: T, reason: string | null): string {
+export function reasonLabel(t: T, reason: string | null): string {
   if (!reason) return "";
   if (reason.startsWith("org_billing_")) return t("billingEvents.rBilling", undefined, "Your OpenFiliate plan is paused. Update billing, then process it again.");
   if (reason === "program_inactive") return t("billingEvents.rProgram", undefined, "The program is paused. Turn it on, then process it again.");

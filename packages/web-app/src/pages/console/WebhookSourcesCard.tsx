@@ -148,7 +148,7 @@ export function WebhookSourcesCard({
   const needsSecret = presetId === "other" ? otherScheme !== "none" : preset?.signature.kind !== "none";
 
   return (
-    <div className="of-card of-stack" data-integration-card="webhook-sources" style={{ gap: 10 }}>
+    <div id="webhook-sources" className="of-card of-stack" data-integration-card="webhook-sources" style={{ gap: 10 }}>
       <div>
         <h3 className="of-card-title" style={{ margin: 0 }}>
           <Plug size={16} aria-hidden="true" /> {t("webhookSource.title", undefined, "Connect any payment provider (no code)")}
@@ -559,7 +559,7 @@ const clickId = OpenFiliate.getClickId(); // in the browser, send it to your ser
                   <td>{new Date(d.receivedAt).toLocaleString()}</td>
                   <td><code className="of-mono">{d.eventName ?? "—"}</code></td>
                   <td>
-                    <span className={`of-badge ${d.outcome === "credited" ? "of-badge-ok" : d.outcome === "invalid_signature" || d.outcome === "not_valid" ? "of-badge-err" : ""}`}>
+                    <span className={`of-badge ${d.outcome === "credited" ? "of-badge-ok" : d.outcome === "invalid_signature" || d.outcome === "not_valid" || d.outcome === "refused" ? "of-badge-err" : ""}`}>
                       {outcomeLabel(t, d.outcome)}
                     </span>
                     {d.detail ? <span className="of-muted"> · {d.detail}</span> : null}
@@ -651,6 +651,7 @@ function outcomeLabel(t: T, o: string): string {
       captured: t("webhookSource.oCaptured", undefined, "Received (sample)"),
       credited: t("webhookSource.oCredited", undefined, "Credited"),
       not_credited: t("webhookSource.oNotCredited", undefined, "No referral"),
+      refused: t("billingEvents.oRefused", undefined, "Not recorded"),
       duplicate: t("webhookSource.oDuplicate", undefined, "Already recorded"),
       ignored: t("webhookSource.oIgnored", undefined, "Ignored"),
       applied: t("billingEvents.oApplied", undefined, "Processed"),

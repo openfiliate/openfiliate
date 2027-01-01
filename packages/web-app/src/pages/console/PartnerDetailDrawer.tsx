@@ -15,13 +15,16 @@ import {
   SlideOverDrawer,
   useActionLock,
   useWorkspaceRbac,
+  commissionFactText,
+  PartnerPayoutsTable,
+  type PartnerPayoutRow,
 } from "@openfiliate/ui";
 import { apiFetch, getApiContext } from "../../lib/auth-client";
 import { formatMoney, getBootConfig } from "../../lib/boot";
 import { useI18n } from "../../lib/i18n";
-import type { ProgramItem } from "./OverviewAndPrograms";
+import { ConsolePathLink, type ProgramItem } from "./OverviewAndPrograms";
 import type { PartnerDrawerTab } from "../../route-constants";
-import { buildReferralLink, ConsoleLink, partnerDrawerTabOf, QueryStatusLine, Status, useConsoleRoute } from "./ConsoleShared";
+import { buildReferralLink, ConsoleLink, partnerDrawerTabOf, QueryStatusLine, Status, tableQueryState, useConsoleRoute } from "./ConsoleShared";
 import {
   AdvancedOptions,
   BonusForm,
@@ -156,9 +159,9 @@ export function PartnerDetailDrawer({
   const currency = program?.currency ?? "USD";
 
   const couponsQuery = useQuery({
-    queryKey: ["coupons", envScope, program?.id],
-    enabled: open && Boolean(program?.id) && rbac.canReadAffiliates,
-    queryFn: () => apiFetch<{ data: PromoCodeItem[] }>(`/v1/coupons?programId=${program!.id}`),
+    queryKey: ["coupons", envScope, program?.id, partner?.id],
+    enabled: open && Boolean(program?.id && partner?.id) && rbac.canReadAffiliates,
+    queryFn: () => apiFetch<{ data: PromoCodeItem[] }>(`/v1/coupons?programId=${program!.id}&affiliateId=${partner!.id}&limit=500`),
   });
 
   const rulesQuery = useQuery({
@@ -168,17 +171,17 @@ export function PartnerDetailDrawer({
   });
 
   const linksQuery = useQuery({
-    queryKey: ["links", envScope, program?.id],
-    enabled: open && Boolean(program?.id) && rbac.canReadAffiliates,
+    queryKey: ["links", envScope, program?.id, partner?.id],
+    enabled: open && Boolean(program?.id && partner?.id) && rbac.canReadAffiliates,
     queryFn: () =>
       apiFetch<{
         data: Array<{ id: string; affiliate_id: string; short_slug: string; destination_url: string; link_mode: string; clicks_count?: number }>;
-      }>(`/v1/links?programId=${encodeURIComponent(program!.id)}`),
+      }>(`/v1/links?programId=${encodeURIComponent(program!.id)}&affiliateId=${partner!.id}&limit=500`),
   });
 
   const customersQuery = useQuery({
-    queryKey: ["customers", envScope, program?.id],
-    enabled: open && Boolean(program?.id) && rbac.canReadConversions,
+    queryKey: ["customers", envScope, program?.id, partner?.id],
+    enabled: open && Boolean(program?.id && partner?.id) && rbac.canReadConversions,
     queryFn: () =>
       apiFetch<{
         data: Array<{
@@ -191,12 +194,18 @@ export function PartnerDetailDrawer({
           paid_invoice_count: number;
           total_net_revenue_minor: number;
         }>;
-      }>(`/v1/customers?programId=${encodeURIComponent(program!.id)}`),
+      }>(`/v1/customers?programId=${encodeURIComponent(program!.id)}&affiliateId=${partner!.id}&limit=500`),
+  });
+
+  const payoutHistoryQuery = useQuery({
+    queryKey: ["partner-payouts", envScope, partner?.id],
+    enabled: open && Boolean(partner?.id) && rbac.canReadLedger,
+    queryFn: () => apiFetch<{ data: PartnerPayoutRow[]; hasMore?: boolean }>(`/v1/affiliates/${encodeURIComponent(partner!.id)}/payouts`),
   });
 
   const commissionsQuery = useQuery({
-    queryKey: ["commissions", envScope, program?.id],
-    enabled: open && Boolean(program?.id) && rbac.canReadLedger,
+    queryKey: ["commissions", envScope, program?.id, partner?.id],
+    enabled: open && Boolean(program?.id && partner?.id) && rbac.canReadLedger,
     queryFn: () =>
       apiFetch<{
         data: Array<{
@@ -208,8 +217,13 @@ export function PartnerDetailDrawer({
           status: string;
           matures_at: number;
           created_at: number;
+          conversion_id?: string | null;
+          external_order_id?: string | null;
+          original_amount_minor?: number | null;
+          reversal_code?: string | null;
+          reversal_note?: string | null;
         }>;
-      }>(`/v1/commissions?programId=${encodeURIComponent(program!.id)}`),
+      }>(`/v1/commissions?programId=${encodeURIComponent(program!.id)}&affiliateId=${partner!.id}&limit=500`),
   });
 
   const taxProfilesQuery = useQuery({
@@ -597,6 +611,12 @@ export function PartnerDetailDrawer({
               <span className="ofp-fact-label">{t("partnerFlows.drawer.onHold", undefined, "On hold")}</span>
               <span className="ofp-fact-value">{formatMoney(partner.pending_minor ?? 0, currency)}</span>
             </div>
+            {(partner.locked_minor ?? 0) > 0 && (
+              <div className="ofp-fact">
+                <span className="ofp-fact-label">{t("openRuns.locked", undefined, "Being paid out")}</span>
+                <span className="ofp-fact-value">{formatMoney(partner.locked_minor ?? 0, currency)}</span>
+              </div>
+            )}
             <div className="ofp-fact">
               <span className="ofp-fact-label">{t("portal.lifetimePaid")}</span>
               <span className="ofp-fact-value">{formatMoney(partner.lifetime_paid_minor ?? 0, currency)}</span>
@@ -913,11 +933,21 @@ export function PartnerDetailDrawer({
                       <span className="of-muted">
                         {cm.commission_tier === 2
                           ? t("partnerFlows.commissionFromRecruit", undefined, "From a recruited partner's sale")
-                          : (cm as { conversion_id?: string | null }).conversion_id === null
+                          : cm.conversion_id === null
                             ? t("console.commissionBonus", undefined, "Bonus")
                             : t("console.commissionDirect", undefined, "Direct sale")}{" "}
-                        · {t("console.payableFromDate", { date: formatDate(cm.matures_at) }, "can be paid from {{date}}")}
+                        ·{" "}
+                        {commissionFactText(t, { ...cm, matures_at: null }, { date: (ms) => formatDate(ms), money: (m) => formatMoney(m, cm.currency || currency) }) ??
+                          t("console.payableFromDate", { date: formatDate(cm.matures_at) }, "can be paid from {{date}}")}
                       </span>
+                      {cm.conversion_id && cm.external_order_id && (
+                        <>
+                          {" · "}
+                          <ConsolePathLink to={{ section: "conversions" }} search={{ order: cm.conversion_id }} className="of-mono" style={{ overflowWrap: "anywhere" }}>
+                            {cm.external_order_id}
+                          </ConsolePathLink>
+                        </>
+                      )}
                     </span>
                     <Status status={cm.status} />
                   </div>
@@ -987,6 +1017,28 @@ export function PartnerDetailDrawer({
               <span className="ofp-fact-label">{t("partnerFlows.drawer.beingPaid", undefined, "Being paid now")}</span>
               <span className="ofp-fact-value">{formatMoney(partner.locked_minor ?? 0, currency)}</span>
             </div>
+          </div>
+          <div className="of-card of-card-white of-stack" style={{ padding: 14, gap: 8 }}>
+            <strong style={{ fontSize: 13.5 }}>{t("console.payoutHistory", undefined, "Payout history")}</strong>
+            {!rbac.canReadLedger ? (
+              <p className="of-muted" style={{ margin: 0, fontSize: 12.5 }}>
+                {t("console.payoutHistoryNoAccess", undefined, "Your role can't see payouts.")}
+              </p>
+            ) : (
+              <PartnerPayoutsTable
+                t={t}
+                rows={payoutHistoryQuery.data?.data ?? []}
+                hasMore={payoutHistoryQuery.data?.hasMore}
+                formatMoney={formatMoney}
+                formatDate={formatDate}
+                methodLabel={payoutMethodLabel}
+                table={{
+                  exportCsvFilename: `partner-${partner.referral_handle}-payouts.csv`,
+                  ...tableQueryState(payoutHistoryQuery, t),
+                  emptyMessage: t("console.partnerNothingPaid", undefined, "Nothing has been paid or asked for yet."),
+                }}
+              />
+            )}
           </div>
           <div className="of-card of-card-white of-stack" style={{ padding: 14, gap: 8 }}>
             <div className="of-row" style={{ justifyContent: "space-between" }}>

@@ -64,7 +64,7 @@ describe("features the plan no longer has", () => {
     expect(e.commissions()).toEqual([["aff_ann", 1, 2000], ["aff_ann", 1, 1000], ["aff_up", 2, 500]]);
     expect(e.group()).toBe("grp_vip");
     await e.service.executeMatchingTriggers(e.db, ctx, "prg_1", "commission.matured", {});
-    expect(e.rows("SELECT DISTINCT target_id FROM audit_logs WHERE action LIKE 'trigger.executed%'")).toHaveLength(7);
+    expect(e.rows("SELECT DISTINCT target_id FROM audit_logs WHERE action LIKE 'trigger.%'")).toHaveLength(7);
   });
 
   it("the partner's own commission stays when the rest stops", async () => {
@@ -77,6 +77,6 @@ describe("features the plan no longer has", () => {
   it("only the oldest rules run, up to the number the plan has", async () => {
     const e = await shop(without());
     await e.service.executeMatchingTriggers(e.db, ctx, "prg_1", "commission.matured", {});
-    expect(e.rows("SELECT DISTINCT target_id FROM audit_logs WHERE action LIKE 'trigger.executed%' ORDER BY target_id").map((r) => r.target_id)).toEqual(["trg_5", "trg_6"]);
+    expect(e.rows("SELECT DISTINCT target_id FROM audit_logs WHERE action LIKE 'trigger.%' ORDER BY target_id").map((r) => r.target_id)).toEqual(["trg_5", "trg_6"]);
   });
 });

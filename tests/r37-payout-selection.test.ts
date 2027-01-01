@@ -102,6 +102,26 @@ describe("Payouts: pay only the partners you picked", () => {
     expect(prg.status).toBe(201);
     const programId = ((await prg.json()) as { data: { id: string } }).data.id;
 
+    // The preview reads the balances the ledger wrote out, and the program's own rules.
+    await db
+      .prepare(
+        "INSERT INTO payout_rail_configs (program_id, org_id, execution_mode, schedule_frequency, require_verified_tax_form, updated_at) VALUES (?, 'org_default', 'manual_export', 'manual', 0, ?)",
+      )
+      .bind(programId, now)
+      .run();
+    for (const [id, payable] of [["aff_a", 12_345], ["aff_b", 6_000], ["aff_c", 7_500]] as const) {
+      await db
+        .prepare(
+          "INSERT INTO affiliates (id, org_id, program_id, email, normalized_email, display_name, referral_handle, status, created_at) VALUES (?, 'org_default', ?, ?, ?, ?, ?, 'active', ?)",
+        )
+        .bind(id, programId, `${id}@p.test`, `${id}@p.test`, id, id, now)
+        .run();
+      await db
+        .prepare("INSERT INTO affiliate_balances_projection (org_id, program_id, affiliate_id, currency, payable_minor, updated_at) VALUES ('org_default', ?, ?, 'USD', ?, ?)")
+        .bind(programId, id, payable, now)
+        .run();
+    }
+
     // Everyone eligible when no list is sent (unchanged behaviour).
     const all = await call("/v1/payout-batches", { programId, dryRun: true });
     expect(all.status).toBe(200);

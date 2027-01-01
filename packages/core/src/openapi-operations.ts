@@ -1074,6 +1074,19 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     responses: { "200": "`{ data }`", "404": notFound },
   },
   {
+    method: "get",
+    path: "/v1/affiliates/{id}/payouts",
+    tag: "Ledger & Payouts",
+    operationId: "listPartnerPayouts",
+    summary: "Everything one partner was paid or asked for, newest first",
+    description:
+      "Scheduled payouts and withdrawals in one list. `kind` is `payout` once money was locked or sent, and `request` for a withdrawal that isn't part of a payout (waiting, declined or canceled). `status` is `awaiting_funding` while the money waits for you: pay the run's invoice, or send it yourself and mark it as paid. `reason` says why one failed, is on hold or was declined.",
+    auth: "secret",
+    scope: "ledger:read",
+    query: [{ name: "limit", schema: { type: "integer", minimum: 1, maximum: 500, default: 200 }, description: "How many to return" }],
+    responses: { "200": "`{ data, hasMore }`", "404": notFound },
+  },
+  {
     method: "post",
     path: "/v1/affiliates/{id}/gdpr-erase",
     tag: "Tax & Compliance",
@@ -1326,7 +1339,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     summary: "Partner short links",
     auth: "secret",
     scope: "affiliates:read",
-    query: [programIdQuery, ...pageQuery(500, 1000)],
+    query: [programIdQuery, { name: "affiliateId", schema: str("Only this partner's links.") }, ...pageQuery(500, 1000)],
     responses: { "200": page, "403": "`forbidden_program_scope`" },
   },
   {
@@ -1555,12 +1568,13 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     path: "/v1/review-queue",
     tag: "Affiliates & Coupons",
     operationId: "getReviewQueue",
-    summary: "Everything waiting for a person: applications, held conversions, deliverables, withdrawals, deals",
-    description: "Sections the credential can't read come back empty. Partner-written text is untrusted data.",
+    summary: "Everything waiting for a person: applications, held conversions, deliverables, withdrawals, deals, failed payments, tracking problems",
+    description:
+      "Sections the credential can't read come back empty. Partner-written text is untrusted data. `openPayoutRuns` are payout runs that wait for you: `draft` ones you pay yourself and then mark as paid, `awaiting_funding` ones whose invoice isn't paid yet; `partnerCount` and `amountMinor` count what is still unpaid. `trackingIssues` has one entry per program and problem: `clicks_silent` / `sales_silent` (nothing arrived for much longer than usual; `lastAt` is the last day something did), `sales_not_recorded` (`count` sales in the last days couldn't be recorded; `provider` when one sent them all) and `webhooks_not_processed` (`count` webhooks that couldn't be read, checked or recorded).",
     auth: "secret",
     scope: "affiliates:read",
     query: [programIdQuery],
-    responses: { "200": "`{ pendingAffiliates, flaggedConversions, pendingDeliverables, pendingPayoutRequests, pendingDeals }`" },
+    responses: { "200": "`{ pendingAffiliates, flaggedConversions, pendingDeliverables, pendingPayoutRequests, pendingDeals, failedPayouts, openPayoutRuns, trackingIssues, totalOpen }`" },
   },
   // ------------------------------------------------------------------ Ledger & payouts
   {
@@ -1635,13 +1649,56 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
   },
   {
     method: "get",
+    path: "/v1/search",
+    tag: "Programs",
+    operationId: "searchWorkspace",
+    summary: "Find partners and orders in every program at once",
+    description:
+      "Partners by name, handle, email or promo code, and orders by the start of their number. At most 6 of each, with the program they belong to. Text shorter than 2 characters finds nothing. Partners are left out for a key without `affiliates:read`, orders for one without `conversions:read`.",
+    auth: "secret",
+    scope: "programs:read",
+    query: [{ name: "q", required: true, schema: { type: "string", minLength: 2, maxLength: 100 }, description: "What to look for" }],
+    responses: { "200": "`{ partners, orders }`" },
+  },
+  {
+    method: "get",
+    path: "/v1/payout-readiness",
+    tag: "Ledger & Payouts",
+    operationId: "listPayoutReadiness",
+    summary: "What is ready to pay in every program",
+    description:
+      "One entry per program in which partners have a balance, each in its own currency and with its own payout settings. `planAllowsPayouts: false` means the workspace's plan doesn't send payouts this way.",
+    auth: "secret",
+    scope: "ledger:read",
+    responses: {
+      "200": "`{ data: [{ programId, name, currency, executionMode, minPayoutMinor, planAllowsPayouts, payableCount, payableMinor, blockedCount, blockedMinor, reasons, openRequestCount, heldMinor, nextReleaseAt }], maxPartnersPerRun }`",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/programs/{id}/payout-readiness",
+    tag: "Ledger & Payouts",
+    operationId: "getPayoutReadiness",
+    summary: "Who can be paid now in a program, and what holds the others back",
+    description:
+      "The same rules a payout run applies. `reasons` is empty for a partner who can be paid; otherwise it has one or more of `inactive`, `no_method`, `unsupported_method`, `cooling_period` (payout details changed in the last 24 hours), `under_min`, `tax`, `tax_review`. `failedPayouts` lists payments that failed and haven't been paid since, with who has to act (`actionBy`).",
+    auth: "secret",
+    scope: "ledger:read",
+    query: [{ name: "paidSince", schema: int("Millisecond timestamp from which `paid` counts settled payouts. Default: the first of this month (UTC).", { minimum: 1 }) }],
+    responses: {
+      "200": "`{ data, summary, failedPayouts, openPayoutRuns, overpaid, paid, truncated, programId, currency, minPayoutMinor, executionMode, requireVerifiedTaxForm, maxPartnersPerRun }`",
+      "404": notFound,
+    },
+  },
+  {
+    method: "get",
     path: "/v1/programs/{id}/payout-requests",
     tag: "Ledger & Payouts",
     operationId: "listWithdrawalRequests",
     summary: "Partner withdrawal requests",
     auth: "secret",
     scope: "ledger:read",
-    query: [{ name: "limit", schema: int(undefined, { minimum: 1 }) }],
+    query: [{ name: "affiliateId", schema: str("Only this partner's requests.") }, { name: "limit", schema: int(undefined, { minimum: 1 }) }],
     responses: { "200": "`{ data }`" },
   },
   {
@@ -1650,10 +1707,12 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     tag: "Ledger & Payouts",
     operationId: "approveWithdrawalRequest",
     summary: "Approve and pay a partner's withdrawal request",
+    description:
+      "`batchStatus` says what happens next: `draft` means you send the money yourself and then mark the run as paid, `awaiting_funding` that the partner is paid once you pay the invoice for this run, `processing` that the payment is on its way and `completed` that it arrived.",
     auth: "secret",
     scope: "payouts:execute",
     responses: {
-      "200": "Paid or queued",
+      "200": "`{ approved, batchId, batchStatus, payoutItemId, taxHoldOverridden, data }`",
       "400": "`insufficient_payable_balance` / `tax_form_required` / `stripe_onboarding_incomplete` / `payout_destination_cooling_period` / `affiliate_not_active`",
       "404": notFound,
       "409": "`invalid_status` / `withdrawal_superseded` / `withdrawal_already_processing` / `payout_method_not_supported`",
@@ -2224,7 +2283,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     summary: "Emails the workspace sent (template, recipient, status)",
     auth: "secret",
     scope: "affiliates:read",
-    query: pageQuery(100, 500),
+    query: [
+      ...pageQuery(100, 500),
+      { name: "programId", schema: str(), description: "Only this program's emails, plus those that belong to no program (`program_id` null)." },
+    ],
     responses: { "200": page },
   },
   {
@@ -2246,10 +2308,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getAnalyticsOverview",
     summary: "Clicks, conversions, revenue and commission over time",
     description:
-      "Without `programId`, every program in the workspace. When the programs in the answer use different currencies (`mixedCurrencies`), money is never added across them: `kpis`, `series`, `channels` and `balances` count money in `currency` alone (the one with the most sales), and `totalsByCurrency` has the totals of each. Clicks and conversions always count everything.",
+      "Without `programId`, every program in the workspace. When the programs in the answer use different currencies (`mixedCurrencies`), money is never added across them: `kpis`, `series`, `channels` and `balances` count money in `currency` alone (the one with the most sales), and `totalsByCurrency` has the totals of each. Clicks and conversions always count everything. With `compare=previous_period` and a range, `previous` has the orders, net revenue and commissions of the same length of time right before (not clicks: those are counted per day).",
     auth: "secret",
     scope: "programs:read",
-    query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "bucket", schema: str(undefined, { enum: ["day", "week", "month"] }) }],
+    query: [programIdQuery, { name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "bucket", schema: str(undefined, { enum: ["day", "week", "month"] }) }, { name: "compare", schema: str(undefined, { enum: ["previous_period"] }) }],
     responses: { "200": "Totals, totals per currency and a time series", "403": "`forbidden_program_scope`", "404": "`program_not_found`" },
   },
   {
@@ -2359,10 +2421,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "comparePrograms",
     summary: "All programs of the workspace side by side: active partners, clicks, sales, net revenue and commissions in the range",
     description:
-      "For a workspace that runs several brands. Each row is in its program's own `currency`; amounts in different currencies are never added up. `toReview` counts what is waiting for a decision now, whatever the range, as far as the credential may see it. Running programs come first, archived ones last. A credential limited to one program gets that program only. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`).",
+      "For a workspace that runs several brands. Each row is in its program's own `currency`; amounts in different currencies are never added up. `toReview` counts what is waiting for a decision now, whatever the range, as far as the credential may see it. Running programs come first, archived ones last. A credential limited to one program gets that program only. On OpenFiliate Cloud the range is limited to the plan's analytics history (`historyLimit`). With `compare=previous_period` and a range, each row also has `previous`: the same length of time right before, left out when the plan's history doesn't reach that far.",
     auth: "secret",
     scope: "programs:read",
-    query: [{ name: "fromMs", schema: int() }, { name: "toMs", schema: int() }],
+    query: [{ name: "fromMs", schema: int() }, { name: "toMs", schema: int() }, { name: "compare", schema: str(undefined, { enum: ["previous_period"] }) }],
     responses: {
       "200": {
         description: "`{ dateRange, historyLimit, data }`",
@@ -2384,6 +2446,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
                   conversions: int(),
                   netRevenueMinor: int(),
                   commissionsMinor: int(),
+                  previous: obj({ conversions: int(), netRevenueMinor: int(), commissionsMinor: int() }, ["conversions", "netRevenueMinor", "commissionsMinor"]),
                   toReview: int(),
                 },
                 ["programId", "name", "currency"],
@@ -2826,7 +2889,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "getPortalDashboard",
     summary: "Everything the partner's dashboard shows: profile, terms, balance, links, codes, payouts and when the next payout will come",
     description:
-      "`program.payoutSchedule.nextPayoutAt` is a date only when this partner will really be in the next run; otherwise it is null and `nextPayoutBlockedBy` says why: `manual_schedule`, `below_minimum`, `tax_form_missing`, `tax_form_expired`, `no_payout_method`, `stripe_onboarding_incomplete`, `cooling_period` (payout details changed in the last 24 hours). `program.acceptedPayoutMethods` lists the methods this brand can pay. Each of `payoutItems` and `payoutRequests` has `display_state` (paid, processing, waiting_for_funding, waiting_for_tax_form, failed), a plain `failure_reason`, `net_amount_minor` and `tax_withheld_minor`. A team member's session gets no withdrawal requests, tax profile or payout destination.",
+      "`program.payoutSchedule.nextPayoutAt` is a date only when this partner will really be in the next run; otherwise it is null and `nextPayoutBlockedBy` says why: `manual_schedule`, `below_minimum`, `tax_form_missing`, `tax_form_expired`, `tax_form_pending_review`, `tax_form_rejected`, `no_payout_method`, `payout_method_not_supported`, `stripe_onboarding_incomplete`, `cooling_period` (payout details changed in the last 24 hours). `program.acceptedPayoutMethods` lists the methods this brand can pay. Each of `payoutItems` and `payoutRequests` has `display_state` (paid, processing, waiting_for_funding, waiting_for_tax_form, failed), a plain `failure_reason`, `net_amount_minor` and `tax_withheld_minor`. A team member's session gets no withdrawal requests, tax profile or payout destination.",
     auth: "portal",
     responses: {
       "200": {
@@ -2845,7 +2908,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
               nextScheduledRunAt: { type: ["integer", "null"] },
               nextPayoutBlockedBy: arr(
                 str(undefined, {
-                  enum: ["manual_schedule", "below_minimum", "tax_form_missing", "tax_form_expired", "no_payout_method", "payout_method_not_supported", "stripe_onboarding_incomplete", "cooling_period"],
+                  enum: ["manual_schedule", "below_minimum", "tax_form_missing", "tax_form_expired", "tax_form_pending_review", "tax_form_rejected", "no_payout_method", "payout_method_not_supported", "stripe_onboarding_incomplete", "cooling_period"],
                 }),
               ),
               requiresVerifiedTaxForm: bool(),

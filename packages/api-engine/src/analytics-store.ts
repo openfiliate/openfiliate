@@ -8,6 +8,8 @@
 
 import { CONSENT_REQUIRED_COUNTRIES } from "@openfiliate/core";
 import { programForSite, siteHost } from "@openfiliate/db";
+import { loadFailedPayouts, loadOpenPayoutRuns } from "./payout-readiness.js";
+import { loadTrackingIssues } from "./tracking-issues.js";
 
 type Scope = { orgId: string; envMode: "live" | "test" };
 
@@ -64,6 +66,8 @@ export interface ProgramFigures {
   conversions: number;
   netRevenueMinor: number;
   commissionsMinor: number;
+  /** The period of the same length right before, when asked for and within the plan's history. */
+  previous?: PeriodTotals;
   /** Open to-dos, whatever the range: applications, held orders, deliverables, deals and payout requests the caller may see. */
   toReview: number;
 }
@@ -78,6 +82,7 @@ async function countToReview(
   type Row = { program_id: string; n: number };
   const args = [scope.orgId, scope.envMode, only] as const;
   const none = Promise.resolve({ results: [] as Row[] });
+  const oneEach = (items: ReadonlyArray<{ programId: string }>) => ({ results: items.map((i): Row => ({ program_id: i.programId, n: 1 })) });
   const results = await Promise.all([
     sees.partners
       ? db
@@ -117,41 +122,45 @@ async function countToReview(
           .bind(...args)
           .all<Row>()
       : none,
+    // Partners whose payment failed and who are still owed the money, and tracking that stopped.
+    sees.ledger ? loadFailedPayouts(db, { ...scope, programId: only }).then(oneEach) : none,
+    sees.ledger ? loadOpenPayoutRuns(db, { ...scope, programId: only }).then(oneEach) : none,
+    sees.conversions && scope.envMode === "live" ? loadTrackingIssues(db, { ...scope, programId: only }).then(oneEach) : none,
   ]);
   const counts = new Map<string, number>();
   for (const r of results) for (const row of r.results) counts.set(row.program_id, (counts.get(row.program_id) ?? 0) + row.n);
   return counts;
 }
 
-/** The same few figures for every program of a workspace, side by side. A fixed number of grouped reads, however many programs there are. */
-export async function loadProgramComparison(
+/**
+ * What was sold in a period, money in one currency, without rejected and taken-back orders. Exact to the millisecond,
+ * so two periods can be compared. Clicks are left out: they are counted per day, and today isn't a whole day yet.
+ */
+export interface PeriodTotals {
+  conversions: number;
+  netRevenueMinor: number;
+  commissionsMinor: number;
+}
+
+/** The period of the same length that ended when this one began, or null when there is none or the plan doesn't reach that far back. */
+export function periodBefore(range: { fromMs: number | null; toMs: number | null }, earliestMs?: number | null): { fromMs: number; toMs: number } | null {
+  if (range.fromMs == null || range.toMs == null || range.toMs <= range.fromMs) return null;
+  const fromMs = range.fromMs - (range.toMs - range.fromMs);
+  // A minute of slack: "the last 45 days" of a 90-day history asks for day 90 a moment after it was counted.
+  if (fromMs < 0 || (earliestMs != null && fromMs < earliestMs - 60_000)) return null;
+  return { fromMs, toMs: range.fromMs - 1 };
+}
+
+/** One period's totals, by program and currency. `of` adds up one program, or all of them, in one currency. */
+export async function loadPeriodTotals(
   db: Pick<D1Database, "prepare">,
   scope: Scope,
-  opts: {
-    programId?: string | null;
-    fromMs: number | null;
-    toMs: number | null;
-    sees: { partners: boolean; conversions: boolean; ledger: boolean };
-  },
-): Promise<ProgramFigures[]> {
+  opts: { programId?: string | null; fromMs: number | null; toMs: number | null },
+): Promise<{ of: (currency: string, programId?: string) => PeriodTotals }> {
   const only = opts.programId ?? null;
-  const programs = await loadReportPrograms(db, scope.orgId, only);
-  if (programs.length === 0) return [];
   const from = opts.fromMs ?? 0;
   const to = opts.toMs ?? Number.MAX_SAFE_INTEGER;
-  const [toReview, partners, clicks, sales, commissions] = await Promise.all([
-    countToReview(db, scope, only, opts.sees),
-    db
-      .prepare("SELECT program_id, COUNT(*) AS n FROM affiliates WHERE org_id = ? AND env_mode = ? AND status = 'active' AND (? IS NULL OR program_id = ?) GROUP BY program_id")
-      .bind(scope.orgId, scope.envMode, only, only)
-      .all<{ program_id: string; n: number }>(),
-    db
-      .prepare(
-        `SELECT program_id, COALESCE(SUM(clicks_total), 0) AS n FROM click_daily_rollups
-         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND day_utc >= ? AND day_utc <= ? GROUP BY program_id`,
-      )
-      .bind(scope.orgId, scope.envMode, only, only, dayOf(opts.fromMs) ?? "0000-01-01", dayOf(opts.toMs) ?? "9999-12-31")
-      .all<{ program_id: string; n: number }>(),
+  const [sales, commissions] = await Promise.all([
     db
       .prepare(
         `SELECT program_id, base_currency AS currency, COUNT(*) AS n,
@@ -174,18 +183,61 @@ export async function loadProgramComparison(
       .bind(scope.orgId, scope.envMode, only, only, from, to)
       .all<{ program_id: string; currency: string; minor: number }>(),
   ]);
-  const countOf = (rows: Array<{ program_id: string; n: number }>, id: string) => rows.filter((r) => r.program_id === id).reduce((sum, r) => sum + r.n, 0);
+  return {
+    of: (currency, programId) => {
+      const sum = <R extends { program_id: string; currency?: string }>(rows: R[], value: (r: R) => number, money = false) =>
+        rows.reduce((total, r) => ((programId && r.program_id !== programId) || (money && r.currency !== currency) ? total : total + Number(value(r))), 0);
+      return {
+        conversions: sum(sales.results, (r) => r.n),
+        netRevenueMinor: sum(sales.results, (r) => r.net_minor, true),
+        commissionsMinor: sum(commissions.results, (r) => r.minor, true),
+      };
+    },
+  };
+}
+
+/** The same few figures for every program of a workspace, side by side. A fixed number of grouped reads, however many programs there are. */
+export async function loadProgramComparison(
+  db: Pick<D1Database, "prepare">,
+  scope: Scope,
+  opts: {
+    programId?: string | null;
+    fromMs: number | null;
+    toMs: number | null;
+    /** Also add up this earlier period, as `previous`. */
+    before?: { fromMs: number; toMs: number } | null;
+    sees: { partners: boolean; conversions: boolean; ledger: boolean };
+  },
+): Promise<ProgramFigures[]> {
+  const only = opts.programId ?? null;
+  const programs = await loadReportPrograms(db, scope.orgId, only);
+  if (programs.length === 0) return [];
+  const [toReview, partners, clicks, now, before] = await Promise.all([
+    countToReview(db, scope, only, opts.sees),
+    db
+      .prepare("SELECT program_id, COUNT(*) AS n FROM affiliates WHERE org_id = ? AND env_mode = ? AND status = 'active' AND (? IS NULL OR program_id = ?) GROUP BY program_id")
+      .bind(scope.orgId, scope.envMode, only, only)
+      .all<{ program_id: string; n: number }>(),
+    db
+      .prepare(
+        `SELECT program_id, COALESCE(SUM(clicks_total), 0) AS n FROM click_daily_rollups
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND day_utc >= ? AND day_utc <= ? GROUP BY program_id`,
+      )
+      .bind(scope.orgId, scope.envMode, only, only, dayOf(opts.fromMs) ?? "0000-01-01", dayOf(opts.toMs) ?? "9999-12-31")
+      .all<{ program_id: string; n: number }>(),
+    loadPeriodTotals(db, scope, { programId: only, fromMs: opts.fromMs, toMs: opts.toMs }),
+    opts.before ? loadPeriodTotals(db, scope, { programId: only, ...opts.before }) : null,
+  ]);
   return programs.map((p) => ({
     programId: p.id,
     name: p.name,
     status: p.status,
     currency: p.currency,
     website: p.primary_landing_url || null,
-    activePartners: countOf(partners.results, p.id),
-    clicks: countOf(clicks.results, p.id),
-    conversions: countOf(sales.results, p.id),
-    netRevenueMinor: sales.results.find((r) => r.program_id === p.id && r.currency === p.currency)?.net_minor ?? 0,
-    commissionsMinor: commissions.results.find((r) => r.program_id === p.id && r.currency === p.currency)?.minor ?? 0,
+    activePartners: partners.results.find((r) => r.program_id === p.id)?.n ?? 0,
+    clicks: clicks.results.find((r) => r.program_id === p.id)?.n ?? 0,
+    ...now.of(p.currency, p.id),
+    ...(before ? { previous: before.of(p.currency, p.id) } : {}),
     toReview: toReview.get(p.id) ?? 0,
   }));
 }
@@ -245,6 +297,7 @@ const quantile = (sorted: number[], q: number): number | null => {
 const dayOf = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString().slice(0, 10));
 
 /** Clicks → sign-ups → first sales in the range (each stage counted by when it happened). */
+/** Revenue and orders count as on Home: what commission is based on, minus refunds, without orders refunded in full. */
 export async function loadFunnel(
   db: D1Database,
   scope: Scope,
@@ -282,7 +335,7 @@ export async function loadFunnel(
         `SELECT v.customer_id, MIN(v.created_at) AS first_sale_at, c.created_at AS signup_at, c.affiliate_id
          FROM conversions v JOIN customers c ON c.id = v.customer_id AND c.org_id = v.org_id
          WHERE v.org_id = ? AND v.env_mode = ? AND (? IS NULL OR v.program_id = ?) AND v.event_kind != 'lead'
-           AND v.status NOT IN ('rejected', 'voided')
+           AND v.status NOT IN ('rejected', 'voided', 'clawed_back')
          GROUP BY v.customer_id
          HAVING (? IS NULL OR MIN(v.created_at) >= ?) AND (? IS NULL OR MIN(v.created_at) <= ?)
          LIMIT 20000`,
@@ -291,8 +344,8 @@ export async function loadFunnel(
       .all<{ customer_id: string; first_sale_at: number; signup_at: number; affiliate_id: string | null }>(),
     db
       .prepare(
-        `SELECT base_currency AS currency, COUNT(*) AS n, COALESCE(SUM(gross_amount_minor - COALESCE(refunded_amount_minor, 0)), 0) AS revenue FROM conversions
-         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided')
+        `SELECT base_currency AS currency, COUNT(*) AS n, COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) AS revenue FROM conversions
+         WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided', 'clawed_back')
            AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991)
          GROUP BY base_currency`,
       )
@@ -351,14 +404,14 @@ export async function loadFunnel(
     const clickStmt =
       col === "channel"
         ? db.prepare(
-            "SELECT channel AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY channel",
+            "SELECT channel AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) AND (sub1 IS NULL OR sub1 != 'referral_handle') GROUP BY channel",
           )
         : col === "country_code"
           ? db.prepare(
-              "SELECT country_code AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY country_code",
+              "SELECT country_code AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) AND (sub1 IS NULL OR sub1 != 'referral_handle') GROUP BY country_code",
             )
           : db.prepare(
-              "SELECT device_type AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) GROUP BY device_type",
+              "SELECT device_type AS k, COUNT(*) AS n FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= COALESCE(?, ?, 0) AND clicked_at <= COALESCE(?, ?, 9007199254740991) AND (sub1 IS NULL OR sub1 != 'referral_handle') GROUP BY device_type",
             );
     const custStmt =
       col === "channel"
@@ -409,8 +462,8 @@ export async function loadFunnel(
         const chunk = ids.slice(i, i + 90);
         const rev = await db
           .prepare(
-            `SELECT customer_id, base_currency AS currency, COALESCE(SUM(gross_amount_minor - COALESCE(refunded_amount_minor, 0)), 0) AS revenue FROM conversions
-             WHERE org_id = ? AND env_mode = ? AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided')
+            `SELECT customer_id, base_currency AS currency, COALESCE(SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))), 0) AS revenue FROM conversions
+             WHERE org_id = ? AND env_mode = ? AND event_kind != 'lead' AND status NOT IN ('rejected', 'voided', 'clawed_back')
                AND created_at >= COALESCE(?, ?, 0) AND created_at <= COALESCE(?, ?, 9007199254740991) AND customer_id IN (${chunk.map(() => "?").join(",")})
              GROUP BY customer_id, base_currency`,
           )
@@ -521,6 +574,9 @@ export function clicksOnOtherSites(
   return { total, sites: [...byKey.values()].sort((a, b) => b.clicks - a.clicks || a.host.localeCompare(b.host)) };
 }
 
+/** A sale sent with a partner's name makes a click row of its own; nobody clicked, so it says nothing about the script. */
+const REAL_CLICK = "(sub1 IS NULL OR sub1 != 'referral_handle')";
+
 /**
  * Is tracking data arriving and complete? Last 30 days against the 30 before. `nameOtherPrograms` is false for a
  * caller limited to one program: it learns that clicks land elsewhere, not which of the workspace's programs that is.
@@ -561,7 +617,7 @@ export async function loadTrackingHealth(
              SELECT program_id,
                     CASE WHEN referrer_domain IS NULL OR referrer_domain = '' THEN 1 ELSE 0 END AS no_ref,
                     CASE WHEN INSTR(landing_url, '://') > 0 THEN SUBSTR(landing_url, INSTR(landing_url, '://') + 3) ELSE COALESCE(landing_url, '') END AS rest
-             FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= ?
+             FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND clicked_at >= ? AND ${REAL_CLICK}
            )
          )
          GROUP BY program_id, host ORDER BY n DESC LIMIT 200`,
@@ -587,7 +643,7 @@ export async function loadTrackingHealth(
       .all<{ method: string; n: number }>(),
     db
       .prepare(
-        `SELECT (SELECT MAX(clicked_at) FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)) AS click_at,
+        `SELECT (SELECT clicked_at FROM attributed_clicks WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND ${REAL_CLICK} ORDER BY clicked_at DESC LIMIT 1) AS click_at,
                 (SELECT MAX(created_at) FROM customers WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?)) AS signup_at,
                 (SELECT MAX(created_at) FROM conversions WHERE org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND event_kind != 'lead') AS sale_at`,
       )

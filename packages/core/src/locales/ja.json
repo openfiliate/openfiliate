@@ -381,7 +381,12 @@
     "optOutExpiredTitle": "このリンクは期限切れです",
     "optOutExpiredBody": "パートナーポータルを開き、「アカウント」でメール設定を変更してください。",
     "optOutUnavailableTitle": "リンクを利用できません",
-    "optOutUnavailableBody": "現在メール設定を変更できません。しばらくしてからもう一度お試しください。"
+    "optOutUnavailableBody": "現在メール設定を変更できません。しばらくしてからもう一度お試しください。",
+    "merchantPayoutsSubject": "{{program}} で対応待ちの支払いがあります",
+    "merchantPayoutsTitle": "パートナーが支払いを待っています",
+    "merchantPayoutsRuns": "支払い待ちの支払い実行が {{count}} 件あります（{{amount}}）。送金後に支払い済みにすると、パートナーに領収書が届きます。",
+    "merchantPayoutsRequests": "承認または却下が必要な出金リクエストが {{count}} 件あります（{{amount}}）。",
+    "merchantPayoutsCta": "支払いを開く"
   },
   "errors": {
     "unauthorized": "このリソースにアクセスするにはログインが必要です。",

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   formatLocalizedMoney,
   getCurrencyInputStep,
@@ -34,6 +34,10 @@ export interface WorkspaceRbacCapabilities {
   isOwner: boolean;
   isAdminOrOwner: boolean;
   isReadOnlyViewer: boolean;
+  /** Has access to some of the workspace's programs only: no billing, team, workspace settings or new programs. */
+  isLimited: boolean;
+  /** Adding programs is for people with access to all of them. */
+  canCreatePrograms: boolean;
   can: (permission: RbacPermission) => boolean;
   canReadPrograms: boolean;
   canWritePrograms: boolean;
@@ -55,14 +59,19 @@ export interface WorkspaceRbacCapabilities {
   canReadAudit: boolean;
 }
 
-export function getWorkspaceRbac(rawRole?: string | null): WorkspaceRbacCapabilities {
+/** What a teammate with access to some programs can't do, whatever their role (the server refuses it as well). */
+const WHOLE_WORKSPACE_ONLY: ReadonlySet<RbacPermission> = new Set(["team:manage", "billing:write", "domains:write"]);
+
+export function getWorkspaceRbac(rawRole?: string | null, isLimited = false): WorkspaceRbacCapabilities {
   const role = normalizeOrgRole(rawRole);
-  const can = (permission: RbacPermission) => hasRolePermission(role, permission);
+  const can = (permission: RbacPermission) => hasRolePermission(role, permission) && !(isLimited && WHOLE_WORKSPACE_ONLY.has(permission));
   return {
     role,
     isOwner: role === "owner",
     isAdminOrOwner: role === "owner" || role === "admin",
     isReadOnlyViewer: role === "viewer",
+    isLimited,
+    canCreatePrograms: can("programs:write") && !isLimited,
     can,
     canReadPrograms: can("programs:read"),
     canWritePrograms: can("programs:write"),
@@ -78,15 +87,24 @@ export function getWorkspaceRbac(rawRole?: string | null): WorkspaceRbacCapabili
     canWriteWebhooks: can("developers:write"),
     canManageApiKeys: can("developers:write"),
     canManageDomains: can("domains:write"),
-    canReadBilling: can("billing:write") || role === "admin",
+    canReadBilling: !isLimited && (can("billing:write") || role === "admin"),
     canWriteBilling: can("billing:write"),
     canManageTeam: can("team:manage"),
     canReadAudit: can("team:manage") || can("developers:write") || role === "finance",
   };
 }
 
-export function useWorkspaceRbac(rawRole?: string | null): WorkspaceRbacCapabilities {
-  return useMemo(() => getWorkspaceRbac(rawRole), [rawRole]);
+const LimitedAccessContext = createContext(false);
+
+/** Everything inside treats the signed-in person as having access to some programs only. */
+export function WorkspaceAccess({ limited, children }: { limited: boolean; children: React.ReactNode }) {
+  return <LimitedAccessContext.Provider value={limited}>{children}</LimitedAccessContext.Provider>;
+}
+
+export function useWorkspaceRbac(rawRole?: string | null, limited?: boolean): WorkspaceRbacCapabilities {
+  const inherited = useContext(LimitedAccessContext);
+  const isLimited = limited ?? inherited;
+  return useMemo(() => getWorkspaceRbac(rawRole, isLimited), [rawRole, isLimited]);
 }
 
 // ============================================================================
@@ -432,8 +450,8 @@ export function ModalDialog({
           boxShadow: "0 24px 64px rgba(0, 0, 0, 0.22)",
         }}
       >
-        <div className="of-row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-          <div className="of-stack" style={{ gap: 3 }}>
+        <div className="of-row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "nowrap" }}>
+          <div className="of-stack" style={{ gap: 3, minWidth: 0 }}>
             <h3 id={titleId} style={{ margin: 0, fontSize: 18 }}>
               {title}
             </h3>
@@ -448,6 +466,7 @@ export function ModalDialog({
             className="of-btn of-btn-sm"
             aria-label={closeLabel}
             onClick={onClose}
+            style={{ flexShrink: 0 }}
           >
             <X size={14} />
           </button>
@@ -918,6 +937,24 @@ const DEFAULT_METRIC_LABELS: Record<TrendChartMetric, string> = {
   clicks: "Clicks",
 };
 
+/** "Dec 2" under the chart; with `full`, the year too, and both ends of a week. Buckets are whole UTC days, weeks or months. */
+export function trendBucketLabel(series: readonly TrendSeriesPoint[], idx: number, locale: string, full = false): string {
+  const point = series[idx];
+  if (!point) return "";
+  const at = (ms: number, options: Intl.DateTimeFormatOptions) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }).format(ms);
+    } catch {
+      return point.label;
+    }
+  };
+  if (/^\d{4}-\d{2}$/.test(point.label)) return at(point.bucketStartMs, { month: full ? "long" : "short", year: "numeric" });
+  const day = at(point.bucketStartMs, full ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+  const next = series[idx + 1] ?? series[idx - 1];
+  const days = next ? Math.round(Math.abs(next.bucketStartMs - point.bucketStartMs) / 86_400_000) : 1;
+  return full && days === 7 ? `${day} – ${at(point.bucketStartMs + 6 * 86_400_000, { day: "numeric", month: "short", year: "numeric" })}` : day;
+}
+
 export function TrendAreaChart({
   series,
   metric,
@@ -966,7 +1003,20 @@ export function TrendAreaChart({
   const maxVal = Math.max(0, ...values);
   const totalVal = values.reduce((acc, v) => acc + v, 0);
 
-  const vbWidth = 760;
+  // Drawn at the size it is shown, so it fills its card and text stays readable on a phone.
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const [vbWidth, setVbWidth] = useState(760);
+  useEffect(() => {
+    const el = frameRef.current as unknown as { clientWidth: number } | null;
+    if (!el) return;
+    const fit = () => setVbWidth((w) => (el.clientWidth > 0 ? Math.max(240, el.clientWidth) : w));
+    fit();
+    const Observer = (globalThis as { ResizeObserver?: new (cb: () => void) => { observe(target: unknown): void; disconnect(): void } }).ResizeObserver;
+    if (!Observer) return;
+    const observer = new Observer(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const vbHeight = height;
   const padLeft = 14;
   const padRight = 14;
@@ -1001,7 +1051,11 @@ export function TrendAreaChart({
     const step = Math.max(1, Math.floor((len - 1) / 5));
     const idxs: number[] = [];
     for (let i = 0; i < len; i += step) idxs.push(i);
-    if (idxs[idxs.length - 1] !== len - 1) idxs.push(len - 1);
+    if (idxs[idxs.length - 1] !== len - 1) {
+      // The last date always shows; the one before it gives way when they would touch.
+      if (len - 1 - idxs[idxs.length - 1]! < step / 2 + 1) idxs.pop();
+      idxs.push(len - 1);
+    }
     return idxs;
   }, [coords]);
 
@@ -1016,7 +1070,7 @@ export function TrendAreaChart({
           </strong>
           <span className="of-muted" style={{ fontSize: 12.5 }}>
             {hoverIdx !== null && activePoint
-              ? `${activePoint.pt.label}`
+              ? trendBucketLabel(safeSeries, hoverIdx, locale, true)
               : `${metricLabels?.[metric] ?? DEFAULT_METRIC_LABELS[metric]}`}
           </span>
         </div>
@@ -1042,11 +1096,11 @@ export function TrendAreaChart({
         )}
       </div>
 
-      <div style={{ position: "relative", width: "100%" }}>
+      <div ref={frameRef} style={{ position: "relative", width: "100%" }}>
         <svg
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
           role="img"
-          aria-label={`${metricLabels?.[metric] ?? DEFAULT_METRIC_LABELS[metric]} trend chart`}
+          aria-label={`${metricLabels?.[metric] ?? DEFAULT_METRIC_LABELS[metric]}: ${formatMetricVal(totalVal)}`}
           style={{ width: "100%", height, display: "block", overflow: "visible" }}
           onMouseLeave={() => setHoverIdx(null)}
         >
@@ -1136,7 +1190,7 @@ export function TrendAreaChart({
                 fill="var(--muted, #686862)"
                 fontSize="11"
               >
-                {c.pt.label}
+                {trendBucketLabel(safeSeries, idx, locale)}
               </text>
             );
           })}

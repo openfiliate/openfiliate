@@ -493,6 +493,12 @@
   "GET /v1/affiliates/:id/downline": {
     "class": "merchant"
   },
+  "GET /v1/search": {
+    "class": "merchant"
+  },
+  "GET /v1/affiliates/:id/payouts": {
+    "class": "merchant"
+  },
   "DELETE /v1/affiliates/:id/gdpr-erase": {
     "class": "merchant"
   },
@@ -979,6 +985,12 @@
   "GET /v1/request-logs": {
     "class": "merchant",
     "echo": "lists the caller's own API requests, whose paths contain the ids the caller sent"
+  },
+  "GET /v1/payout-readiness": {
+    "class": "merchant"
+  },
+  "GET /v1/programs/:id/payout-readiness": {
+    "class": "merchant"
   },
   "GET /v1/review-queue": {
     "class": "merchant"

@@ -391,6 +391,13 @@ describe("audit fixes: payout pipeline (OSS engine)", () => {
     const ok = await t.send("POST", `/v1/payout-requests/${reqId}/approve`, {}, t.H);
     expect(ok.status).toBe(200);
     expect((await t.bal(maya)).payableMinor).toBe(5000);
+    // Paid by hand: the run waits for the brand, and says so wherever the brand looks.
+    expect(ok.json.batchStatus).toBe("draft");
+    const readiness = await t.send("GET", `/v1/programs/${t.programId}/payout-readiness`, undefined, t.H);
+    expect(readiness.json.openPayoutRuns).toMatchObject([{ batchId: ok.json.batchId, status: "draft", partnerCount: 1, amountMinor: 5000 }]);
+    expect((await t.send("GET", `/v1/affiliates/${maya}/payouts`, undefined, t.H)).json.data[0]).toMatchObject({ kind: "payout", status: "awaiting_funding" });
+    expect((await t.send("POST", `/v1/payout-batches/${ok.json.batchId}/mark-paid`, { externalReference: "wire 1" }, t.H)).status).toBe(200);
+    expect((await t.send("GET", `/v1/programs/${t.programId}/payout-readiness`, undefined, t.H)).json.openPayoutRuns).toEqual([]);
 
     // Instant withdrawals: a failed lock leaves the request open ("requested"), never stuck.
     await t.saveConfig({ requireVerifiedTaxForm: false, scheduleFrequency: "instant_on_request" });

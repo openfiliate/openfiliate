@@ -249,9 +249,11 @@ describe("Merchant journey (self-host, end to end)", () => {
     expect((await call(`/v1/announcements/${annc.json.data.id}`, { method: "DELETE" })).status).toBe(200);
     expect(audit().map((a) => a.action)).toEqual(expect.arrayContaining(["announcement.published", "announcement.deleted"]));
 
-    // 7. Ban tells the partner; roles are enforced.
+    // 7. Ban tells the partner, without the team's note on why; roles are enforced.
     expect((await call(`/v1/affiliates/${annId}`, { method: "PATCH", body: { status: "banned_fraud", rejectionReason: "Fake orders" } })).status).toBe(200);
-    expect(emails().some((m) => m.template === "partner.status_banned" && m.text_body.includes("Fake orders"))).toBe(true);
+    const banned = emails().find((m) => m.template === "partner.status_banned");
+    expect(banned).toBeTruthy();
+    expect(banned!.text_body).not.toContain("Fake orders");
     const finance = await mkAdmin("adm_fin", "finance");
     expect((await call(`/v1/programs/${programId}/invitations`, { headers: finance, body: { email: "x@p.test" } })).status).toBe(403);
     const pm = await mkAdmin("adm_pm", "partner_manager");
@@ -1002,7 +1004,13 @@ describe("Merchant journey (self-host, end to end)", () => {
     expect(matured.json.maturedCount).toBe(2);
     const dry = await call("/v1/payout-batches", { body: { programId, dryRun: true } });
     expect(dry.status).toBe(200);
-    expect((dry.json.partners as Array<{ affiliateId: string }>).map((p) => p.affiliateId).sort()).toEqual([left, paused].sort());
+    // Nobody sent a tax form yet, so the preview says so instead of counting them as paid; the ban is its own reason.
+    expect(dry.json).toMatchObject({ affiliateCount: 0, totalAmountMinor: 0, partners: [] });
+    const held = Object.fromEntries((dry.json.held as Array<{ affiliateId: string; reasons: string[] }>).map((h) => [h.affiliateId, h.reasons]));
+    expect(held).toEqual({ [left]: ["tax"], [paused]: ["tax"] });
+    sq.prepare("INSERT INTO payout_rail_configs (program_id, org_id, execution_mode, schedule_frequency, require_verified_tax_form, auto_settle_threshold_minor, updated_at) SELECT id, org_id, 'manual_export', 'manual', 0, 100, 0 FROM programs WHERE id = ?").run(programId);
+    const ready = await call("/v1/payout-batches", { body: { programId, dryRun: true } });
+    expect((ready.json.partners as Array<{ affiliateId: string }>).map((p) => p.affiliateId).sort()).toEqual([left, paused].sort());
     const run = await call("/v1/payout-batches", { body: { programId } });
     expect(run.status).toBe(201);
     expect(run.json.affiliateCount).toBe(2);
