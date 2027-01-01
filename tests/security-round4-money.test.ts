@@ -17,7 +17,7 @@ import { buildClawbackLines, evaluateConversionFraud } from "../packages/core/sr
 import { ledgerIntent, postLedgerIntent, recordLedgerIntent, resumeLedgerIntents } from "../packages/db/src/index.js";
 import { createSingleTenantPorts } from "../apps/self-host/src/index.js";
 import "./helpers/offline-rates.js";
-import { boot, gate, stagger, tick, type J } from "./helpers/overlap-engine.js";
+import { boot, gate, stagger, tick, until, type J } from "./helpers/overlap-engine.js";
 
 /** Security review, round 4 (2026-12-29): money that was paid, kept or lost when it should not have been. */
 
@@ -73,7 +73,7 @@ async function shop(program: J = {}) {
       return new Promise(() => {});
     };
     void send();
-    for (let i = 0; i < 4000 && !died; i++) await tick();
+    await until(() => died);
     expect(died).toBe(true);
     for (let i = 0; i < 20; i++) await tick();
     obj.postTransaction = post;
@@ -290,7 +290,7 @@ describe("2. posting what was left behind", () => {
     let finish!: () => void;
     const slow = { ...second.ledger, flushOutboxToD1: async () => {}, postTransaction: async (...a: any[]) => { await new Promise<void>((r) => (finish = r)); return (second.ledger.postTransaction as any)(...a); } };
     const run = resumeLedgerIntents(second.db, () => slow as never, Date.now());
-    for (let i = 0; i < 200 && !finish; i++) await tick();
+    await until(() => finish);
     await expect(postLedgerIntent(second.db, down, second.intent, second.back)).rejects.toThrow("ledger down");
     finish();
     expect(await run).toMatchObject({ posted: 1 });

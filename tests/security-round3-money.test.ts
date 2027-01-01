@@ -10,7 +10,7 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { boot, gate, stagger, tick, type J } from "./helpers/overlap-engine.js";
+import { boot, gate, stagger, until, type J } from "./helpers/overlap-engine.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -149,7 +149,7 @@ describe("a payout update that was cut off half-way", () => {
       const send = () =>
         e.call(`/v1/payout-items/${item.id}/${path}`, { headers: e.owner, body: { confirmNotPaid: true, reason: "IBAN closed", externalTransferId: "tr_1" } });
       void send();
-      for (let i = 0; i < 2000 && !died; i++) await tick();
+      await until(() => died);
       expect(died).toBe(true);
       for (let i = 0; i < 2; i++) expect((await send()).status).toBe(200);
       const bal = await e.bal(e.prg, e.ann);

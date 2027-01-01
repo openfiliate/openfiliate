@@ -9,6 +9,11 @@ import { applyDataPlaneSchema } from "../../packages/db/src/index.js";
 import { CouponCoordinatorDO, LiveStreamDO, ProgramLedgerDO } from "../../packages/durable-objects/src/index.js";
 
 export const tick = () => new Promise<void>((r) => setImmediate(r));
+/**
+ * Waits until `done()` holds, by the clock. Counting ticks instead is flaky: requests hash and sign on background
+ * threads, and while a busy machine keeps those waiting, thousands of empty ticks pass in a few milliseconds.
+ */
+export const until = async (done: () => unknown, ms = 4000) => { const end = performance.now() + ms; while (!done() && performance.now() < end) await tick(); };
 export const gate = { fail: null as null | ((sql: string) => boolean), log: null as null | string[] };
 /** In-memory D1 whose every call yields a macrotask before AND after it runs, as a network call does. */
 export function memD1(interleave = true) {
