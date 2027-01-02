@@ -35,7 +35,7 @@ const from = (ip: string | null, url = "https://app.example/app", init: { method
 
 describe("scanner paths", () => {
   it("are recognised", () => {
-    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/a/.aws/credentials", "/site.tar.gz"])
+    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/docker-compose.yml", "/serverless.yaml", "/a/.aws/credentials", "/site.tar.gz"])
       expect(isScannerPath(p), p).toBe(true);
   });
 
@@ -113,13 +113,47 @@ describe("refused again and again", () => {
     const guard = new RefusedRequests();
     const env = { RL_REFUSED: counter(3).limiter };
     const now = 1_800_000_000_000;
-    for (let i = 0; i < 3; i++) await guard.note(env, call("bad"), "key", now);
-    expect(guard.pausedFor(call("bad"), "/v1/conversions", now)).toBe(0);
-    await guard.note(env, call("bad"), "key", now);
-    expect(guard.pausedFor(call("bad"), "/v1/conversions", now)).toBe(60);
-    expect(guard.pausedFor(call("good"), "/v1/conversions", now)).toBe(0);
+    for (let i = 0; i < 3; i++) await guard.note(env, call("of_sk_live_bad"), "key", now);
+    expect(guard.pausedFor(call("of_sk_live_bad"), "/v1/conversions", now)).toBe(0);
+    await guard.note(env, call("of_sk_live_bad"), "key", now);
+    expect(guard.pausedFor(call("of_sk_live_bad"), "/v1/conversions", now)).toBe(60);
+    expect(guard.pausedFor(call("of_sk_live_good"), "/v1/conversions", now)).toBe(0);
     expect(guard.pausedFor(call(null), "/v1/conversions", now)).toBe(0);
-    expect(guard.pausedFor(call("bad"), "/v1/conversions", now + 60_001)).toBe(0);
+    expect(guard.pausedFor(call("of_sk_live_bad"), "/v1/conversions", now + 60_001)).toBe(0);
+  });
+
+  it("an instance pauses by itself when the shared limiter never says no, as it did in production", async () => {
+    const guard = new RefusedRequests();
+    const now = 1_800_000_000_000;
+    const bad = call("of_sk_test_bad");
+    for (const env of [{ RL_REFUSED: counter(1000).limiter }, {}]) {
+      const g = new RefusedRequests();
+      for (let i = 0; i < 4; i++) await g.note(env, bad, "key", now + i);
+      expect(g.pausedFor(bad, "/v1/programs", now + 4)).toBe(0);
+      await g.note(env, bad, "key", now + 4);
+      expect(g.pausedFor(bad, "/v1/programs", now + 4)).toBe(60);
+    }
+    // Four a minute, minute after minute, is a mistake in a cron job, not a flood.
+    for (let i = 0; i < 20; i++) await guard.note({}, bad, "key", now + i * 15_001);
+    expect(guard.pausedFor(bad, "/v1/programs", now + 20 * 15_001)).toBe(0);
+  });
+
+  it("an app with an expired access token keeps getting the 401 that makes it fetch a new one", async () => {
+    const guard = new RefusedRequests();
+    for (let i = 0; i < 50; i++) await guard.note({ RL_REFUSED: counter(0).limiter }, call("of_oat_expired"), "key");
+    expect(guard.pausedFor(call("of_oat_expired"), "/v1/programs")).toBe(0);
+  });
+
+  it("a limiter that fails stops nobody, and the log says so once a minute", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken: SharedRateLimiter = { limit: async () => { throw new Error("binding unavailable"); } };
+    vi.useFakeTimers({ now: Date.now() + 3_600_000 });
+    for (let i = 0; i < 3; i++) expect(await overSharedLimit({ RL_READ: broken }, from("203.0.113.9"))).toBeNull();
+    vi.advanceTimersByTime(60_000);
+    await overSharedLimit({ RL_READ: broken }, from("203.0.113.9"));
+    vi.useRealTimers();
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("rate_limiter_failed"))).toHaveLength(2);
+    warn.mockRestore();
   });
 
   it("a provider's webhooks are never paused, nor counted", async () => {

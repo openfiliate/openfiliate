@@ -40,3 +40,51 @@ it("the partner still gets one email per sale, and only the first is a first sal
   expect(mails).toHaveLength(2);
   expect(mails[0]!.subject).not.toBe(mails[1]!.subject);
 });
+
+/** Runs `before(sql)` ahead of each statement the app sends to the database. */
+function watchDb(w: Awaited<ReturnType<typeof twoBrands>>, before: (sql: string) => Promise<void> | void) {
+  const db = (w.env as J).DB;
+  const prepare = db.prepare.bind(db);
+  const wrap = (sql: string, s: J): J => ({
+    ...s,
+    bind: (...a: unknown[]) => wrap(sql, s.bind(...a)),
+    first: async (...a: unknown[]) => (await before(sql), s.first(...a)),
+    all: async () => (await before(sql), s.all()),
+    run: async () => (await before(sql), s.run()),
+  });
+  db.prepare = (sql: string) => wrap(sql, prepare(sql));
+  const batch = db.batch.bind(db);
+  db.batch = (list: J[]) => batch(list);
+}
+
+it("the sale's webhook has gone out before bonuses are looked at", async () => {
+  const w = await twoBrands({ realLedger: true });
+  await w.partner(w.alpha, "ann");
+  const order: string[] = [];
+  (w.env as J).EVENTS_QUEUE = {
+    send: async (m: J) => {
+      await new Promise((r) => setTimeout(r, 30));
+      order.push(m.eventType);
+    },
+  };
+  watchDb(w, (sql) => void (/FROM milestone_bonuses/.test(sql) && order.push("bonuses")));
+  expect((await sale(w, "o_1")).status).toBe(201);
+  expect(order.slice(0, 2)).toEqual(["conversion.created", "bonuses"]);
+});
+
+it("a ledger that fails doesn't cut off the customer's journey, and the retry completes nothing twice", async () => {
+  const w = await twoBrands({ realLedger: true });
+  await w.partner(w.alpha, "ann");
+  const env = w.env as J;
+  const ledger = env.LEDGER_DO;
+  const failing = (name: string) => new Proxy(ledger.getByName(name), { get: (t, k) => (k === "postTransaction" ? async () => { throw new Error("ledger unreachable"); } : Reflect.get(t, k)) });
+  env.LEDGER_DO = { ...ledger, get: failing, getByName: failing };
+  // The journey is the slower of the two: a Worker would drop it if nobody waited.
+  watchDb(w, (sql) => (/INTO customer_paths/.test(sql) ? new Promise((r) => setTimeout(r, 60)) : undefined));
+  expect((await sale(w, "o_1")).status).toBeGreaterThanOrEqual(500);
+  expect(rows(w, "SELECT COUNT(*) n FROM customer_paths")[0]!.n).toBe(1);
+  env.LEDGER_DO = ledger;
+  const again = await sale(w, "o_1");
+  expect(again.json.duplicate ?? again.json.data?.duplicate).toBe(true);
+  expect([rows(w, "SELECT COUNT(*) n FROM commissions")[0]!.n, rows(w, "SELECT COUNT(*) n FROM conversions")[0]!.n]).toEqual([1, 1]);
+});

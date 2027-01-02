@@ -4508,6 +4508,7 @@ export class OpenFiliateService {
     }
 
     let committedAllWrites = false;
+    let journey: Promise<void> | null = null;
     // An order that ends up unattributed must not keep its order claim: the claim exists to stop two
     // commissions for one order, and none was created. Keeping it would silently drop a later event for
     // the same order that does carry a touchpoint (e.g. Shopify's paid webhook arrives first with no
@@ -4872,11 +4873,31 @@ export class OpenFiliateService {
     );
     const affiliatesMap: Record<string, AffiliateRow> = {};
     const snapshots: Record<string, AffiliateSnapshot> = {};
-    for (const affId of candidateAffIds) {
-      const aff = await db
-        .prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?")
-        .bind(affId, ctx.orgId)
-        .first<AffiliateRow>();
+    // What doesn't depend on each other is read at the same time, here and below: each read is a round trip.
+    const [candidateAffs, guardrail] = await Promise.all([
+      Promise.all(
+        candidateAffIds.map((affId) =>
+          db.prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?").bind(affId, ctx.orgId).first<AffiliateRow>(),
+        ),
+      ),
+      db
+        .prepare(
+          `SELECT blocked_referrers_json, blocked_utm_terms_json,
+                  non_commissionable_promos_json, excluded_skus_json, auto_rotate_leaked_coupons,
+                  prohibit_paid_social_ads
+           FROM program_guardrails WHERE program_id = ?`,
+        )
+        .bind(program.id)
+        .first<{
+          blocked_referrers_json?: string | null;
+          blocked_utm_terms_json?: string | null;
+          non_commissionable_promos_json?: string | null;
+          excluded_skus_json?: string | null;
+          auto_rotate_leaked_coupons?: number | null;
+          prohibit_paid_social_ads?: number | null;
+        }>(),
+    ]);
+    for (const aff of candidateAffs) {
       if (aff) {
         affiliatesMap[aff.id] = aff;
         snapshots[aff.id] = {
@@ -4892,22 +4913,6 @@ export class OpenFiliateService {
       }
     }
 
-    const guardrail = await db
-      .prepare(
-        `SELECT blocked_referrers_json, blocked_utm_terms_json,
-                non_commissionable_promos_json, excluded_skus_json, auto_rotate_leaked_coupons,
-                prohibit_paid_social_ads
-         FROM program_guardrails WHERE program_id = ?`,
-      )
-      .bind(program.id)
-      .first<{
-        blocked_referrers_json?: string | null;
-        blocked_utm_terms_json?: string | null;
-        non_commissionable_promos_json?: string | null;
-        excluded_skus_json?: string | null;
-        auto_rotate_leaked_coupons?: number | null;
-        prohibit_paid_social_ads?: number | null;
-      }>();
     const customBlockedReferrers = safeParseJsonStringArray(guardrail?.blocked_referrers_json ?? null);
     const brandTerms = safeParseJsonStringArray(guardrail?.blocked_utm_terms_json ?? null);
     const nonCommissionableHousePromos = safeParseJsonStringArray(guardrail?.non_commissionable_promos_json ?? null);
@@ -5076,7 +5081,7 @@ export class OpenFiliateService {
         (await deriveAppleAppAccountToken(ctx.orgId, program.id, input.customerExternalId));
       const emailHash = buyerEmailHash;
 
-      await db
+      existingCustomer = (await db
         .prepare(
           `INSERT INTO customers (
              id, org_id, program_id, env_mode, external_id, stripe_customer_id,
@@ -5085,7 +5090,8 @@ export class OpenFiliateService {
              sub1, sub2, sub3, sub4, sub5,
              subscription_status, paid_invoice_count, total_net_revenue_minor,
              total_commission_minor, first_paid_at, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)
+           RETURNING *`,
         )
         .bind(
           cusId,
@@ -5114,9 +5120,7 @@ export class OpenFiliateService {
           now,
           now,
         )
-        .run();
-
-      existingCustomer = (await db.prepare("SELECT * FROM customers WHERE id = ?").bind(cusId).first<CustomerRow>())!;
+        .first<CustomerRow>())!;
     } else if (!decision.preservedStickyCustomer) {
       // Post-churn re-attribution OR unpaid lead upgrading to touchpoint/deal-registration won a new attribution lifecycle
       await db
@@ -5466,18 +5470,43 @@ export class OpenFiliateService {
     // A customer whose earlier order is still in manual fraud review must not keep accruing on
     // later events (renewals usually arrive without IP/email signals and would score clean). Any
     // new conversion for that customer waits in review too, and is decided together with the first.
-    const customerHasOpenReview =
-      fraudResult.decision === "pass" && existingCustomer?.id
-        ? Boolean(
-            await db
-              .prepare(
-                `SELECT 1 as hit FROM conversions
-                 WHERE org_id = ? AND customer_id = ? AND status = 'flagged_hold' LIMIT 1`,
-              )
-              .bind(ctx.orgId, existingCustomer.id)
-              .first(),
-          )
-        : false;
+    const saleCustomer = existingCustomer;
+    // A sale the fraud check rejects earns nothing; only that decision ends in `rejected` below.
+    const creditable = fraudResult.decision !== "auto_reject" && (netBasisMinor > 0 || input.eventKind === "lead");
+    const [customerHasOpenReview, baseHoldDays, leadAlreadyCredited, activeRules] = await Promise.all([
+      fraudResult.decision === "pass"
+        ? db
+            .prepare(
+              `SELECT 1 as hit FROM conversions
+               WHERE org_id = ? AND customer_id = ? AND status = 'flagged_hold' LIMIT 1`,
+            )
+            .bind(ctx.orgId, saleCustomer.id)
+            .first()
+            .then(Boolean)
+        : false,
+      this.holdDaysFor(db, ctx.orgId, program.hold_window_days, primaryAff.id),
+      // Whether this customer's sign-up already earned a lead bounty (pay it once, and not again as a rule's
+      // one-time amount on the first payment). Read before the sale is written, so a failed read stops here.
+      input.eventKind === "lead" || saleCustomer.paid_invoice_count === 0
+        ? db
+            .prepare(
+              `SELECT 1 as hit FROM conversions cv
+               JOIN commissions cm ON cm.conversion_id = cv.id AND cm.status NOT IN ('voided', 'rejected')
+               WHERE cv.org_id = ? AND cv.customer_id = ? AND cv.event_kind = 'lead' AND cv.status NOT IN ('voided', 'rejected')
+               LIMIT 1`,
+            )
+            .bind(ctx.orgId, saleCustomer.id)
+            .first()
+            .then(Boolean)
+        : false,
+      creditable
+        ? db
+            .prepare("SELECT * FROM commission_rules WHERE org_id = ? AND program_id = ? AND active = 1")
+            .bind(ctx.orgId, program.id)
+            .all<CommissionRuleRow>()
+            .then((r) => r.results.map(toCommissionRule))
+        : [],
+    ]);
     // The program can ask to approve commissions itself: every sale, or each new customer's first sale.
     const programReview = (program as { commission_review?: string | null }).commission_review ?? null;
     const reviewRequiredByProgram =
@@ -5503,7 +5532,6 @@ export class OpenFiliateService {
         .run();
     }
 
-    const baseHoldDays = await this.holdDaysFor(db, ctx.orgId, program.hold_window_days, primaryAff.id);
     const holdDays = input.channel === "ios" || input.channel === "android" ? Math.max(baseHoldDays, 30) : baseHoldDays;
     const maturesAt = now + holdDays * 86_400_000;
 
@@ -5520,30 +5548,12 @@ export class OpenFiliateService {
             .catch(() => null)
         : null);
 
-    // Whether this customer's sign-up already earned a lead bounty (pay it once, and not again as a rule's
-    // one-time amount on the first payment). Read before anything is written, so a failed read stops here.
-    const leadAlreadyCredited =
-      input.eventKind === "lead" || existingCustomer.paid_invoice_count === 0
-        ? Boolean(
-            await db
-              .prepare(
-                `SELECT 1 as hit FROM conversions cv
-                 JOIN commissions cm ON cm.conversion_id = cv.id AND cm.status NOT IN ('voided', 'rejected')
-                 WHERE cv.org_id = ? AND cv.customer_id = ? AND cv.event_kind = 'lead' AND cv.status NOT IN ('voided', 'rejected')
-                 LIMIT 1`,
-              )
-              .bind(ctx.orgId, existingCustomer.id)
-              .first(),
-          )
-        : false;
-
     // 7B. Calculate the commission. Everything the calculation needs is read once per winner; what it earns
     // also depends on which order of the customer this is, so the lines come from one snapshot of the
     // customer's counters.
-    const creditable = convStatus !== "rejected" && (netBasisMinor > 0 || input.eventKind === "lead");
     const terms: OrderCommissionTerms = {
       winners: [],
-      rules: [],
+      rules: activeRules,
       netBasisMinor,
       skuCode: input.skuCode ?? null,
       items: normalizedLineItems,
@@ -5552,39 +5562,34 @@ export class OpenFiliateService {
     };
     const partnerTotals = new Map<string, number>();
     if (creditable) {
-      terms.rules = (
-        await db
-          .prepare("SELECT * FROM commission_rules WHERE org_id = ? AND program_id = ? AND active = 1")
-          .bind(ctx.orgId, program.id)
-          .all<CommissionRuleRow>()
-      ).results.map(toCommissionRule);
       const hasPartnerCap = terms.rules.some((r) => r.maxCommissionPerPartnerMinor != null);
       for (const winner of decision.winners) {
         const aff = affiliatesMap[winner.affiliateId]!;
-        let parentActive = false;
-        if (aff.parent_affiliate_id) {
-          const pRow = await db
-            .prepare("SELECT status FROM affiliates WHERE id = ? AND org_id = ?")
-            .bind(aff.parent_affiliate_id, ctx.orgId)
-            .first<{ status: string }>();
-          parentActive = pRow?.status === "active";
-        }
-
-        // Active approved Creator Sponsorship Campaign commission boost (bonus_rate_bps) respecting deadline_at
-        const campBoostRow = await db
-          .prepare(
-            `SELECT COALESCE(MAX(c.bonus_rate_bps), 0) as boost_bps
-             FROM creator_deliverables d
-             JOIN creator_campaigns c ON c.id = d.campaign_id
-             WHERE d.org_id = ? AND d.program_id = ? AND d.affiliate_id = ?
-               AND d.status = 'approved' AND c.status = 'active'
-               AND (c.deadline_at IS NULL OR c.deadline_at >= ?)`,
-          )
-          .bind(ctx.orgId, program.id, aff.id, now)
-          .first<{ boost_bps: number }>();
+        const [parentRow, campBoostRow, tierPolicy] = await Promise.all([
+          aff.parent_affiliate_id
+            ? db
+                .prepare("SELECT status FROM affiliates WHERE id = ? AND org_id = ?")
+                .bind(aff.parent_affiliate_id, ctx.orgId)
+                .first<{ status: string }>()
+            : null,
+          // Active approved Creator Sponsorship Campaign commission boost (bonus_rate_bps) respecting deadline_at
+          db
+            .prepare(
+              `SELECT COALESCE(MAX(c.bonus_rate_bps), 0) as boost_bps
+               FROM creator_deliverables d
+               JOIN creator_campaigns c ON c.id = d.campaign_id
+               WHERE d.org_id = ? AND d.program_id = ? AND d.affiliate_id = ?
+                 AND d.status = 'approved' AND c.status = 'active'
+                 AND (c.deadline_at IS NULL OR c.deadline_at >= ?)`,
+            )
+            .bind(ctx.orgId, program.id, aff.id, now)
+            .first<{ boost_bps: number }>(),
+          this.tierPolicyColumns(db, ctx.orgId, aff.group_id),
+        ]);
+        const parentActive = parentRow?.status === "active";
         const campaignBoostBps = Math.max(0, Number(campBoostRow?.boost_bps ?? 0));
         // The partner's tier can override the program's one-time-purchase and first-payment rules.
-        const winnerPolicy = resolveCommissionPolicy(program, await this.tierPolicyColumns(db, ctx.orgId, aff.group_id));
+        const winnerPolicy = resolveCommissionPolicy(program, tierPolicy);
 
         terms.winners.push({
           currency: program.currency,
@@ -5768,29 +5773,31 @@ export class OpenFiliateService {
       }
     }
 
-    await this.recordOrderAliases(db, ctx.orgId, program.id, ctx.envMode, proposedConversionId, candidateOrderIds, now);
-
     // Conversion paths: the clicks this browser made (and those before them) belong to this customer;
-    // a promo code used on the order is a step of its own. Never blocks the sale.
-    try {
+    // a promo code used on the order is a step of its own. Runs next to the steps below and never fails; it is
+    // waited for before this returns or throws, as a Worker drops work nobody waits for.
+    const recordJourney = async (): Promise<void> => {
       const scope = { orgId: ctx.orgId, envMode: ctx.envMode };
-      await linkClicksToCustomer(db, scope, existingCustomer.id, [input.clickId, input.firstClickId, existingCustomer.click_id]);
+      await linkClicksToCustomer(db, scope, saleCustomer.id, [input.clickId, input.firstClickId, saleCustomer.click_id]);
       if (matchedCouponWinner.couponId) {
         await recordCustomerEvent(db, scope, {
           programId: program.id,
-          customerId: existingCustomer.id,
+          customerId: saleCustomer.id,
           type: "coupon",
           affiliateId: matchedCouponWinner.affiliateId,
           couponId: matchedCouponWinner.couponId,
           source: input.channel === "web" ? "browser" : "server",
-          dedupeKey: `coupon:${existingCustomer.id}:${matchedCouponWinner.couponId}`,
+          dedupeKey: `coupon:${saleCustomer.id}:${matchedCouponWinner.couponId}`,
           occurredAt: now,
         });
       }
-      if (input.eventKind !== "lead") await saveCustomerPathAtFirstSale(db, scope, { customerId: existingCustomer.id, programId: program.id, saleAt: now });
-    } catch (err) {
+      if (input.eventKind !== "lead") await saveCustomerPathAtFirstSale(db, scope, { customerId: saleCustomer.id, programId: program.id, saleAt: now });
+    };
+    journey = recordJourney().catch((err: unknown) => {
       console.warn("[journey] could not record conversion path", err instanceof Error ? err.message : String(err));
-    }
+    });
+
+    await this.recordOrderAliases(db, ctx.orgId, program.id, ctx.envMode, proposedConversionId, candidateOrderIds, now);
 
     // Persist fraud flags if any signals fired. A conversion held only because the same customer
     // already has an order in review gets its own explicit flag, so it appears in the review queue
@@ -5924,10 +5931,10 @@ export class OpenFiliateService {
 
       // Flush D1 ledger projections immediately for crisp dashboard consistency. The projection is
       // derived data and is flushed again by later operations; a transient failure here must not
-      // abort the pipeline before the sale is announced.
-      if (totalCommissionPosted > 0) {
-        await ledgerDO.flushOutboxToD1().catch(() => {});
-      }
+      // abort the pipeline before the sale is announced. Runs next to the two steps below, like the count
+      // towards the plan's limit; neither can fail.
+      const bookkeeping: Promise<unknown>[] = [];
+      if (totalCommissionPosted > 0) bookkeeping.push(ledgerDO.flushOutboxToD1().catch(() => {}));
 
       if (convStatus === "pending" && this.ports.quota.recordAttributedConversion && ctx.envMode === "live") {
         const progCcy = (program.currency || "USD").toUpperCase();
@@ -5935,11 +5942,12 @@ export class OpenFiliateService {
           progCcy === "USD"
             ? netBasisMinor
             : convertCurrencyMinor(netBasisMinor, progCcy, "USD", resolveFxRateMicros(progCcy, "USD"));
-        await this.ports.quota.recordAttributedConversion(ctx, revUsdMinor).catch(() => {});
+        bookkeeping.push(this.ports.quota.recordAttributedConversion(ctx, revUsdMinor).catch(() => {}));
       }
 
       // Idempotently record coupon redemption on first paid order (covers direct checkout, split_50_50, AND pre-bound trials/identified leads!)
-      if (!hadPriorLegitCustomer && matchedCouponWinner.couponId && effectiveCouponRow) {
+      const recordCouponUse = async (): Promise<void> => {
+        if (hadPriorLegitCustomer || !matchedCouponWinner.couponId || !effectiveCouponRow) return;
         await couponDO.upsertCouponQuota({
           code: effectiveCouponRow.code,
           couponId: effectiveCouponRow.id,
@@ -5966,17 +5974,22 @@ export class OpenFiliateService {
             .bind(redeemSync.confirmedCount, now, effectiveCouponRow.id)
             .run();
         }
+      };
+      try {
+        await recordCouponUse();
+      } finally {
+        await Promise.all(bookkeeping);
       }
     }
 
     committedAllWrites = true;
-    let conversion = (await db
-      .prepare("SELECT * FROM conversions WHERE id = ?")
-      .bind(proposedConversionId)
-      .first<ConversionRow>())!;
-
-    // Refunds and disputes that arrived before this sale apply to it now.
-    if (convStatus !== "rejected" && (await this.applyStagedRefunds(db, ctx, program.id, conversion.id, candidateOrderIds)) > 0) {
+    const [savedConversion, stagedRefunds] = await Promise.all([
+      db.prepare("SELECT * FROM conversions WHERE id = ?").bind(proposedConversionId).first<ConversionRow>(),
+      // Refunds and disputes that arrived before this sale apply to it now.
+      convStatus !== "rejected" ? this.applyStagedRefunds(db, ctx, program.id, proposedConversionId, candidateOrderIds) : 0,
+    ]);
+    let conversion = savedConversion!;
+    if (stagedRefunds > 0) {
       conversion = (await db.prepare("SELECT * FROM conversions WHERE id = ?").bind(proposedConversionId).first<ConversionRow>())!;
       const refreshedComms = (
         await db.prepare("SELECT * FROM commissions WHERE conversion_id = ? AND org_id = ?").bind(proposedConversionId, ctx.orgId).all<CommissionRow>()
@@ -6012,29 +6025,35 @@ export class OpenFiliateService {
       },
     }));
 
-    await this.emitOutboundEvent(
-      db,
-      ctx,
-      program.id,
-      convStatus === "flagged_hold" ? "conversion.flagged" : "conversion.created",
-      {
-        conversion,
-        commissions: createdCommissions,
-        riskScore: fraudResult.riskScore,
-        affiliateId: primaryAff.id,
-        referralHandle: primaryAff.referral_handle,
-        displayName: primaryAff.display_name,
-        email: primaryAff.email,
-        buyerEmail: normalizedBuyerEmail,
-      },
-    );
+    const tellsPartners = convStatus === "pending" && createdCommissions.length > 0;
+    // The sale's webhook goes out before anything a bonus or an automation sends.
+    const [progGuard] = await Promise.all([
+      tellsPartners
+        ? db
+            .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ?")
+            .bind(program.id)
+            .first<{ default_locale?: string | null; i18n_overrides_json?: string | null }>()
+            .catch(() => null)
+        : null,
+      this.emitOutboundEvent(
+        db,
+        ctx,
+        program.id,
+        convStatus === "flagged_hold" ? "conversion.flagged" : "conversion.created",
+        {
+          conversion,
+          commissions: createdCommissions,
+          riskScore: fraudResult.riskScore,
+          affiliateId: primaryAff.id,
+          referralHandle: primaryAff.referral_handle,
+          displayName: primaryAff.display_name,
+          email: primaryAff.email,
+          buyerEmail: normalizedBuyerEmail,
+        },
+      ),
+    ]);
 
-    if (convStatus === "pending" && createdCommissions.length > 0) {
-      const progGuard = await db
-        .prepare("SELECT default_locale, i18n_overrides_json FROM program_guardrails WHERE program_id = ?")
-        .bind(program.id)
-        .first<{ default_locale?: string | null; i18n_overrides_json?: string | null }>()
-        .catch(() => null);
+    if (tellsPartners) {
       const progOverrides = parseCustomI18nOverridesJson(progGuard?.i18n_overrides_json);
       for (const com of createdCommissions) {
         const targetAff =
@@ -6101,7 +6120,7 @@ export class OpenFiliateService {
       },
     );
 
-    await Promise.all(announcing);
+    await Promise.all([journey, ...announcing]);
     return {
       attributed: true,
       conversion,
@@ -6109,6 +6128,7 @@ export class OpenFiliateService {
       riskScore: fraudResult.riskScore,
     };
     } catch (err) {
+      await journey;
       if (!committedAllWrites) {
         const hasPersistedConv = await db
           .prepare("SELECT id FROM conversions WHERE id = ?")

@@ -6,7 +6,7 @@
 
 /** File types no page, script or API of ours has: backups, keys, configuration, server scripts. */
 const PROBE_FILE =
-  /\.(?:php\d?|phtml|aspx?|jspx?|cgi|cfm|env|bak|backup|old|orig|save|swp|sql|sqlite3?|db|mdb|pem|key|p12|pfx|crt|ini|conf|cfg|config|properties|toml|log|htaccess|htpasswd|tar|t?gz|bz2|rar|7z)$/i;
+  /\.(?:php\d?|phtml|aspx?|jspx?|cgi|cfm|env|bak|backup|old|orig|save|swp|sql|sqlite3?|db|mdb|pem|key|p12|pfx|crt|ini|conf|cfg|config|properties|toml|ya?ml|log|htaccess|htpasswd|tar|t?gz|bz2|rar|7z)$/i;
 
 /**
  * A request that only a scanner makes: `/.env`, `/.git/config`, `/server.key`, `/wp-admin/…`. Such a path is
@@ -48,7 +48,7 @@ export function clientLimitKey(request: Request): string | null {
   return `${network}|${(request.headers.get("CF-Worker") ?? "").trim().toLowerCase().slice(0, 100)}`;
 }
 
-/** Cloudflare's rate limiting binding. */
+/** Cloudflare's rate limiting binding. Its counts reach other instances late, so a short burst passes it. */
 export interface SharedRateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
@@ -83,6 +83,21 @@ export function requestLimitKind(method: string, pathname: string): RequestLimit
   return "change";
 }
 
+let limiterFailureLoggedAt = 0;
+
+/** Whether the limiter lets this one pass. A limiter that fails lets it pass; the log says so once a minute. */
+async function allowedBy(limiter: SharedRateLimiter, key: string): Promise<boolean> {
+  try {
+    return (await limiter.limit({ key })).success;
+  } catch (err) {
+    if (Date.now() - limiterFailureLoggedAt >= 60_000) {
+      limiterFailureLoggedAt = Date.now();
+      console.warn(JSON.stringify({ message: "rate_limiter_failed", error: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300) }));
+    }
+    return true;
+  }
+}
+
 /**
  * Counts the request against its address's limit. Null: go on. A binding that is missing (local development, an
  * older deployment) or fails never stops a request.
@@ -93,11 +108,7 @@ export async function overSharedLimit(env: SharedRequestLimiters, request: Reque
   const kind = requestLimitKind(request.method, new URL(request.url).pathname);
   const limiter = env[BINDING[kind]];
   if (!limiter) return null;
-  const ok = await limiter.limit({ key }).then(
-    (r) => r.success,
-    () => true,
-  );
-  return ok ? null : { kind, limit: SHARED_REQUEST_LIMITS[kind] };
+  return (await allowedBy(limiter, key)) ? null : { kind, limit: SHARED_REQUEST_LIMITS[kind] };
 }
 
 /**
@@ -106,30 +117,41 @@ export async function overSharedLimit(env: SharedRequestLimiters, request: Reque
  */
 export const isProviderWebhookPath = (pathname: string): boolean => /^\/v1\/(?:ingest|webhooks)\//.test(pathname);
 
-/** The API key a request presents, as a short fingerprint that can't be turned back into it. */
-function credentialOf(request: Request): string | null {
-  const value = request.headers.get("Authorization") ?? request.headers.get("X-OpenFiliate-Key") ?? "";
+/**
+ * The secret key a request presents, as a short fingerprint that can't be turned back into it. Null for any other
+ * sign-in: an app whose access token ran out has to see the 401, as that is what makes it fetch a new one.
+ */
+function secretKeyOf(request: Request): string | null {
+  const value = (request.headers.get("Authorization") ?? request.headers.get("X-OpenFiliate-Key") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!value.startsWith("of_sk_")) return null;
   let h = 0x811c9dc5;
   for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193) >>> 0;
-  return value ? h.toString(36) : null;
+  return h.toString(36);
 }
 
 const REFUSED_PAUSE_MS = 60_000;
+/**
+ * Refusals within a minute after which one instance pauses by itself. The shared limiter alone never did: 150
+ * refused calls in 44 seconds, spread over a few instances, stayed below what each of them had seen.
+ */
+const REFUSED_PER_INSTANCE = { scan: 10, key: 5 } as const;
+const REFUSED_MAX_ENTRIES = 4096;
 
 /**
  * An address that keeps asking for what it can't have is answered without the database for a minute: scanner
- * paths (the whole address), and API calls with a key that isn't valid (only that key from that address, so
- * a second, working key on the same server goes on).
+ * paths (the whole address), and API calls with a secret key that isn't valid (only that key from that address,
+ * so a second, working key on the same server goes on).
  */
 export class RefusedRequests {
   private readonly pausedUntil = new Map<string, number>();
+  private readonly recent = new Map<string, { since: number; count: number }>();
 
   private keyFor(request: Request, reason: "scan" | "key"): string | null {
     const client = clientLimitKey(request);
     if (!client) return null;
     if (reason === "scan") return `scan:${client}`;
     // Without a key there is nobody to single out: others behind the same address may be fine.
-    const credential = credentialOf(request);
+    const credential = secretKeyOf(request);
     return credential ? `key:${client}:${credential}` : null;
   }
 
@@ -146,15 +168,29 @@ export class RefusedRequests {
 
   async note(env: SharedRequestLimiters, request: Request, reason: "scan" | "key", now = Date.now()): Promise<void> {
     const key = isProviderWebhookPath(new URL(request.url).pathname) ? null : this.keyFor(request, reason);
-    if (!key || !env.RL_REFUSED) return;
-    const ok = await env.RL_REFUSED.limit({ key }).then(
-      (r) => r.success,
-      () => true,
-    );
-    if (ok) return;
-    if (this.pausedUntil.size >= 4096) this.pausedUntil.delete(this.pausedUntil.keys().next().value!);
+    if (!key) return;
+    let seen = this.recent.get(key);
+    if (!seen || now - seen.since >= REFUSED_PAUSE_MS) seen = { since: now, count: 0 };
+    seen.count += 1;
+    if (seen.count >= REFUSED_PER_INSTANCE[reason]) {
+      this.recent.delete(key);
+      this.pause(key, now);
+      return;
+    }
+    makeRoom(this.recent, key);
+    this.recent.set(key, seen);
+    if (env.RL_REFUSED && !(await allowedBy(env.RL_REFUSED, key))) this.pause(key, now);
+  }
+
+  private pause(key: string, now: number): void {
+    makeRoom(this.pausedUntil, key);
     this.pausedUntil.set(key, now + REFUSED_PAUSE_MS);
   }
+}
+
+/** Drops the oldest entry of a full map, so a scan from many addresses can't fill the memory. */
+function makeRoom(map: Map<string, unknown>, key: string): void {
+  if (map.size >= REFUSED_MAX_ENTRIES && !map.has(key)) map.delete(map.keys().next().value!);
 }
 
 /** The answer of every one of these limits. */
