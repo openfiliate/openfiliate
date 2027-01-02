@@ -323,6 +323,18 @@ describe("plaintext is a one-time migration, never a way to plant a secret", () 
 });
 
 describe("sweep progress: no starvation, undecryptable rows counted once", () => {
+  it("with nothing to do, asks where it was once and looks at each column once", async () => {
+    const { db } = createMemoryD1();
+    await applyDataPlaneSchema(db);
+    await sweepEncryptedColumns(db, SIGNING, DATA_PLANE_ENCRYPTED_COLUMNS); // the first pass notes that plaintext is done
+    const asked: string[] = [];
+    const counting = new Proxy(db, { get: (t, k) => (k === "prepare" ? (sql: string) => (asked.push(sql), t.prepare(sql)) : Reflect.get(t, k)) });
+    await sweepEncryptedColumns(counting, SIGNING, DATA_PLANE_ENCRYPTED_COLUMNS);
+    expect(asked.filter((sql) => sql.includes("SELECT key, value FROM data_encryption_meta"))).toHaveLength(1);
+    expect(asked.filter((sql) => sql.includes("AS row_id"))).toHaveLength(DATA_PLANE_ENCRYPTED_COLUMNS.length);
+    expect(asked).toHaveLength(DATA_PLANE_ENCRYPTED_COLUMNS.length + 2);
+  });
+
   it("skips ignore-list values in SQL, keeps a cursor between runs, and does not retry undecryptable rows until the keyring changes", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});

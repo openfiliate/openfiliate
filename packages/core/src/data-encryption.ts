@@ -423,6 +423,9 @@ export interface SweepResult {
 
 const META_KEY_MAX_SKIP_IDS = 2000;
 
+/** Columns the sweep looks at side by side (a Worker has six connections). */
+const COLUMNS_AT_ONCE = 5;
+
 type ColumnMeta = { migrated: boolean; cursor: string; skipRing: string; skipIds: string[] };
 
 function ringIdOf(ring: Keyring): string {
@@ -446,14 +449,23 @@ async function ensureEncryptionMeta(db: D1Database): Promise<void> {
 }
 
 async function readColumnMeta(db: D1Database, purpose: string): Promise<ColumnMeta> {
-  const rows =
-    (
-      await db
-        .prepare("SELECT key, value FROM data_encryption_meta WHERE key IN (?, ?, ?)")
-        .bind(`plaintext_migrated:${purpose}`, `cursor:${purpose}`, `undecryptable:${purpose}`)
-        .all<{ key: string; value: string }>()
-    ).results ?? [];
-  const get = (k: string) => rows.find((r) => r.key === `${k}:${purpose}`)?.value ?? null;
+  return columnMetaOf(await readMetaRows(db, [purpose]), purpose);
+}
+
+/** Where the sweep is for these columns, in one query. */
+async function readMetaRows(db: D1Database, purposes: readonly string[]): Promise<Map<string, string>> {
+  const keys = purposes.flatMap((p) => [`plaintext_migrated:${p}`, `cursor:${p}`, `undecryptable:${p}`]);
+  const rows = (
+    await db
+      .prepare("SELECT key, value FROM data_encryption_meta WHERE key IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(keys))
+      .all<{ key: string; value: string }>()
+  ).results;
+  return new Map((rows ?? []).map((r) => [r.key, r.value]));
+}
+
+function columnMetaOf(rows: Map<string, string>, purpose: string): ColumnMeta {
+  const get = (k: string) => rows.get(`${k}:${purpose}`) ?? null;
   let skipRing = "";
   let skipIds: string[] = [];
   try {
@@ -494,9 +506,12 @@ export async function sweepEncryptedColumns(
   const maxRows = Math.max(batchSize, opts.maxRowsPerColumn ?? 500);
   const total: SweepResult = { scanned: 0, upgraded: 0, plaintextEncrypted: 0, plaintextIgnored: 0, failed: 0, skippedUndecryptable: 0 };
   let ring: Keyring;
+  let metaRows: Map<string, string>;
   try {
     ring = await keyringFor(signingSecret);
     await ensureEncryptionMeta(db);
+    // Without the migration markers, plaintext would be encrypted again: nothing is swept then.
+    metaRows = await readMetaRows(db, specs.map((s) => `${s.table}.${s.column}`));
   } catch (err) {
     console.error(JSON.stringify({ level: "error", message: "data_encryption_sweep_skipped", detail: err instanceof Error ? err.message : String(err) }));
     return total;
@@ -506,11 +521,11 @@ export async function sweepEncryptedColumns(
   // v2 values under a key id this deployment does not hold never open: counted by
   // `dataEncryptionStatus`, never fetched here.
   const readable = inList([...ring.byKid.keys()].filter((k) => k !== ring.primary.kid).map(v2Prefix));
-  for (const spec of specs) {
+  const sweepColumn = async (spec: EncryptedColumnSpec): Promise<void> => {
     const idCol = spec.idColumn ?? "id";
     const orgCol = spec.orgColumn ?? "org_id";
     if (!SQL_IDENT.test(spec.table) || !SQL_IDENT.test(spec.column) || !SQL_IDENT.test(idCol) || (!spec.fixedScope && !SQL_IDENT.test(orgCol))) {
-      continue;
+      return;
     }
     const purpose = `${spec.table}.${spec.column}`;
     const scopeExpr = spec.fixedScope ? "''" : orgCol;
@@ -525,13 +540,7 @@ export async function sweepEncryptedColumns(
           detail: err instanceof Error ? err.message : String(err),
         }),
       );
-    let meta: ColumnMeta;
-    try {
-      meta = await readColumnMeta(db, purpose);
-    } catch (err) {
-      logFailure(err); // without the migration marker, plaintext is never encrypted
-      continue;
-    }
+    const meta = columnMetaOf(metaRows, purpose);
     const plaintextAllowed = spec.encryptPlaintext !== false && !meta.migrated;
     // Values that did not open are not retried until the keyring changes (a key was added or rotated).
     const skip = new Set(meta.skipRing === ringId ? meta.skipIds : []);
@@ -640,7 +649,14 @@ export async function sweepEncryptedColumns(
         JSON.stringify({ level: "warn", message: "data_encryption_plaintext_ignored", label: opts.label ?? "", table: spec.table, column: spec.column, count: plaintextIgnored }),
       );
     }
-  }
+  };
+  // On most runs every column has nothing to do: a few at a time, each costs only its own look at the table.
+  const waiting = [...specs];
+  await Promise.all(
+    Array.from({ length: COLUMNS_AT_ONCE }, async () => {
+      for (let spec = waiting.shift(); spec; spec = waiting.shift()) await sweepColumn(spec);
+    }),
+  );
   if (total.upgraded || total.plaintextEncrypted || total.failed || total.plaintextIgnored) {
     console.log(JSON.stringify({ level: "info", message: "data_encryption_sweep", label: opts.label ?? "", ...total }));
   }
