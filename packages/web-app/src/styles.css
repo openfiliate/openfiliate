@@ -661,6 +661,14 @@ code, pre {
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+/* A locked field looks locked, like a locked button does. */
+.of-input:disabled,
+.of-textarea:disabled,
+.of-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .of-input::placeholder,
 .of-textarea::placeholder {
   /* WCAG 1.4.3: placeholder text needs 4.5:1; --muted-subtle was ~2.7:1. */

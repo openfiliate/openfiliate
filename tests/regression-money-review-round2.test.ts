@@ -20,7 +20,7 @@ import { createSingleTenantPorts } from "../apps/self-host/src/index.js";
 import { getCurrencyMinorExponent } from "../packages/core/src/index.js";
 import { resumeLedgerIntents } from "../packages/db/src/index.js";
 import { applyFieldMapping, toMinorUnits } from "../packages/integrations/src/mapped-webhook.js";
-import { boot, gate, type J } from "./helpers/overlap-engine.js";
+import { boot, gate, tick, type J } from "./helpers/overlap-engine.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -189,6 +189,88 @@ describe("held orders are approved against the customer's history of that moment
     expect(e.earned("o_2", 2)[0]).toMatchObject({ amount: 0, status: "voided" });
     expect(await e.balance(boss)).toEqual({ pending: 3_000, payable: 0 });
   });
+
+  it("a dispute won while the order is being approved leaves the order, its commission and the ledger in step", async () => {
+    const wrong: J[] = [];
+    for (let lead = 0; lead < 80; lead += 1) {
+      const e = await shop({ commissionReview: "all" });
+      // Anything that touches the review flag on its own is slow, so what depends on it is caught.
+      const prepare = (e.db as any).prepare;
+      (e.db as any).prepare = (sql: string) => {
+        const slow = (st: any): any => ({
+          ...st,
+          bind: (...v: unknown[]) => slow(st.bind(...v)),
+          run: async () => {
+            for (let i = 0; i < 40; i++) await tick();
+            return st.run();
+          },
+        });
+        const st = prepare.call(e.db, sql);
+        return /UPDATE fraud_flags SET resolution/.test(sql) ? slow(st) : st;
+      };
+      const a = await e.pay("o_1");
+      await e.dispute("d1", "o_1", 50_000);
+      expect(e.earned("o_1")[0]).toMatchObject({ amount: 5_000, status: "flagged_hold" });
+      const win = async () => {
+        for (let i = 0; i < lead; i++) await tick();
+        return e.won("w1", "o_1");
+      };
+      await Promise.all([e.review(a.conversion.id), win()]);
+      const held = e.sale("o_1").status === "flagged_hold";
+      const { pending, payable } = await e.balance();
+      const now = { ...e.earned("o_1")[0], refunded: e.sale("o_1").refunded, paid: e.customer().paid, commission: e.customer().commission, booked: pending + payable };
+      // Without a hold time a restored commission is approved at once.
+      const right = held
+        ? { amount: 10_000, original: 10_000, status: "flagged_hold", refunded: 0, paid: 0, commission: 0, booked: 0 }
+        : { amount: 10_000, original: 10_000, status: now.status === "approved" ? "approved" : "pending", refunded: 0, paid: 1, commission: 10_000, booked: 10_000 };
+      if (JSON.stringify(now) !== JSON.stringify(right)) wrong.push({ lead, ...now });
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    [50_000, 5_000],
+    [100_000, 0],
+  ])("a refund of %i while the order is being approved leaves everything in step", async (amount, left) => {
+    const wrong: J[] = [];
+    const ends = new Set<string>();
+    for (let lead = 0; lead < 90; lead++) {
+      const e = await shop({ commissionReview: "all" });
+      const a = await e.pay("o_1");
+      const refund = async () => {
+        for (let i = 0; i < lead; i++) await tick();
+        return e.refund("r1", "o_1", amount, { fullRefund: amount === 100_000 });
+      };
+      await Promise.all([e.review(a.conversion.id), refund()]);
+      const { pending, payable } = await e.balance();
+      const sale = e.sale("o_1");
+      const held = sale.status === "flagged_hold";
+      const full = amount === 100_000;
+      const now = { amount: e.earned("o_1")[0].amount, refunded: sale.refunded, booked: pending + payable, ...e.customer() };
+      const right = { amount: left, refunded: amount, booked: held ? 0 : left, paid: held || full ? 0 : 1, revenue: held || full ? 0 : 50_000, commission: held ? 0 : left };
+      if (Object.entries(right).some(([k, v]) => (now as J)[k] !== v)) wrong.push({ lead, sale: sale.status, ...now });
+      ends.add(sale.status);
+    }
+    expect(wrong).toEqual([]);
+    expect(ends.size).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("two refunds of one order at the same moment both count", async () => {
+    const wrong: J[] = [];
+    for (let lead = 0; lead < 60; lead++) {
+      const e = await shop();
+      await e.pay("o_1");
+      const second = async () => {
+        for (let i = 0; i < lead; i++) await tick();
+        return e.refund("r2", "o_1", 70_000, { isCumulativeRefund: false });
+      };
+      await Promise.all([e.refund("r1", "o_1", 30_000, { isCumulativeRefund: false }), second()]);
+      const { pending, payable } = await e.balance();
+      const now = { refunded: e.sale("o_1").refunded, amount: e.earned("o_1")[0].amount, booked: pending + payable, revenue: e.customer().revenue, ended: ["voided", "clawed_back"].includes(e.sale("o_1").status) };
+      if (JSON.stringify(now) !== JSON.stringify({ refunded: 100_000, amount: 0, booked: 0, revenue: 0, ended: true })) wrong.push({ lead, status: e.sale("o_1").status, ...now });
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
 
   it("an order held before the terms were kept is approved at the amount shown", async () => {
     const e = await shop({ commissionReview: "all" });

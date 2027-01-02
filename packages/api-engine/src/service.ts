@@ -6282,6 +6282,12 @@ export class OpenFiliateService {
           db
             .prepare(`UPDATE conversions SET status = ? WHERE id = ? AND org_id = ? AND (? = 0 OR changes() > 0) AND ${stillAsRead}`)
             .bind(postApproveStatus, convId, ctx.orgId, counters ? 1 : 0, ...asRead),
+          // With the approval, not after it: a dispute won in between would see an order still in review.
+          db
+            .prepare(
+              `UPDATE fraud_flags SET resolution = 'approved_legit', resolved_at = ?, evidence_json = ${EVIDENCE_WITHOUT_TERMS} WHERE conversion_id = ? AND changes() > 0`,
+            )
+            .bind(now, convId),
         );
         for (const com of heldComms) {
           statements.push(
@@ -6331,11 +6337,6 @@ export class OpenFiliateService {
         if (!(await postLedgerIntentOrLater(db, ledgerDO, intent))) ledgerBehind = true;
       }
       if (intents.length > 0 && !ledgerBehind) await ledgerDO.flushOutboxToD1().catch(() => {});
-      await db
-        .prepare(`UPDATE fraud_flags SET resolution = 'approved_legit', resolved_at = ?, evidence_json = ${EVIDENCE_WITHOUT_TERMS} WHERE conversion_id = ?`)
-        .bind(now, convId)
-        .run();
-
       if (this.ports.quota.recordAttributedConversion && conv.env_mode === "live" && remainingNetBasis > 0 && program) {
         const progCcy = (program.currency || "USD").toUpperCase();
         const revUsdMinor =
@@ -6699,7 +6700,8 @@ export class OpenFiliateService {
     // Optimistic CAS reservation on `conversions.refunded_amount_minor` so concurrent partial refunds serialize without lost updates
     let newCumulativeRefund = conv.refunded_amount_minor;
     let basisDelta = 0;
-    for (let casAttempt = 0; casAttempt < 4; casAttempt++) {
+    for (let casAttempt = 0; ; casAttempt++) {
+      if (casAttempt >= 25) throw new Error("This order kept changing while its refund was being saved. Try again.");
       const normalizedRefundMinor =
         computeNormalizedRefund(conv) +
         (input.isCumulativeRefund && input.cumulativeExcludesDisputes ? await this.disputedMinorInRefundTotal(db, ctx.orgId, conv) : 0);
@@ -6745,8 +6747,8 @@ export class OpenFiliateService {
       basisDelta = Math.max(0, newCumulativeRefund - conv.refunded_amount_minor);
       if (basisDelta === 0) break;
       const casRes = await db
-        .prepare("UPDATE conversions SET refunded_amount_minor = ? WHERE id = ? AND COALESCE(refunded_amount_minor, 0) = ?")
-        .bind(newCumulativeRefund, conv.id, conv.refunded_amount_minor ?? 0)
+        .prepare("UPDATE conversions SET refunded_amount_minor = ? WHERE id = ? AND COALESCE(refunded_amount_minor, 0) = ? AND status = ?")
+        .bind(newCumulativeRefund, conv.id, conv.refunded_amount_minor ?? 0, conv.status)
         .run();
       if ((casRes.meta?.changes ?? 0) > 0) break;
       const reloaded: ConversionRow | null = await db
@@ -6978,26 +6980,41 @@ export class OpenFiliateService {
     // Preserve 'flagged_hold' on partial refund of a held order so merchant can still Approve/Reject;
     // on full refund of a held order, void it AND resolve open fraud_flags cleanly!
     // An order the brand rejected stays rejected: a refund doesn't make it a sale again.
-    const nextConvStatus: ConversionRow["status"] = conv.status === "rejected" ? "rejected" : isFullRefund
-      ? anyClawback
-        ? "clawed_back"
-        : "voided"
-      : conv.status === "flagged_hold"
-        ? "flagged_hold"
-        : "partially_refunded";
-
-    await db
-      .prepare("UPDATE conversions SET refunded_amount_minor = ?, status = ? WHERE id = ?")
-      .bind(newCumulativeRefund, nextConvStatus, conv.id)
-      .run();
-
-    if (conv.status === "flagged_hold" && isFullRefund) {
-      await db
-        .prepare("UPDATE fraud_flags SET resolution = 'voided_refunded', resolved_at = ? WHERE conversion_id = ? AND resolution = 'open'")
-        .bind(now, conv.id)
-        .run()
-        .catch(() => {});
-    }
+    // Worked out from the order as it is now: it may have been approved, rejected or refunded further since it was
+    // read. The refunded amount was saved above and is not written again.
+    const [settled] = await db.batch<{ status: ConversionRow["status"]; approved: number }>([
+      db
+        .prepare(
+          `SELECT status, EXISTS (SELECT 1 FROM fraud_flags f WHERE f.conversion_id = conversions.id AND f.resolution = 'approved_legit') AS approved
+           FROM conversions WHERE id = ?`,
+        )
+        .bind(conv.id),
+      db
+        .prepare(
+          `UPDATE fraud_flags SET resolution = 'voided_refunded', resolved_at = ? WHERE conversion_id = ? AND resolution = 'open' AND ? = 1
+             AND EXISTS (SELECT 1 FROM conversions cv WHERE cv.id = fraud_flags.conversion_id AND cv.status = 'flagged_hold')`,
+        )
+        .bind(now, conv.id, isFullRefund ? 1 : 0),
+      db
+        .prepare(
+          `UPDATE conversions SET status = CASE
+             WHEN status = 'rejected' THEN status
+             WHEN ? = 1 THEN ?
+             WHEN status = 'flagged_hold' THEN status
+             WHEN status IN ('voided', 'clawed_back') AND refunded_amount_minor >= net_basis_amount_minor THEN status
+             ELSE 'partially_refunded' END
+           WHERE id = ?`,
+        )
+        .bind(isFullRefund ? 1 : 0, anyClawback ? "clawed_back" : "voided", conv.id),
+    ]);
+    const settledRow = settled?.results?.[0];
+    const statusNow = settledRow?.status ?? conv.status;
+    // Approved while this refund was being saved: the approval counted the sale without the refunded part.
+    const approvedMeanwhile =
+      conv.status === "flagged_hold" &&
+      statusNow !== "flagged_hold" &&
+      statusNow !== "rejected" &&
+      (Boolean(settledRow?.approved) || (statusNow !== "voided" && statusNow !== "clawed_back"));
 
     const effectiveRefundIdemKey =
       scopedIdemKey ?? `${ctx.orgId}:${conv.id}:auto:${conv.refunded_amount_minor}->${newCumulativeRefund}`;
@@ -7014,7 +7031,10 @@ export class OpenFiliateService {
 
     // An order that was held (or rejected while held) never counted in the customer's history or in the usage,
     // so a refund has nothing to take out of them.
-    const wasCounted = conv.status === "rejected" ? await this.rejectedOrderWasCounted(db, ctx.orgId, conv, commissions) : conv.status !== "flagged_hold";
+    const wasCounted =
+      statusNow === "rejected"
+        ? await this.rejectedOrderWasCounted(db, ctx.orgId, conv, commissions)
+        : conv.status !== "flagged_hold" || approvedMeanwhile;
     if (wasCounted && (basisDelta > 0 || ledgerPostedDelta > 0)) {
       await db
         .prepare(
@@ -7027,7 +7047,7 @@ export class OpenFiliateService {
            WHERE id = ?`,
         )
         .bind(
-          basisDelta,
+          approvedMeanwhile ? 0 : basisDelta,
           tier1PostedDelta,
           isFullRefund ? 1 : 0,
           // An invoice that was fully refunded no longer counts as "paid": otherwise a one-time
@@ -7040,7 +7060,7 @@ export class OpenFiliateService {
           conv.customer_id,
         )
         .run();
-      if (conv.env_mode === "live") {
+      if (conv.env_mode === "live" && !approvedMeanwhile) {
         const refundUsdMinor =
           conv.base_currency === "USD"
             ? basisDelta
@@ -7276,6 +7296,7 @@ export class OpenFiliateService {
       /** The provider reports a dispute as won (not a refund it reversed, nor a person's decision): refunds stand. */
       disputeOnly?: boolean;
     },
+    attempt = 0,
   ): Promise<{
     duplicate?: boolean;
     reinstated: boolean;
@@ -7422,27 +7443,41 @@ export class OpenFiliateService {
         await recordReinstatement(0);
         return { reinstated: false, conversion: conv, reinstatedCommissions: 0, totalReinstatedMinor: 0 };
       }
-      for (const com of comms) {
-        if (blockedEarners.has(com.affiliate_id)) continue;
-        const restoredMinor = afterRefundsMinor(com);
-        const deltaMinor = Math.max(0, restoredMinor - com.amount_minor);
-        if (deltaMinor <= 0 && com.status === "flagged_hold") continue;
-        await db
-          .prepare("UPDATE commissions SET amount_minor = ?, status = 'flagged_hold', updated_at = ? WHERE id = ?")
-          .bind(Math.max(restoredMinor, com.amount_minor), now, com.id)
-          .run();
+      const restores = comms
+        .filter((com) => !blockedEarners.has(com.affiliate_id))
+        .map((com) => ({ com, amountMinor: Math.max(afterRefundsMinor(com), com.amount_minor) }))
+        .filter(({ com, amountMinor }) => amountMinor > com.amount_minor || com.status !== "flagged_hold");
+      // The order and its commissions go back on hold together, and only as they were read: an approval at the
+      // same moment has already counted the sale and booked its commission.
+      const [claim] = await db.batch([
+        db
+          .prepare(
+            "UPDATE conversions SET refunded_amount_minor = ?, status = 'flagged_hold' WHERE id = ? AND org_id = ? AND status = ? AND COALESCE(refunded_amount_minor, 0) = ?",
+          )
+          .bind(priorPartialRefundMinor, conv.id, ctx.orgId, conv.status, conv.refunded_amount_minor ?? 0),
+        ...restores.map(({ com, amountMinor }) =>
+          db
+            .prepare(
+              `UPDATE commissions SET amount_minor = ?, status = 'flagged_hold', updated_at = ? WHERE id = ? AND org_id = ? AND status = ? AND amount_minor = ?
+                 AND EXISTS (SELECT 1 FROM conversions cv WHERE cv.id = commissions.conversion_id AND cv.status = 'flagged_hold' AND cv.refunded_amount_minor = ?)`,
+            )
+            .bind(amountMinor, now, com.id, ctx.orgId, com.status, com.amount_minor, priorPartialRefundMinor),
+        ),
+      ]);
+      if (((claim as D1Result | undefined)?.meta?.changes ?? 0) === 0) {
+        // Decided, refunded or restored meanwhile: work it out again from the order as it is now.
+        if (attempt >= 10) throw new Error("This order kept changing while it was being restored. Try again.");
+        return this.processDisputeWon(db, ctx, { ...input, conversionId: conv.id }, attempt + 1);
+      }
+      for (const { com, amountMinor } of restores) {
         reinstatedCommissions++;
-        totalReinstatedMinor += deltaMinor;
+        totalReinstatedMinor += amountMinor - com.amount_minor;
       }
       await db
         .prepare("UPDATE fraud_flags SET resolution = 'open', resolved_at = NULL WHERE conversion_id = ? AND resolution = 'voided_refunded'")
         .bind(conv.id)
         .run()
         .catch(() => {});
-      await db
-        .prepare("UPDATE conversions SET refunded_amount_minor = ?, status = 'flagged_hold' WHERE id = ?")
-        .bind(priorPartialRefundMinor, conv.id)
-        .run();
       await recordReinstatement(Math.max(0, conv.refunded_amount_minor - priorPartialRefundMinor));
       const updatedHeld = (await db.prepare("SELECT * FROM conversions WHERE id = ?").bind(conv.id).first<ConversionRow>())!;
       return {
