@@ -8,13 +8,19 @@
 const PROBE_FILE =
   /\.(?:php\d?|phtml|aspx?|jspx?|cgi|cfm|env|bak|backup|old|orig|save|swp|sql|sqlite3?|db|mdb|pem|key|p12|pfx|crt|ini|conf|cfg|config|properties|toml|ya?ml|log|htaccess|htpasswd|tar|t?gz|bz2|rar|7z)$/i;
 
+/** Names without a file type that only a scanner asks for. */
+const PROBE_NAME = /^\/(?:kubeconfig|id_(?:rsa|dsa|ecdsa|ed25519)|phpmyadmin|phpinfo|server-status)\/?$/i;
+
+/** Left alone by the checks below: an ID or a code in these may contain anything. */
+const API_PATH = /^\/(?:v1|_of|control|api|portal\/api|assets)\//;
+
 /**
  * A request that only a scanner makes: `/.env`, `/.git/config`, `/server.key`, `/wp-admin/…`, `/wp-json/…`. Such a path is
  * answered before any database is asked: a scan of every domain of one workspace once used up the database for
  * everyone. API paths are left alone, as an ID or code in them may contain anything.
  */
 export function isScannerPath(pathname: string): boolean {
-  if (/^\/(?:v1|_of|control|api|portal\/api|assets)\//.test(pathname)) return false;
+  if (API_PATH.test(pathname)) return false;
   let path = pathname;
   try {
     path = decodeURIComponent(pathname);
@@ -23,8 +29,16 @@ export function isScannerPath(pathname: string): boolean {
   }
   if (/\/\.(?!well-known(?:\/|$))/i.test(path)) return true;
   if (/^\/(?:[^/]+\/)?(?:wp-(?:admin|includes|content|json)|cgi-bin)\//i.test(path)) return true;
+  if (PROBE_NAME.test(path)) return true;
   return PROBE_FILE.test(path);
 }
+
+/**
+ * An address with an unfilled placeholder, such as `/$orgSlug/portal` or `/compare/$vendor`. Crawlers read those
+ * names in our scripts and ask for them on every brand's domain. No page, link or code of ours has one, so the
+ * answer needs no database. Search engines do it too, so it isn't held against the address that asks.
+ */
+export const isRouteTemplatePath = (pathname: string): boolean => /\/(?:\$|%24)[a-z]/i.test(pathname) && !API_PATH.test(pathname);
 
 /** Requests made by any Cloudflare Worker come from this network, whoever owns the Worker. */
 const WORKERS_NETWORK = "2a06:98c0:3600:";

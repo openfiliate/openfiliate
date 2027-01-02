@@ -1377,7 +1377,7 @@ export default {
         "SELECT id FROM programs WHERE org_id = 'org_default' AND status != 'draft'",
       ).all<{ id: string }>();
       const app = buildApp(env);
-      await service.pruneApiRequestLogs(env.DB, now);
+      await service.pruneApiRequestLogs(env.DB, now).catch((err) => console.error("[scheduled] request log clean-up failed:", err instanceof Error ? err.message : err));
       await refreshFxRates(env.DB, { now }).catch((err) => console.error("[scheduled] exchange rates failed:", err instanceof Error ? err.message : err));
       // Pending-application digest to the merchant (once a day) and optional auto-expiry.
       await service
@@ -1486,9 +1486,11 @@ export default {
           console.error(`[scheduled] program ${p.id} skipped this run:`, err instanceof Error ? err.message : err);
         }
       }
-      await service.retryDueWebhooks(env.DB, now);
+      await service.retryDueWebhooks(env.DB, now).catch((err) => console.error("[scheduled] webhook retries failed:", err instanceof Error ? err.message : err));
       // Stripe promotion codes whose active state differs from their code's (missed or failed changes).
-      await service.reconcileStripePromotionCodeStates(env.DB, { now }).catch(() => null);
+      await service.reconcileStripePromotionCodeStates(env.DB, { now }).catch((err) =>
+        console.error("[scheduled] Stripe promotion codes failed:", err instanceof Error ? err.message : err),
+      );
 
       // Hourly housekeeping: purge expired unredeemed SafeLinks (D1 + CouponCoordinatorDO) and expired rate-limit / JTI / idempotency rows
       const expiredSafeLinks = (

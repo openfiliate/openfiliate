@@ -9,6 +9,7 @@ vi.mock("cloudflare:workers", () => {
 import {
   clientLimitKey,
   isDatabaseBusyError,
+  isRouteTemplatePath,
   isScannerPath,
   overSharedLimit,
   RefusedRequests,
@@ -35,7 +36,7 @@ const from = (ip: string | null, url = "https://app.example/app", init: { method
 
 describe("scanner paths", () => {
   it("are recognised", () => {
-    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/wp-json/batch/v1", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/docker-compose.yml", "/serverless.yaml", "/a/.aws/credentials", "/site.tar.gz"])
+    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/wp-json/batch/v1", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/docker-compose.yml", "/serverless.yaml", "/a/.aws/credentials", "/site.tar.gz", "/kubeconfig", "/id_rsa", "/phpMyAdmin/"])
       expect(isScannerPath(p), p).toBe(true);
   });
 
@@ -46,6 +47,14 @@ describe("scanner paths", () => {
       "/media/review/shopify.mp4", "/downloads/openfiliate.zip", "/portal/api/promo-card.svg", "/v1/coupons/SAVE.KEY", "/v1/customers/user.env", "/v1/reports/export.csv", "/100%", "/docs/guides/keys",
     ];
     for (const p of ours) expect(isScannerPath(p), p).toBe(false);
+  });
+
+  it("leave unfilled placeholders to a check of their own", () => {
+    for (const p of ["/$orgSlug/portal", "/compare/$vendor", "/docs/%24guide", "/portal/$tab"]) {
+      expect(isRouteTemplatePath(p), p).toBe(true);
+      expect(isScannerPath(p), p).toBe(false);
+    }
+    for (const p of ["/", "/portal", "/alex", "/r/alex", "/pricing$", "/a$b", "/$5-off", "/v1/coupons/$SAVE", "/control/orgs/$ORG_ID"]) expect(isRouteTemplatePath(p), p).toBe(false);
   });
 
   it("match no path the API documents", () => {
