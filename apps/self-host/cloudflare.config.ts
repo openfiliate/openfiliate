@@ -46,6 +46,12 @@ export default defineConfig(({ mode }) => {
         // Workers AI: optional advisory scoring of partner applications (only when a program sets criteria).
         AI: bindings.ai(),
         ASSETS_R2: bindings.r2({ name: "openfiliate-assets" }),
+        // Requests per minute from one address, shared by every instance. Same numbers as SHARED_REQUEST_LIMITS.
+        RL_SIGN_IN: bindings.rateLimit({ namespace: "7201", simple: { limit: 20, period: 60 } }),
+        RL_CHANGE: bindings.rateLimit({ namespace: "7202", simple: { limit: 600, period: 60 } }),
+        RL_TRACKING: bindings.rateLimit({ namespace: "7203", simple: { limit: 3000, period: 60 } }),
+        RL_READ: bindings.rateLimit({ namespace: "7204", simple: { limit: 1500, period: 60 } }),
+        RL_REFUSED: bindings.rateLimit({ namespace: "7205", simple: { limit: 30, period: 60 } }),
         CACHE_KV: bindings.kv(),
         EVENTS_QUEUE: bindings.queue({ name: `${workerName}-events` }),
         COUPON_DO: bindings.durableObject({

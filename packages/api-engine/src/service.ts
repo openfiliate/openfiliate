@@ -4429,6 +4429,12 @@ export class OpenFiliateService {
        * wait and payouts go by when the sale arrived.
        */
       paidAtMs?: number;
+      /**
+       * Takes work that may finish after the caller has its answer (a Worker's `waitUntil`): the live feed of the
+       * console and the partner's email. Without it, both are done before this returns. Money, webhooks and
+       * automations never go here.
+       */
+      afterResponse?: (work: Promise<unknown>) => void;
     },
   ): Promise<{
     duplicate?: boolean;
@@ -5979,7 +5985,16 @@ export class OpenFiliateService {
     }
 
     // 10. Broadcast Real-Time WebSocket Event + Outbound Webhook + Creator Email
-    await this.getLiveDO(ctx.orgId).broadcastEvent({
+    const announcing: Promise<unknown>[] = [];
+    const announce = (what: string, work: () => Promise<unknown>): void => {
+      const done = work().catch((err) =>
+        // The sale is saved: a feed or an email that fails must not make the caller send it again.
+        console.warn(JSON.stringify({ message: "sale_announcement_failed", what, conversionId: conversion.id, error: err instanceof Error ? err.message : String(err) })),
+      );
+      if (input.afterResponse) input.afterResponse(done);
+      else announcing.push(done);
+    };
+    announce("live_feed", () => this.getLiveDO(ctx.orgId).broadcastEvent({
       id: createId("evt", now),
       type: convStatus === "flagged_hold" ? "conversion.flagged" : "conversion.created",
       envMode: ctx.envMode,
@@ -5995,7 +6010,7 @@ export class OpenFiliateService {
         amountMinor: grossBaseMinor,
         currency: program.currency,
       },
-    });
+    }));
 
     await this.emitOutboundEvent(
       db,
@@ -6031,29 +6046,32 @@ export class OpenFiliateService {
         // Partners can choose to hear only about commissions of at least a set amount; that choice
         // also applies to their first sale (which, when emailed, is worded as a celebration).
         if (targetAff && com.amount_minor >= parseEarningsAlertMinimum(targetAff.email_prefs_json)) {
+          // Asked now: a bonus earned by this sale would count as an earlier commission.
           const isFirstSale = await this.isFirstCommission(db, ctx.orgId, targetAff.id, com.id);
-          const email = renderCommissionEarnedEmail(
-            {
-              brandName: program.name,
-              portalUrl: await this.partnerPortalUrl(ctx.orgId, program, { tab: "earnings" }),
-              locale: normalizeLocale(targetAff.preferred_locale ?? progGuard?.default_locale),
-              i18nOverrides: progOverrides,
-            },
-            {
-              displayName: targetAff.display_name,
-              commissionMinor: com.amount_minor,
-              currency: program.currency,
-              maturesAtDate: new Date(maturesAt).toISOString().slice(0, 10),
-              isFirst: isFirstSale,
-            },
-          );
-          await this.dispatchAndLogEmail(db, {
-            orgId: ctx.orgId,
-            programId: program.id,
-            template: "partner.commission_earned",
-            to: targetAff.email,
-            fromName: partnerSenderName(program.name),
-            ...email,
+          announce("partner_email", async () => {
+            const email = renderCommissionEarnedEmail(
+              {
+                brandName: program.name,
+                portalUrl: await this.partnerPortalUrl(ctx.orgId, program, { tab: "earnings" }),
+                locale: normalizeLocale(targetAff.preferred_locale ?? progGuard?.default_locale),
+                i18nOverrides: progOverrides,
+              },
+              {
+                displayName: targetAff.display_name,
+                commissionMinor: com.amount_minor,
+                currency: program.currency,
+                maturesAtDate: new Date(maturesAt).toISOString().slice(0, 10),
+                isFirst: isFirstSale,
+              },
+            );
+            await this.dispatchAndLogEmail(db, {
+              orgId: ctx.orgId,
+              programId: program.id,
+              template: "partner.commission_earned",
+              to: targetAff.email,
+              fromName: partnerSenderName(program.name),
+              ...email,
+            });
           });
         }
       }
@@ -6083,6 +6101,7 @@ export class OpenFiliateService {
       },
     );
 
+    await Promise.all(announcing);
     return {
       attributed: true,
       conversion,

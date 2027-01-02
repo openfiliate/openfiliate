@@ -41,6 +41,15 @@
       "bucket_name": "openfiliate-assets"
     }
   ],
+  // Requests per minute from one address, shared by every instance. Same numbers as SHARED_REQUEST_LIMITS in
+  // packages/core/src/request-limits.ts.
+  "ratelimits": [
+    { "name": "RL_SIGN_IN", "namespace_id": "7201", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_CHANGE", "namespace_id": "7202", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_TRACKING", "namespace_id": "7203", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_READ", "namespace_id": "7204", "simple": { "limit": 1500, "period": 60 } },
+    { "name": "RL_REFUSED", "namespace_id": "7205", "simple": { "limit": 30, "period": 60 } }
+  ],
   "kv_namespaces": [
     {
       "binding": "CACHE_KV",

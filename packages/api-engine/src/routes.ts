@@ -118,6 +118,9 @@ import {
   isConnectorCustomerId,
   extractUtmTags,
   nullIfMissingSchema,
+  isDatabaseBusyError,
+  DATABASE_BUSY_ERROR,
+  DATABASE_BUSY_RETRY_SECONDS,
   apiErrorHint,
   defaultLinkMode,
   partnerShareUrl,
@@ -1130,6 +1133,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   // parse or act on. Internal error text (SQL, stack details) is never echoed to the caller.
   app.onError((err, c) => {
     const message = err instanceof Error ? err.message : String(err);
+    if (isDatabaseBusyError(err)) {
+      console.error(JSON.stringify({ message: "database_busy", path: new URL(c.req.url).pathname, error: message.slice(0, 200) }));
+      return c.json({ error: DATABASE_BUSY_ERROR }, 503, { "Retry-After": String(DATABASE_BUSY_RETRY_SECONDS) });
+    }
     if (err instanceof SyntaxError || /JSON|Unexpected token|Unexpected end of/i.test(message)) {
       return c.json({ error: { code: "invalid_json", message: "Request body must be valid JSON" } }, 400);
     }
@@ -6486,6 +6493,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     return c.json({ data: (await withCreditMethod(db, ctx.orgId, await withPartnerNames(db, ctx.orgId, [row])))[0] });
   });
 
+  /** The request's `waitUntil`; undefined where there is none, so the work is done before the answer. */
+  const afterResponseOf = (c: Context): ((work: Promise<unknown>) => void) | undefined => {
+    try {
+      const exec = c.executionCtx;
+      return (work) => exec.waitUntil(work);
+    } catch {
+      return undefined;
+    }
+  };
+
   app.post("/v1/conversions", async (c) => {
     const { ctx, db, service } = await initRequest(c.req.raw);
     const body = (await c.req.json()) as {
@@ -6647,6 +6664,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       // merchant's server, and its country would pick the wrong country rule.
       countryCode: statedCountryCode(body.countryCode),
       paidAtMs,
+      afterResponse: afterResponseOf(c),
     });
     // Never let a failed extra lookup turn a recorded sale into an error the caller would retry.
     const warnings = await conversionWarnings(db, { orgId: ctx.orgId, programId: body.programId, envMode: ctx.envMode }, body, res).catch(() => []);

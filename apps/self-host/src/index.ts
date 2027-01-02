@@ -48,6 +48,12 @@ import {
   type OpenFiliatePorts,
   type SupportedLocaleCode,
   type TenantContext,
+  isProviderWebhookPath,
+  isScannerPath,
+  overSharedLimit,
+  RefusedRequests,
+  tooManyRequestsResponse,
+  type SharedRequestLimiters,
 } from "@openfiliate/core";
 import {
   runRetainerPayments,
@@ -78,7 +84,9 @@ import { renderCreatorPortalHtml, renderMerchantConsoleHtml } from "@openfiliate
 
 export { CouponCoordinatorDO, ProgramLedgerDO, LiveStreamDO };
 
-export interface SelfHostEnv {
+const refusedRequests = new RefusedRequests();
+
+export interface SelfHostEnv extends SharedRequestLimiters {
   DB: D1Database;
   ASSETS?: Fetcher;
   ASSETS_R2?: R2Bucket;
@@ -1270,6 +1278,16 @@ async function idempotentWorkflowInstanceId(prefix: string, orgId: string, route
 export default {
   async fetch(request: Request, env: SelfHostEnv, ctx: ExecutionContext): Promise<Response> {
     const reqUrl = new URL(request.url);
+    // Before the database: paths only a scanner asks for, and the limits per address. Signed provider webhooks are
+    // left out of the limits, since a provider sends many from the same few addresses.
+    const pausedSec = refusedRequests.pausedFor(request, reqUrl.pathname);
+    if (pausedSec > 0) return tooManyRequestsResponse({ scope: "refused_requests", retryAfterSeconds: pausedSec });
+    const over = isProviderWebhookPath(reqUrl.pathname) ? null : await overSharedLimit(env, request);
+    if (over) return tooManyRequestsResponse({ scope: `network_${over.kind}`, retryAfterSeconds: 60 });
+    if (isScannerPath(reqUrl.pathname)) {
+      ctx.waitUntil(refusedRequests.note(env, request, "scan"));
+      return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404, headers: { "X-Content-Type-Options": "nosniff" } });
+    }
     if (
       request.method !== "GET" &&
       request.method !== "HEAD" &&
@@ -1302,7 +1320,9 @@ export default {
       cleanReq = new Request(request, { headers: hdrs });
     }
     const app = buildApp(env);
-    return app.fetch(cleanReq, env, ctx);
+    const res = await app.fetch(cleanReq, env, ctx);
+    if (res.status === 401 && reqUrl.pathname.startsWith("/v1/")) ctx.waitUntil(refusedRequests.note(env, request, "key"));
+    return res;
   },
 
   async queue(batch: MessageBatch<OpenFiliateQueueEvent>, env: SelfHostEnv): Promise<void> {

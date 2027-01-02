@@ -219,6 +219,7 @@ export const ERRORS_GUIDE: DocGuideEntry = {
           ["409", "`idempotency_in_progress`", "The first request with this key is still running.", "Retry after `Retry-After` seconds with the same key."],
           ["409", "`conflict`", "The record already exists.", "Fetch the existing record instead of creating it again."],
           ["429", "`rate_limited` / `rate_limit_exceeded`", "Too many requests (sign-in, portal actions, browser endpoints, AI drafts).", "Wait `Retry-After` seconds, then retry with backoff."],
+          ["503", "`service_busy`", "A lot of requests are being handled at the moment. Nothing is wrong with yours.", "Wait `Retry-After` seconds, then send the same request again with the same `Idempotency-Key`."],
         ],
       },
     },

@@ -53,11 +53,14 @@ export async function twoBrands(opts: { betaCurrency?: string; single?: boolean;
     programsKeptSeparate: async () => opts.separate === true,
     resolveGatewayDomainContext: async (req: Request) => (req.url.startsWith(BETA_LINKS) ? { domainProgramId: ids.beta } : null),
   } as never);
-  const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+  // Work left for after the answer is finished before `call` returns, so what it wrote can be checked.
+  const later: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (work: Promise<unknown>) => void later.push(work), passThroughOnException: () => {} } as unknown as ExecutionContext;
   const raw = (path: string, init: RequestInit = {}) => app.fetch(new Request(/^https?:/.test(path) ? path : `${API}${path}`, init), env as never, ctx) as Promise<Response>;
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = owner): Promise<Answer> => {
     const res = await raw(path, { method, headers: { "Content-Type": "application/json", ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
     const json = ((await res.json().catch(() => null)) ?? {}) as J;
+    await Promise.all(later.splice(0));
     return { status: res.status, headers: res.headers, json };
   };
 
