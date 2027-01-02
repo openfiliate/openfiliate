@@ -88,3 +88,64 @@ it("a ledger that fails doesn't cut off the customer's journey, and the retry co
   expect(again.json.duplicate ?? again.json.data?.duplicate).toBe(true);
   expect([rows(w, "SELECT COUNT(*) n FROM commissions")[0]!.n, rows(w, "SELECT COUNT(*) n FROM conversions")[0]!.n]).toEqual([1, 1]);
 });
+
+it("a bonus check that fails doesn't cost the partner their email or the merchant their automations", async () => {
+  const w = await twoBrands({ realLedger: true });
+  await w.partner(w.alpha, "ann");
+  let automations = 0;
+  watchDb(w, async (sql) => {
+    if (/FROM milestone_bonuses/.test(sql)) throw new Error("D1_ERROR: D1 DB is overloaded.");
+    if (/FROM automation|FROM .*triggers/i.test(sql)) automations++;
+    // The email is the slower of the two: a Worker would drop it if nobody waited.
+    if (/INTO email_deliveries/.test(sql)) await new Promise((r) => setTimeout(r, 60));
+  });
+  expect((await sale(w, "o_1")).status).toBe(201);
+  expect(rows(w, "SELECT COUNT(*) n FROM email_deliveries WHERE template = 'partner.commission_earned'")[0]!.n).toBe(1);
+  expect(automations).toBeGreaterThan(0);
+});
+
+it("a webhook list that can't be read doesn't turn a saved sale into an error", async () => {
+  const w = await twoBrands({ realLedger: true });
+  await w.partner(w.alpha, "ann");
+  watchDb(w, (sql) => { if (/FROM webhook_endpoints/.test(sql)) throw new Error("D1_ERROR: D1 DB is overloaded."); });
+  expect((await sale(w, "o_1")).status).toBe(201);
+  expect(rows(w, "SELECT COUNT(*) n FROM email_deliveries WHERE template = 'partner.commission_earned'")[0]!.n).toBe(1);
+});
+
+it("announcements and bonuses: nothing that fails after saving asks for a repeat, and a repeated key acts once", async () => {
+  const w = await twoBrands({ realLedger: true });
+  await w.partner(w.alpha, "ann");
+  const post = (path: string, body: J, key?: string) =>
+    w.raw(`https://aff.acme.io${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...w.owner, ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(body) });
+  const news = { programId: w.alpha, title: "News", bodyMarkdown: "Hello", sendEmailCopy: true };
+  const bonus = { name: "Ten sales", metric: "conversions_count", thresholdValue: 10, bonusAmountMinor: 5000 };
+  const count = (t: string) => rows(w, `SELECT COUNT(*) n FROM ${t}`)[0]!.n;
+  let saved = false;
+  watchDb(w, (sql) => {
+    if (/INTO (partner_announcements|milestone_bonuses)/.test(sql)) saved = true;
+    else if (saved && /audit_logs|FROM (partner_announcements|milestone_bonuses|affiliates)\b/.test(sql)) throw new Error("D1_ERROR: D1 DB is overloaded.");
+  });
+  expect((await post("/v1/announcements", news)).status).toBe(201);
+  saved = false;
+  const made = await post(`/v1/programs/${w.alpha}/bonuses`, bonus);
+  expect([made.status, ((await made.json()) as J).data.name]).toEqual([201, "Ten sales"]);
+  watchDb(w, () => void (saved = false));
+  expect([count("partner_announcements"), count("milestone_bonuses")]).toEqual([1, 1]);
+
+  for (const [path, body, table] of [["/v1/announcements", news, "partner_announcements"], [`/v1/programs/${w.alpha}/bonuses`, bonus, "milestone_bonuses"]] as const) {
+    saved = false;
+    expect((await post(path, body, "k1")).status).toBe(201);
+    saved = false;
+    const again = await post(path, body, "k1");
+    expect([again.status, again.headers.get("Idempotent-Replayed"), count(table)]).toEqual([201, "true", 2]);
+  }
+});
+
+it("a busy database tells a request that creates something how to repeat it safely", async () => {
+  const w = await twoBrands({ realLedger: true });
+  watchDb(w, (sql) => { if (/FROM programs WHERE id = \? AND org_id/.test(sql)) throw new Error("D1_ERROR: D1 DB is overloaded."); });
+  const res = await w.raw(`https://aff.acme.io/v1/programs/${w.alpha}/bonuses`, { method: "POST", headers: { "Content-Type": "application/json", ...w.owner }, body: "{}" });
+  const { error } = (await res.json()) as J;
+  expect([res.status, error.code, error.retryable]).toEqual([503, "service_busy", true]);
+  expect(error.message).toContain("same Idempotency-Key");
+});

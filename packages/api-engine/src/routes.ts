@@ -119,7 +119,7 @@ import {
   extractUtmTags,
   nullIfMissingSchema,
   isDatabaseBusyError,
-  DATABASE_BUSY_ERROR,
+  databaseBusyError,
   DATABASE_BUSY_RETRY_SECONDS,
   apiErrorHint,
   defaultLinkMode,
@@ -1135,7 +1135,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const message = err instanceof Error ? err.message : String(err);
     if (isDatabaseBusyError(err)) {
       console.error(JSON.stringify({ message: "database_busy", path: new URL(c.req.url).pathname, error: message.slice(0, 200) }));
-      return c.json({ error: DATABASE_BUSY_ERROR }, 503, { "Retry-After": String(DATABASE_BUSY_RETRY_SECONDS) });
+      return c.json({ error: databaseBusyError(c.req.method) }, 503, { "Retry-After": String(DATABASE_BUSY_RETRY_SECONDS) });
     }
     if (err instanceof SyntaxError || /JSON|Unexpected token|Unexpected end of/i.test(message)) {
       return c.json({ error: { code: "invalid_json", message: "Request body must be valid JSON" } }, 400);
@@ -1190,11 +1190,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
   // a retried request with the same key returns the original response instead of creating a
   // duplicate; the same key with a different body is rejected. Endpoints whose responses carry
   // secrets (API keys, webhook signing secrets) are deliberately excluded so no secret is cached.
-  const GENERIC_IDEMPOTENT_POSTS = new Set(["/v1/affiliates", "/v1/coupons", "/v1/links", "/v1/programs", "/v1/leads", "/v1/customers", "/v1/creatives"]);
+  const GENERIC_IDEMPOTENT_POSTS = new Set(["/v1/affiliates", "/v1/announcements", "/v1/coupons", "/v1/links", "/v1/programs", "/v1/leads", "/v1/customers", "/v1/creatives"]);
+  const isGenericIdempotentPost = (path: string) => GENERIC_IDEMPOTENT_POSTS.has(path) || /^\/v1\/programs\/[^/]+\/bonuses$/.test(path);
   app.use("*", async (c, next) => {
     const key = readIdempotencyKey(c.req.raw)?.trim();
     const path = new URL(c.req.url).pathname;
-    if (c.req.method !== "POST" || !key || !GENERIC_IDEMPOTENT_POSTS.has(path)) return next();
+    if (c.req.method !== "POST" || !key || !isGenericIdempotentPost(path)) return next();
     if (key.length > 255) {
       return c.json({ error: { code: "validation_failed", message: "Idempotency-Key must be at most 255 characters", field: "Idempotency-Key" } }, 400);
     }

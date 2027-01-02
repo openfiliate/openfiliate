@@ -3660,14 +3660,15 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       bonusErrors.push({ field: "bonusAmountMinor", message: "bonusAmountMinor must be a whole number of minor units between 1 and 100000000." });
     }
     if (bonusErrors.length > 0) return c.json(validationErrorBody(bonusErrors), 400);
-    const id = createId("bns");
-    await db
+    // Saved and read back in one statement: a failed second read would answer an error for a bonus that exists,
+    // and sending the request again would pay it twice.
+    const saved = await db
       .prepare(
         `INSERT INTO milestone_bonuses (id, org_id, program_id, name, metric, threshold_value, window_type, window_days, bonus_amount_minor, active, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) RETURNING *`,
       )
       .bind(
-        id,
+        createId("bns"),
         ctx.orgId,
         c.req.param("id"),
         body.name.trim(),
@@ -3678,8 +3679,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         body.bonusAmountMinor,
         Date.now(),
       )
-      .run();
-    return c.json({ data: await db.prepare("SELECT * FROM milestone_bonuses WHERE id = ?").bind(id).first() }, 201);
+      .first();
+    return c.json({ data: saved }, 201);
   });
 
   app.delete("/v1/programs/:id/bonuses/:bonusId", async (c) => {
@@ -3938,12 +3939,29 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         .first();
       if (!grp) return c.json(validationErrorBody([{ field: "targetGroupIds", message: `Group ${gid} is not in this program` }]), 400);
     }
+    const targetIds = body.targetGroupIds ?? [];
+    // Everything is read before the announcement is saved: an error after that would invite the caller to send it
+    // again, and every partner would get the email twice.
+    const emailCopy = body.sendEmailCopy
+      ? {
+          partners: (
+            await db
+              // Only partners of the same environment: a test-mode announcement never emails live partners.
+              .prepare(
+                "SELECT email, group_id, email_verified_at, preferred_locale FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
+              )
+              .bind(ctx.orgId, body.programId, ctx.envMode)
+              .all<{ email: string; group_id: string | null; email_verified_at: number | null; preferred_locale: string | null }>()
+          ).results.filter((p) => targetIds.length === 0 || (p.group_id != null && targetIds.includes(p.group_id))),
+          brand: await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId: progOwned.id, origin: new URL(c.req.url).origin }),
+        }
+      : null;
     const now = Date.now();
     const id = createId("ann", now);
-    await db
+    const saved = await db
       .prepare(
         `INSERT INTO partner_announcements (id, org_id, program_id, target_group_ids_json, title, body_markdown, send_email_copy, published_at, created_by_user_id, env_mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
       .bind(
         id,
@@ -3957,7 +3975,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ctx.actorId ?? "admin",
         ctx.envMode,
       )
-      .run();
+      .first();
 
     let emailedCount = 0;
     let emailsNotSent = 0;
@@ -3969,19 +3987,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         emailErrorCode ??= sent.errorCode ?? null;
       }
     };
-    if (body.sendEmailCopy) {
-      const targetIds = body.targetGroupIds ?? [];
-      const partners = (
-        await db
-          // Only partners of the same environment: a test-mode announcement never emails live partners.
-          .prepare(
-            "SELECT email, group_id, email_verified_at, preferred_locale FROM affiliates WHERE org_id = ? AND program_id = ? AND status = 'active' AND env_mode = ?",
-          )
-          .bind(ctx.orgId, body.programId, ctx.envMode)
-          .all<{ email: string; group_id: string | null; email_verified_at: number | null; preferred_locale: string | null }>()
-      ).results.filter((p) => targetIds.length === 0 || (p.group_id != null && targetIds.includes(p.group_id)));
-      const brand = await loadPartnerEmailBrand(db, service, { orgId: ctx.orgId, programId: progOwned.id, origin: new URL(c.req.url).origin });
-      for (const p of partners) {
+    if (emailCopy) {
+      const { brand } = emailCopy;
+      for (const p of emailCopy.partners) {
         const mail = renderPartnerAnnouncementEmail(
           { ...brand, locale: p.preferred_locale ?? brand.locale },
           // Nobody has shown that an unproven address belongs to the partner (added by hand, imported): it gets a
@@ -3996,6 +4004,10 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
             to: p.email,
             fromName: partnerSenderName(progOwned.name),
             ...mail,
+            // One partner whose email fails must not keep the others from getting theirs.
+          }).catch((err) => {
+            console.error(JSON.stringify({ message: "announcement_email_failed", announcementId: id, error: err instanceof Error ? err.message : String(err) }));
+            return { delivered: false, errorCode: "unknown" };
           }),
         );
       }
@@ -4004,9 +4016,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     await service.writeAuditLog(db, ctx.orgId, ctx.actorType ?? "merchant_user", ctx.actorId ?? "admin", "announcement.published", "announcement", id, {
       title: body.title.trim().slice(0, 200),
       emailedCount,
-      targetGroupIds: body.targetGroupIds ?? [],
-    });
-    return c.json({ data: await db.prepare("SELECT * FROM partner_announcements WHERE id = ?").bind(id).first(), emailedCount, ...(emailsNotSent ? { emailsNotSent, emailErrorCode } : {}) }, 201);
+      targetGroupIds: targetIds,
+    }).catch((err) => console.error(JSON.stringify({ message: "audit_log_failed", action: "announcement.published", error: err instanceof Error ? err.message : String(err) })));
+    return c.json({ data: saved, emailedCount, ...(emailsNotSent ? { emailsNotSent, emailErrorCode } : {}) }, 201);
   });
 
   app.delete("/v1/announcements/:id", async (c) => {

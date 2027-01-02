@@ -93,6 +93,11 @@ export interface TransactionalEmailMessage {
    * the stored delivery log. Each value (and its URL-encoded form) is replaced with `[redacted]`.
    */
   redactInLog?: string[];
+  /**
+   * Names this one email (at most 256 characters). A host whose provider supports it sends an email with the same
+   * key only once, so trying again after a timeout can't deliver it twice.
+   */
+  idempotencyKey?: string;
 }
 
 /** Returns a copy of `text` with every secret (raw or URL-encoded) replaced by `[redacted]`. */

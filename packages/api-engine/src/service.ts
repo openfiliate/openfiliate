@@ -4509,6 +4509,8 @@ export class OpenFiliateService {
 
     let committedAllWrites = false;
     let journey: Promise<void> | null = null;
+    // Emails and the live feed, when the caller has no `afterResponse`: waited for even if a later step fails.
+    const announcing: Promise<unknown>[] = [];
     // An order that ends up unattributed must not keep its order claim: the claim exists to stop two
     // commissions for one order, and none was created. Keeping it would silently drop a later event for
     // the same order that does carry a touchpoint (e.g. Shopify's paid webhook arrives first with no
@@ -5998,12 +6000,14 @@ export class OpenFiliateService {
     }
 
     // 10. Broadcast Real-Time WebSocket Event + Outbound Webhook + Creator Email
-    const announcing: Promise<unknown>[] = [];
-    const announce = (what: string, work: () => Promise<unknown>): void => {
-      const done = work().catch((err) =>
-        // The sale is saved: a feed or an email that fails must not make the caller send it again.
-        console.warn(JSON.stringify({ message: "sale_announcement_failed", what, conversionId: conversion.id, error: err instanceof Error ? err.message : String(err) })),
+    // The sale is saved. A repeat of this request is answered as a duplicate and runs none of the steps below, so one
+    // that fails is logged and the others still run.
+    const afterSaved = (what: string, work: () => Promise<unknown>): Promise<unknown> =>
+      work().catch((err) =>
+        console.error(JSON.stringify({ message: "sale_announcement_failed", what, conversionId: conversion.id, error: err instanceof Error ? err.message : String(err) })),
       );
+    const announce = (what: string, work: () => Promise<unknown>): void => {
+      const done = afterSaved(what, work);
       if (input.afterResponse) input.afterResponse(done);
       else announcing.push(done);
     };
@@ -6035,7 +6039,7 @@ export class OpenFiliateService {
             .first<{ default_locale?: string | null; i18n_overrides_json?: string | null }>()
             .catch(() => null)
         : null,
-      this.emitOutboundEvent(
+      afterSaved("webhook", () => this.emitOutboundEvent(
         db,
         ctx,
         program.id,
@@ -6050,7 +6054,7 @@ export class OpenFiliateService {
           email: primaryAff.email,
           buyerEmail: normalizedBuyerEmail,
         },
-      ),
+      )),
     ]);
 
     if (tellsPartners) {
@@ -6099,13 +6103,13 @@ export class OpenFiliateService {
       for (const winner of decision.winners) {
         const winAff = affiliatesMap[winner.affiliateId];
         if (winAff) {
-          await this.evaluateBonusesAndTierPromotions(db, ctx, program, winAff, now);
+          await afterSaved("bonuses", () => this.evaluateBonusesAndTierPromotions(db, ctx, program, winAff, now));
         }
       }
     }
 
     // Fire matching declarative automation triggers
-    await this.executeMatchingTriggers(
+    await afterSaved("automations", () => this.executeMatchingTriggers(
       db,
       ctx,
       program.id,
@@ -6118,7 +6122,7 @@ export class OpenFiliateService {
         amountMinor: netBasisMinor,
         riskScore: fraudResult.riskScore,
       },
-    );
+    ));
 
     await Promise.all([journey, ...announcing]);
     return {
@@ -6128,7 +6132,7 @@ export class OpenFiliateService {
       riskScore: fraudResult.riskScore,
     };
     } catch (err) {
-      await journey;
+      await Promise.all([journey, ...announcing]);
       if (!committedAllWrites) {
         const hasPersistedConv = await db
           .prepare("SELECT id FROM conversions WHERE id = ?")

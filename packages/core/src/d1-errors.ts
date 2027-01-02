@@ -24,9 +24,15 @@ export const isDatabaseBusyError = (err: unknown): boolean =>
 
 /** What a busy database answers with: 503 and when to try again, never a 500 that reads like a bug. */
 export const DATABASE_BUSY_RETRY_SECONDS = 5;
-export const DATABASE_BUSY_ERROR = {
-  code: "service_busy",
-  message: "We're handling a lot of requests right now. Nothing is wrong with yours: send the same request again in a few seconds.",
-  retryable: true,
-  retryAfterSeconds: DATABASE_BUSY_RETRY_SECONDS,
-} as const;
+export function databaseBusyError(method: string) {
+  // The database can go away after a change was saved, so a request that creates something says how to repeat it safely.
+  const creates = method.toUpperCase() === "POST";
+  return {
+    code: "service_busy",
+    message: creates
+      ? "We're handling a lot of requests right now and couldn't finish yours. Wait a few seconds, then send it again with the same Idempotency-Key. If you sent none, check first whether it was saved."
+      : "We're handling a lot of requests right now. Nothing is wrong with yours: send the same request again in a few seconds.",
+    retryable: true,
+    retryAfterSeconds: DATABASE_BUSY_RETRY_SECONDS,
+  } as const;
+}
