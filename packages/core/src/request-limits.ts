@@ -9,7 +9,7 @@ const PROBE_FILE =
   /\.(?:php\d?|phtml|aspx?|jspx?|cgi|cfm|env|bak|backup|old|orig|save|swp|sql|sqlite3?|db|mdb|pem|key|p12|pfx|crt|ini|conf|cfg|config|properties|toml|ya?ml|log|htaccess|htpasswd|tar|t?gz|bz2|rar|7z)$/i;
 
 /**
- * A request that only a scanner makes: `/.env`, `/.git/config`, `/server.key`, `/wp-admin/…`. Such a path is
+ * A request that only a scanner makes: `/.env`, `/.git/config`, `/server.key`, `/wp-admin/…`, `/wp-json/…`. Such a path is
  * answered before any database is asked: a scan of every domain of one workspace once used up the database for
  * everyone. API paths are left alone, as an ID or code in them may contain anything.
  */
@@ -22,7 +22,7 @@ export function isScannerPath(pathname: string): boolean {
     // Not valid percent-encoding: judged as it was sent.
   }
   if (/\/\.(?!well-known(?:\/|$))/i.test(path)) return true;
-  if (/^\/(?:[^/]+\/)?(?:wp-(?:admin|includes|content)|cgi-bin)\//i.test(path)) return true;
+  if (/^\/(?:[^/]+\/)?(?:wp-(?:admin|includes|content|json)|cgi-bin)\//i.test(path)) return true;
   return PROBE_FILE.test(path);
 }
 

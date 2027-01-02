@@ -10239,7 +10239,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
            FROM creator_campaign_applications a
            JOIN affiliates af ON af.id = a.affiliate_id
            JOIN creator_campaigns cp ON cp.id = a.campaign_id
-           WHERE a.org_id = ? AND a.campaign_id = ? AND COALESCE(af.env_mode, 'live') = ?
+           WHERE +a.org_id = ? AND a.campaign_id = ? AND COALESCE(af.env_mode, 'live') = ?
            ORDER BY a.created_at DESC`,
         )
         .bind(ctx.orgId, c.req.param("id"), ctx.envMode)
@@ -12247,7 +12247,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
                   -- again would pay twice, so it is no longer actionable.
                   CASE WHEN pr.status = 'failed_unlocked' AND EXISTS (
                     SELECT 1 FROM payout_requests n
-                    WHERE n.org_id = pr.org_id AND n.program_id = pr.program_id AND n.affiliate_id = pr.affiliate_id
+                    WHERE +n.org_id = pr.org_id AND n.program_id = pr.program_id AND n.affiliate_id = pr.affiliate_id
                       AND n.requested_at > pr.requested_at
                   ) THEN 1 ELSE 0 END AS superseded,
                   -- Kept for review after a Slack approval couldn't confirm its ledger lock: resolve

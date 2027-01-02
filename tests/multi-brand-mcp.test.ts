@@ -70,6 +70,24 @@ describe("MCP tools without programId", () => {
     expect((await prompt({ programId: e.beta })).json.result.messages[0].content.text).toContain(e.beta);
   });
 
+  it("the weekly brief counts each brand's own sales of the week, also none", async () => {
+    await e.db.prepare("UPDATE programs SET status = 'active' WHERE id = ?").bind(e.alpha).run();
+    await e.partner(e.beta, "weekly");
+    for (const n of [1, 2])
+      e.ok(await e.call("POST", "/v1/conversions", { programId: e.beta, referralHandle: "weekly", externalOrderId: `week_${n}`, customerExternalId: `w_${n}`, amountMinor: 1000, currency: "USD" }), "sale");
+    const count = async (programId: string) => (await e.db.prepare("SELECT COUNT(*) AS n, SUM(net_basis_amount_minor) AS net FROM conversions WHERE program_id = ? AND env_mode = 'live' AND status NOT IN ('rejected','voided','clawed_back')").bind(programId).first<{ n: number; net: number | null }>())!;
+    const brief = async (args: Record<string, unknown>) =>
+      (await e.call("POST", "/v1/mcp", { jsonrpc: "2.0", id: 1, method: "prompts/get", params: { name: "weekly-partner-revops-brief", arguments: args } }, sk)).json.result.messages[0].content.text as string;
+    const [alpha, beta] = [await count(e.alpha), await count(e.beta)];
+    expect(beta.n).toBeGreaterThanOrEqual(2);
+    const all = await brief({});
+    expect(all).toContain(`(${e.beta}) ${beta.n} conversions, net basis ${beta.net} minor units`);
+    expect(all).toContain(`(${e.alpha}) ${alpha.n} conversions, net basis ${alpha.net ?? 0} minor units`);
+    expect(await brief({ programId: e.beta })).toContain(`attributed conversions: ${beta.n}, net basis minor: ${beta.net}`);
+    await e.db.prepare("UPDATE conversions SET created_at = created_at - 8 * 86400000 WHERE external_order_id = 'week_1'").run();
+    expect(await brief({ programId: e.beta })).toContain(`attributed conversions: ${beta.n - 1},`);
+  });
+
   it("a customer id two brands share is asked about, not guessed", async () => {
     for (const [programId, handle] of [[e.alpha, "maya"], [e.beta, "ben"]])
       e.ok(await e.call("POST", "/v1/customers", { programId, externalId: "u_9", affiliateId: await e.partner(programId, handle) }), "customer");

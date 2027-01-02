@@ -35,7 +35,7 @@ const from = (ip: string | null, url = "https://app.example/app", init: { method
 
 describe("scanner paths", () => {
   it("are recognised", () => {
-    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/docker-compose.yml", "/serverless.yaml", "/a/.aws/credentials", "/site.tar.gz"])
+    for (const p of ["/.env", "/.env.production", "/.git/config", "/%2egit/config", "/server.key", "/backup.sql", "/wp-login.php", "/wp-admin/setup-config.php", "/wp-json/batch/v1", "/blog/wp-includes/x.js", "/cgi-bin/test", "/config.toml", "/docker-compose.yml", "/serverless.yaml", "/a/.aws/credentials", "/site.tar.gz"])
       expect(isScannerPath(p), p).toBe(true);
   });
 

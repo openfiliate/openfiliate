@@ -41,21 +41,25 @@ async function findPartners(db: D1Database, scope: SearchScope, q: string) {
   }));
 }
 
-/** Orders by the start of their number, as typed, in capitals and after a "#". */
+/**
+ * Orders by the start of their number, as typed, in capitals and after a "#". Goes through the workspace's orders
+ * once, newest first, and stops when the list is full. Not through the order-number index: it holds every
+ * workspace's orders, and payment ids all start alike.
+ */
 async function findOrders(db: D1Database, scope: SearchScope, q: string) {
-  const starts = JSON.stringify([...new Set([q, q.toUpperCase(), q.toLowerCase(), `#${q}`])]);
+  const starts = [...new Set([q, q.toUpperCase(), q.toLowerCase(), `#${q}`])];
   const programs = scope.programIds ? JSON.stringify(scope.programIds) : null;
   const { results } = await db
     .prepare(
       `SELECT v.id, v.external_order_id, v.status, v.gross_amount_minor, v.base_currency, v.created_at, v.program_id, p.name AS program_name, a.display_name AS partner_name
-       FROM json_each(?) s
-       CROSS JOIN conversions v ON v.external_order_id >= s.value AND v.external_order_id < s.value || char(65535) AND v.org_id = ?
-       JOIN programs p ON p.id = v.program_id
+       FROM conversions v
+       CROSS JOIN programs p ON p.id = v.program_id
        LEFT JOIN affiliates a ON a.id = v.affiliate_id
-       WHERE v.env_mode = ? AND (? IS NULL OR v.program_id IN (SELECT value FROM json_each(?)))
+       WHERE v.org_id = ? AND v.env_mode = ? AND (${starts.map(() => "(+v.external_order_id >= ? AND +v.external_order_id < ? || char(65535))").join(" OR ")})
+         AND (? IS NULL OR v.program_id IN (SELECT value FROM json_each(?)))
        ORDER BY v.created_at DESC LIMIT ?`,
     )
-    .bind(starts, scope.orgId, scope.envMode, programs, programs, PER_KIND)
+    .bind(scope.orgId, scope.envMode, ...starts.flatMap((s) => [s, s]), programs, programs, PER_KIND)
     .all<{
       id: string;
       external_order_id: string;

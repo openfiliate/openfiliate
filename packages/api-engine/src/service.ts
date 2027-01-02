@@ -1932,7 +1932,7 @@ export class OpenFiliateService {
              )
              AND NOT EXISTS (
                SELECT 1 FROM conversions v CROSS JOIN refund_events r ON r.conversion_id = v.id AND r.org_id = v.org_id
-               WHERE +v.org_id = k.org_id AND r.created_at > ? - ? * 86400000
+               WHERE +v.org_id = k.org_id AND +r.created_at > ? - ? * 86400000
                  AND (v.click_id = k.id OR v.customer_id = k.customer_id)
              )
            LIMIT ?`,
@@ -7946,8 +7946,9 @@ export class OpenFiliateService {
   /**
    * Orders no partner earns on (a renewal under a first-order-only rule, a 0% product) have no commission to
    * mature (or only one closed at 0 when the order was approved), so nothing else ends their wait: approves them once their hold is over. All workspaces, hourly.
-   * The extra hour leaves alone an order whose commissions are still being written. CROSS JOIN keeps SQLite
-   * going program by program through the (program, workspace, mode, status, matures_at) index.
+   * The extra hour leaves alone an order whose commissions are still being written. CROSS JOIN and `+created_at`
+   * keep SQLite going program by program through the (program, workspace, mode, status, matures_at) index: without
+   * the plus it read every sale of the workspace again for each of its programs.
    */
   async approveOrdersWithoutCommission(db: D1Database, nowMs: number = Date.now()): Promise<number> {
     const res = await db
@@ -7957,7 +7958,7 @@ export class OpenFiliateService {
            SELECT cv.id FROM programs p
            CROSS JOIN conversions cv ON cv.program_id = p.id AND cv.org_id = p.org_id
              AND cv.env_mode IN ('live', 'test') AND cv.status = 'pending' AND cv.matures_at <= ?
-           WHERE cv.created_at <= ? AND NOT EXISTS (SELECT 1 FROM commissions c WHERE c.conversion_id = cv.id AND NOT (c.status = 'voided' AND c.original_amount_minor = 0))
+           WHERE +cv.created_at <= ? AND NOT EXISTS (SELECT 1 FROM commissions c WHERE c.conversion_id = cv.id AND NOT (c.status = 'voided' AND c.original_amount_minor = 0))
            LIMIT 500)`,
       )
       .bind(nowMs, nowMs, nowMs - 3_600_000)

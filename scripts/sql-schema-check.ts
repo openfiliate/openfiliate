@@ -800,7 +800,7 @@ export interface ReadCostFinding extends SqlStatementResult {
 
 /** Columns that name a few rows. A query that compares one of these must find its rows through it. */
 const SPECIFIC =
-  "affiliate_id|parent_affiliate_id|customer_id|conversion_id|batch_id|click_id|coupon_id|link_id|payout_item_id|endpoint_id|source_id|ledger_tx_id|external_order_id|alternate_order_id|external_id|stripe_customer_id|normalized_email|normalized_email_hash|referral_handle|short_slug|scope_key|code";
+  "affiliate_id|parent_affiliate_id|campaign_id|customer_id|conversion_id|batch_id|click_id|coupon_id|link_id|payout_item_id|endpoint_id|source_id|ledger_tx_id|external_order_id|alternate_order_id|external_id|stripe_customer_id|normalized_email|normalized_email_hash|referral_handle|short_slug|scope_key|code";
 const SPECIFIC_TERM = new RegExp(`(?:\\b(?:(\\w+)\\.)?(?:${SPECIFIC})|(?:LOWER|UPPER)\\((?:(\\w+)\\.)?(?:email|referral_handle|short_slug|code)\\)) (?:=|IN) (?:\\?|\\( ?\\?|LOWER\\(\\?)`, "i");
 
 /**
@@ -809,8 +809,12 @@ const SPECIFIC_TERM = new RegExp(`(?:\\b(?:(\\w+)\\.)?(?:${SPECIFIC})|(?:LOWER|U
  *   a work queue, or those with a rarely set column.
  * - `workspaceReads`: statements that name a specific id, code or email and still read every row of the
  *   workspace or program, because SQLite preferred that index.
+ * - `repeatedReads`: statements that read a workspace's rows again for every row of another table (each
+ *   program, each order). Their cost is the two counts multiplied, and no single step of the plan looks wrong.
  */
-export function findCostlyReads(results: readonly SqlStatementResult[]): { scans: ReadCostFinding[]; workspaceReads: ReadCostFinding[] } {
+export function findCostlyReads(
+  results: readonly SqlStatementResult[],
+): { scans: ReadCostFinding[]; workspaceReads: ReadCostFinding[]; repeatedReads: ReadCostFinding[] } {
   const partial = new Map<DatabaseSync, Set<string>>();
   const partialIndexes = (db: DatabaseSync) => {
     let set = partial.get(db);
@@ -822,6 +826,7 @@ export function findCostlyReads(results: readonly SqlStatementResult[]): { scans
   };
   const scans: ReadCostFinding[] = [];
   const workspaceReads: ReadCostFinding[] = [];
+  const repeatedReads: ReadCostFinding[] = [];
   const seen = new Set<string>();
   for (const r of results) {
     for (const c of r.compiled ?? []) {
@@ -829,7 +834,8 @@ export function findCostlyReads(results: readonly SqlStatementResult[]): { scans
       const key = `${r.file}\n${c.dbName}\n${planned}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const plan = (c.db.prepare(`EXPLAIN QUERY PLAN ${c.sql}`).all() as Array<{ detail: string }>).map((p) => p.detail);
+      const nodes = c.db.prepare(`EXPLAIN QUERY PLAN ${c.sql}`).all() as unknown as PlanNode[];
+      const plan = nodes.map((p) => p.detail);
       const tables = new Map<string, string>();
       for (const m of planned.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE|SET|ON|JOIN|LEFT|CROSS|INNER|ORDER|GROUP|LIMIT|UNION)(\w+))?/gi)) {
         tables.set(m[1]!, m[1]!);
@@ -855,9 +861,52 @@ export function findCostlyReads(results: readonly SqlStatementResult[]): { scans
         });
       });
       if (wide.length) workspaceReads.push({ ...r, planned, steps: wide });
+
+      // Deleting a workspace looks for its rows in every table that refers to it: once, not in a loop.
+      const repeated = /^DELETE FROM orgs\b/i.test(planned) ? [] : repeatedWorkspaceReads(c.db, nodes);
+      if (repeated.length) repeatedReads.push({ ...r, planned, steps: repeated });
     }
   }
-  return { scans, workspaceReads };
+  return { scans, workspaceReads, repeatedReads };
+}
+
+interface PlanNode {
+  id: number;
+  parent: number;
+  detail: string;
+}
+
+/** True when a plan step finds at most one row: by primary key, or by every column of a unique index. */
+function findsOneRow(db: DatabaseSync, detail: string): boolean {
+  if (/USING INTEGER PRIMARY KEY \(rowid=\?\)/.test(detail)) return true;
+  const m = /USING (?:COVERING )?INDEX (\w+) \(([^)]*)\)/.exec(detail);
+  if (!m) return false;
+  const columns = db.prepare(`PRAGMA index_info(${m[1]})`).all().length;
+  const table = db.prepare("SELECT tbl_name FROM sqlite_master WHERE name = ?").get(m[1]!) as { tbl_name: string } | undefined;
+  const unique = table && (db.prepare(`PRAGMA index_list(${table.tbl_name})`).all() as Array<{ name: string; unique: number }>).some((i) => i.name === m[1] && i.unique === 1);
+  return Boolean(unique) && m[2]!.split(" AND ").filter((t) => /^\w+=\?$/.test(t)).length === columns;
+}
+
+/** Plan steps that go through a workspace's rows by workspace (and time, mode or status) inside a loop. */
+function repeatedWorkspaceReads(db: DatabaseSync, nodes: readonly PlanNode[]): string[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const isLoop = (n: PlanNode) => /^(?:SCAN|SEARCH) /.test(n.detail) && !/CONSTANT ROW/.test(n.detail) && !findsOneRow(db, n.detail);
+  const loopsBefore = (n: PlanNode): PlanNode[] => {
+    const siblings = nodes.filter((s) => s.parent === n.parent);
+    return siblings.slice(0, siblings.indexOf(n)).filter(isLoop);
+  };
+  return nodes
+    .filter((n) => {
+      const columns = /^SEARCH \w+ USING (?:COVERING )?INDEX \w+ \((org_id=\?[^)]*)\)/.exec(n.detail)?.[1];
+      if (!columns || !columns.split(" AND ").every((t) => /^(?:org_id|env_mode|status|\w+_at)[<>=]/.test(t)) || findsOneRow(db, n.detail)) return false;
+      if (loopsBefore(n).length) return true;
+      // Inside a correlated subquery the loop is the query around it.
+      for (let up = byId.get(n.parent); up; up = byId.get(up.parent)) {
+        if (/^CORRELATED/.test(up.detail) && loopsBefore(up).length) return true;
+      }
+      return false;
+    })
+    .map((n) => n.detail);
 }
 
 export function formatCostlyRead(f: ReadCostFinding): string {

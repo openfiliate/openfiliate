@@ -60,6 +60,14 @@ describe("GET /v1/search", () => {
     expect(tea.raw.orders).toEqual([expect.objectContaining({ orderId: "TEA-77", programName: "Beta", amountMinor: 5000, currency: "USD", partnerName: "ben_tea" })]);
   });
 
+  it("lists the newest orders first and stops at a full list", async () => {
+    for (let n = 1; n <= 12; n++) await order(e.beta, "ben_tea", `LOT-${n}`);
+    e.sq.prepare("UPDATE conversions SET created_at = created_at + CAST(substr(external_order_id, 5) AS INTEGER) * 1000 WHERE external_order_id LIKE 'LOT-%'").run();
+    const { orders } = await find("lot-");
+    expect(orders.slice(0, 3)).toEqual(["LOT-12", "LOT-11", "LOT-10"]);
+    expect(orders.length).toBeLessThan(12);
+  });
+
   it("asks for two letters, and treats % and _ as plain text", async () => {
     for (const q of ["", "a", "@a", "%%", "__"]) expect(await find(q)).toMatchObject({ partners: [], orders: [] });
   });

@@ -1,6 +1,6 @@
 /**
- * No statement in the sources may read a whole table, or a whole workspace when it names one partner, sale,
- * email or code. D1 bills every row a query looks at and runs one query at a time per database, so such a
+ * No statement in the sources may read a whole table, a whole workspace when it names one partner, sale,
+ * email or code, or a workspace again for every row of another table. D1 bills every row a query looks at and runs one query at a time per database, so such a
  * query is cheap in tests and slow and expensive once a customer has data.
  *
  * When this fails: add an index in DATA_PLANE_LOOKUP_INDEXES (packages/db/src/schema.ts explains how they are
@@ -86,7 +86,11 @@ describe("query plans", () => {
     expect(costly.workspaceReads.map(formatCostlyRead).join("\n\n")).toBe("");
   });
 
-  it("the check notices both kinds", async () => {
+  it("no statement reads a workspace's rows again for every program or order", () => {
+    expect(costly.repeatedReads.map(formatCostlyRead).join("\n\n")).toBe("");
+  });
+
+  it("the check notices all three kinds", async () => {
     const db = await makeSchemaDb(applyDataPlaneSchema);
     const find = (sql: string) =>
       findCostlyReads([{ file: "x.ts", line: 1, sql, status: "ok", compiled: [{ db, dbName: "data", sql }] } as never]);
@@ -94,6 +98,17 @@ describe("query plans", () => {
     expect(find("SELECT id FROM customers WHERE org_id = ? AND external_id = ? ORDER BY created_at DESC LIMIT 1").workspaceReads).toHaveLength(1);
     const good = find("SELECT id FROM customers WHERE +org_id = ? AND external_id = ? ORDER BY created_at DESC LIMIT 1");
     expect([good.scans.length, good.workspaceReads.length]).toEqual([0, 0]);
+    // Every sale of the workspace, once per program: 300 programs with 30 sales read 9,000 rows, not 30.
+    const perProgram = (time: string) =>
+      `SELECT cv.id FROM programs p CROSS JOIN conversions cv ON cv.program_id = p.id AND cv.org_id = p.org_id AND cv.env_mode IN ('live', 'test') AND cv.status = 'pending' AND cv.matures_at <= ? WHERE ${time} <= ?`;
+    expect(find(perProgram("cv.created_at")).repeatedReads).toHaveLength(1);
+    expect(find(perProgram("+cv.created_at")).repeatedReads).toHaveLength(0);
+    const correlated = (org: string) =>
+      `SELECT a.id, (SELECT COUNT(*) FROM conversions v WHERE ${org} = a.org_id AND v.created_at > ? AND v.affiliate_id = a.id) FROM affiliates a WHERE a.program_id = ?`;
+    expect(find("SELECT a.id, (SELECT COUNT(*) FROM conversions v WHERE v.org_id = a.org_id AND v.created_at > ?) FROM affiliates a WHERE a.program_id = ?").repeatedReads).toHaveLength(1);
+    expect(find(correlated("+v.org_id")).repeatedReads).toHaveLength(0);
+    // One workspace looked up by its ID: nothing repeats.
+    expect(find("SELECT p.id, (SELECT COUNT(*) FROM conversions v WHERE v.org_id = p.org_id AND v.created_at > ?) FROM programs p WHERE p.id = ?").repeatedReads).toHaveLength(0);
     // A work queue: walking its partial index reads only the waiting rows.
     expect(find("SELECT id FROM affiliates WHERE status = 'pending' AND created_at < ?").scans).toHaveLength(0);
   });

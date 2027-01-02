@@ -2102,14 +2102,19 @@ export async function handleMcpRequest(
       const byProgram = (
         await db
           .prepare(
-            `SELECT p.id, p.name, p.currency, COUNT(v.id) as sales, COALESCE(SUM(MAX(0, v.net_basis_amount_minor - COALESCE(v.refunded_amount_minor, 0))), 0) as net_minor
+            // The week's sales are read once and summed per program, not once for every program.
+            `SELECT p.id, p.name, p.currency, COALESCE(v.sales, 0) as sales, COALESCE(v.net_minor, 0) as net_minor
              FROM programs p
-             LEFT JOIN conversions v ON v.program_id = p.id AND v.org_id = p.org_id AND v.env_mode = ?
-               AND v.status NOT IN ('rejected', 'voided', 'clawed_back') AND v.created_at >= ?
+             LEFT JOIN (
+               SELECT program_id, COUNT(*) as sales, SUM(MAX(0, net_basis_amount_minor - COALESCE(refunded_amount_minor, 0))) as net_minor
+               FROM conversions
+               WHERE org_id = ? AND env_mode = ? AND status NOT IN ('rejected', 'voided', 'clawed_back') AND created_at >= ?
+               GROUP BY program_id
+             ) v ON v.program_id = p.id
              WHERE p.org_id = ? AND (? IS NULL OR p.id = ?) AND (p.status != 'archived' OR p.id = ?)
-             GROUP BY p.id ORDER BY sales DESC, p.created_at ASC LIMIT 50`,
+             ORDER BY sales DESC, p.created_at ASC LIMIT 50`,
           )
-          .bind(ctx.envMode, Date.now() - 7 * 86_400_000, ctx.orgId, targetProg, targetProg, targetProg)
+          .bind(ctx.orgId, ctx.envMode, Date.now() - 7 * 86_400_000, ctx.orgId, targetProg, targetProg, targetProg)
           .all<{ id: string; name: string; currency: string; sales: number; net_minor: number }>()
       ).results;
       const sales = byProgram.reduce((sum, p) => sum + Number(p.sales), 0);
