@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "{{partner}} 透過其連結獲得佣金（首次點擊）。",
     "privacyTitle": "隱私與資料",
     "consentLabel": "先徵得歐盟和英國訪客的同意",
-    "consentHelp": "對來自歐盟、歐洲經濟區、英國和瑞士的訪客，在你的同意橫幅取得同意之前不儲存任何內容（呼叫 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。這些地區的監管機關認為聯盟行銷追蹤 Cookie 需要取得同意。即使沒有同意，同一頁面上的購買仍會被歸因。",
+    "consentHelp": "對來自歐盟、歐洲經濟區、英國和瑞士的訪客，在你的同意橫幅取得同意之前不在其瀏覽器中儲存任何內容（呼叫 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。這些地區的監管機關認為聯盟行銷追蹤 Cookie 需要取得同意。在此之前，透過合作夥伴短網址的造訪只會計數，不會歸因給合作夥伴。使用合作夥伴優惠碼的購買一律會被歸因。",
     "consentSaved": "同意設定已儲存。",
-    "consentFailed": "無法儲存同意設定。"
+    "consentFailed": "無法儲存同意設定。",
+    "siteLinksLabel": "僅使用網站連結",
+    "siteLinksHelp": "合作夥伴只分享指向你自己網站的連結（?via=合作夥伴代稱），這樣你的網站可以先徵求訪客同意，同意後才載入追蹤指令碼。無法建立短網址，已分享的短網址會顯示「找不到」。",
+    "siteLinksConfirm": "要關閉短網址嗎？合作夥伴已分享的短網址將停止運作，直到你重新開啟。",
+    "siteLinksSaved": "連結設定已儲存。",
+    "siteLinksFailed": "無法儲存連結設定。",
+    "siteLinksNote": "此計畫僅使用網站連結。短網址已關閉。"
   },
   "charts": {
     "ciRange": "95% 區間 {{low}}–{{high}}",

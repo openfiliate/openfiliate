@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "Commission goes to {{partner}} through their link (first click).",
     "privacyTitle": "Privacy & data",
     "consentLabel": "Ask EU and UK visitors first",
-    "consentHelp": "Visitors from the EU, EEA, UK and Switzerland get nothing stored until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Without consent, a sale on the same page is still credited.",
+    "consentHelp": "Visitors from the EU, EEA, UK and Switzerland get nothing stored in their browser until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Until then, a visit through a partner's short link is only counted and not credited to the partner. A sale with the partner's promo code is credited either way.",
     "consentSaved": "Consent setting saved.",
-    "consentFailed": "Couldn't save the consent setting."
+    "consentFailed": "Couldn't save the consent setting.",
+    "siteLinksLabel": "Site links only",
+    "siteLinksHelp": "Partners share only links to your own site (?via=their-handle), so your site can ask visitors first and load the tracking script only after a yes. Short links can't be created, and short links already shared show \"not found\".",
+    "siteLinksConfirm": "Turn off short links? Short links your partners have already shared stop working until you turn them on again.",
+    "siteLinksSaved": "Link setting saved.",
+    "siteLinksFailed": "Couldn't save the link setting.",
+    "siteLinksNote": "This program uses site links only. Short links are off."
   },
   "charts": {
     "ciRange": "95% range {{low}}–{{high}}",

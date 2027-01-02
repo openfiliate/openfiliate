@@ -49,6 +49,17 @@ describe("withTrackingCookie", () => {
     expect(given.res.headers.get("Set-Cookie")).toContain(`Max-Age=${45 * DAY}`);
   });
 
+  it("does not report a visit from a short link that says to ask first, until consent is given", async () => {
+    const { visit, sent } = setup({ clickId: "clk_abcdef", cookieWindowDays: 30 });
+    const url = "https://shop.test/?via=alex&of_w=30&of_c=1&of_l=lnk_abc";
+    const asked = await visit(url);
+    expect(sent).toEqual([]);
+    expect(asked.cookies).toEqual([]);
+    const given = await visit(url, { consentGiven: true });
+    expect(sent[0]!.body).toMatchObject({ handle: "alex", consent: true, landingUrl: url });
+    expect(given.cookies).toContain("_of_clk");
+  });
+
   it("sends the visitor's browser in the body: the API ignores the header of a server call", async () => {
     const { visit, sent } = setup({ clickId: "clk_abcdef", cookieWindowDays: 30 });
     await visit("https://shop.test/?via=alex");
@@ -119,6 +130,25 @@ describe("sdk-web", () => {
     nothingStored();
     of.setConsent(true);
     expect(jar.has("_of_clk")).toBe(true);
+  });
+
+  it("sends nothing about a visit from a short link that says to ask first, and reports it after a yes", async () => {
+    const url = "https://shop.test/?via=maya&of_c=1&of_l=lnk_abc";
+    const of = open(url);
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ clickId: "clk_web009", cookieWindowDays: 45 });
+    });
+    expect(await of.trackClick({ handle: "maya" })).toMatchObject({ clickId: null, consentRequired: true });
+    of.setConsent(false);
+    expect(sent).toEqual([]);
+    vi.stubGlobal("location", new URL("https://shop.test/checkout"));
+    of.setConsent(true);
+    await vi.waitFor(() => expect(jar.get("_of_clk")).toEqual({ v: "clk_web009", maxAge: 45 * DAY }));
+    of.setConsent(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ handle: "maya", consent: true, landingUrl: url });
   });
 
   it("empties the browser when consent is denied, and keeps the rest of the window when it is given again", async () => {

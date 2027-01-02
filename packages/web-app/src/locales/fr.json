@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "La commission revient à {{partner}} grâce à son lien (premier clic).",
     "privacyTitle": "Confidentialité et données",
     "consentLabel": "Demander d’abord aux visiteurs de l’UE et du Royaume-Uni",
-    "consentHelp": "Pour les visiteurs de l’UE, de l’EEE, du Royaume-Uni et de Suisse, rien n’est stocké tant que votre bandeau de consentement n’a pas obtenu leur accord (appelez of('consent', 'granted') ou utilisez data-consent=\"gcm\" ou \"tcf\"). Les autorités de ces pays considèrent que les cookies de suivi d’affiliation nécessitent un consentement. Sans consentement, une vente sur la même page reste attribuée.",
+    "consentHelp": "Pour les visiteurs de l’UE, de l’EEE, du Royaume-Uni et de Suisse, rien n’est stocké dans leur navigateur tant que votre bandeau de consentement n’a pas obtenu leur accord (appelez of('consent', 'granted') ou utilisez data-consent=\"gcm\" ou \"tcf\"). Les autorités de ces pays considèrent que les cookies de suivi d’affiliation nécessitent un consentement. D’ici là, une visite par le lien court d’un partenaire est seulement comptée, sans lui être attribuée. Une vente avec le code promo du partenaire lui est attribuée dans tous les cas.",
     "consentSaved": "Paramètre de consentement enregistré.",
-    "consentFailed": "Impossible d’enregistrer le paramètre de consentement."
+    "consentFailed": "Impossible d’enregistrer le paramètre de consentement.",
+    "siteLinksLabel": "Liens vers votre site uniquement",
+    "siteLinksHelp": "Les partenaires partagent uniquement des liens vers votre propre site (?via=leur-identifiant) : votre site peut ainsi demander d’abord l’accord des visiteurs et ne charger le script de suivi qu’ensuite. Aucun lien court ne peut être créé, et ceux déjà partagés affichent « introuvable ».",
+    "siteLinksConfirm": "Désactiver les liens courts ? Ceux que vos partenaires ont déjà partagés ne fonctionneront plus tant que vous ne les réactivez pas.",
+    "siteLinksSaved": "Réglage des liens enregistré.",
+    "siteLinksFailed": "Impossible d’enregistrer le réglage des liens.",
+    "siteLinksNote": "Ce programme utilise uniquement des liens vers le site. Les liens courts sont désactivés."
   },
   "charts": {
     "ciRange": "Plage à 95 % : {{low}}–{{high}}",

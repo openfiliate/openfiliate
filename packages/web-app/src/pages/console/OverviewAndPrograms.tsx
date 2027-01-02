@@ -115,6 +115,8 @@ export interface ProgramItem {
   mlm_enabled: number;
   mlm_tier2_mode?: string;
   mlm_tier2_rate_bps: number | null;
+  /** 1: no short links, partners share only links to the program's own site. */
+  site_links_only?: number;
   branding_json: string;
   terms_markdown?: string | null;
 }

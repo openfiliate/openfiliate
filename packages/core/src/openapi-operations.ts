@@ -385,10 +385,10 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     operationId: "updateProgramGuardrails",
     summary: "Set guardrails: blocked referrers, double-sided rewards, application rules, AI screening criteria, network postback",
     description:
-      "Fields include `blockedReferrers`, `blockedUtmTerms`, `housePromoCodes` (your own sale codes: partners can't claim them and orders that use one earn no commission), `prohibitPaidSocialAds` (orders from paid social ad clicks — TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest click ids, or a paid `utm_medium` with a Meta/social `utm_source` — wait for review; never rejected automatically), `doubleSidedEnabled`, `buyerDiscountLabel` and `buyerDiscountPercent` (one discount: send either and the other follows; partner codes in Shopify that use the program's discount change to the new percentage, codes with a discount of their own and codes in Stripe or another checkout keep theirs), `autoIssueCouponOnApprove`, `autoCreateShortLink`, `customSignupFields`, `s2sPostbackUrl` (one program-wide network postback), `requireBusinessEmail`, `pendingAutoExpireDays`, `aiScreeningCriteria` (ideal-partner description used by `POST /v1/affiliates/{id}/screening`) `clickRetentionMonths` (3-25; null = the default 13: raw clicks nobody bought through are deleted after this, never before the attribution window plus 30 days; link totals and daily counts are kept) and `consentPolicy` (`auto`: visitors from the EEA, UK, Switzerland or an unknown country get nothing stored by of.js until consent, the default for new programs; `site`: the script tag's data-consent decides). Only the fields sent change.",
+      "Fields include `blockedReferrers`, `blockedUtmTerms`, `housePromoCodes` (your own sale codes: partners can't claim them and orders that use one earn no commission), `prohibitPaidSocialAds` (orders from paid social ad clicks — TikTok, X, LinkedIn, Reddit, Snapchat, Pinterest click ids, or a paid `utm_medium` with a Meta/social `utm_source` — wait for review; never rejected automatically), `doubleSidedEnabled`, `buyerDiscountLabel` and `buyerDiscountPercent` (one discount: send either and the other follows; partner codes in Shopify that use the program's discount change to the new percentage, codes with a discount of their own and codes in Stripe or another checkout keep theirs), `autoIssueCouponOnApprove`, `autoCreateShortLink`, `customSignupFields`, `s2sPostbackUrl` (one program-wide network postback), `requireBusinessEmail`, `pendingAutoExpireDays`, `aiScreeningCriteria` (ideal-partner description used by `POST /v1/affiliates/{id}/screening`) `clickRetentionMonths` (3-25; null = the default 13: raw clicks nobody bought through are deleted after this, never before the attribution window plus 30 days; link totals and daily counts are kept) and `consentPolicy` (`auto`: visitors from the EEA, UK, Switzerland or an unknown country get nothing stored in the browser until consent, and a visit through a short link is only counted until the site reports it after a yes, the default for new programs; `site`: the script tag's data-consent decides) and `siteLinksOnly` (partners share only links to your own site, `?via=<handle>`: short links can't be created, `/r/` links of the program answer 404 and the partner portal hides them; refused when the landing page is an app store page). Only the fields sent change.",
     auth: "secret",
     scope: "programs:write",
-    body: obj({ s2sPostbackUrl: { type: ["string", "null"] }, aiScreeningCriteria: { type: ["string", "null"], maxLength: 1500 }, blockedReferrers: arr(str()), housePromoCodes: arr(str()), prohibitPaidSocialAds: bool(), clickRetentionMonths: { type: ["integer", "null"], minimum: 3, maximum: 25 }, consentPolicy: str(undefined, { enum: ["auto", "site"] }) }, [], { additionalProperties: true }),
+    body: obj({ s2sPostbackUrl: { type: ["string", "null"] }, aiScreeningCriteria: { type: ["string", "null"], maxLength: 1500 }, blockedReferrers: arr(str()), housePromoCodes: arr(str()), prohibitPaidSocialAds: bool(), clickRetentionMonths: { type: ["integer", "null"], minimum: 3, maximum: 25 }, consentPolicy: str(undefined, { enum: ["auto", "site"] }), siteLinksOnly: bool() }, [], { additionalProperties: true }),
     responses: { "200": "Saved guardrails; `shopifyCodesUpdating`: how many partner codes in Shopify are being changed to the new buyer discount", "400": "`validation_failed`" },
   },
   {
@@ -1389,7 +1389,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
       "400": "`invalid_destination_url` / `program_required`",
       "403": "`forbidden_program_scope` / `affiliate_inactive`",
       "404": "`program_not_found` / `affiliate_not_found`",
-      "409": "`slug_taken`",
+      "409": "`short_links_off` (the program uses site links only) / `slug_taken`",
     },
   },
   {
@@ -1401,7 +1401,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     auth: "secret",
     scope: "coupons:write",
     body: obj({ shortSlug: str(), destinationUrl: str(), linkMode: str(), defaultSub1: str() }),
-    responses: { "200": "Updated", "400": "`invalid_url` / `destination_domain_not_allowed` / `invalid_slug`", "404": notFound, "409": "`slug_taken`" },
+    responses: { "200": "Updated", "400": "`invalid_url` / `destination_domain_not_allowed` / `invalid_slug`", "404": notFound, "409": "`short_links_off` (the program uses site links only) / `slug_taken`" },
   },
   {
     method: "delete",
@@ -2923,6 +2923,7 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
           affiliate: obj({ id: str(), status: str(), referralHandle: str(), commissionSummary: str(), hasPayoutDetails: bool(), stripeOnboardingComplete: { type: ["boolean", "null"] } }),
           program: obj({
             id: str(),
+            siteLinksOnly: bool("Partners share only links to the brand's own site; `links` is empty and short links can't be created."),
             currency: str(),
             minPayoutMinor: int(),
             payoutSchedule: obj({

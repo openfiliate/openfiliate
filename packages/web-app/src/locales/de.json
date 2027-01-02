@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "Die Provision geht über den eigenen Link an {{partner}} (erster Klick).",
     "privacyTitle": "Datenschutz & Daten",
     "consentLabel": "EU- und UK-Besucher zuerst fragen",
-    "consentHelp": "Bei Besuchern aus der EU, dem EWR, dem Vereinigten Königreich und der Schweiz wird nichts gespeichert, bis dein Cookie-Banner zustimmt (ruf of('consent', 'granted') auf oder nutze data-consent=\"gcm\" bzw. \"tcf\"). Die Aufsichtsbehörden dort sehen Affiliate-Tracking-Cookies als einwilligungspflichtig an. Ohne Einwilligung wird ein Kauf auf derselben Seite trotzdem zugeordnet.",
+    "consentHelp": "Bei Besuchern aus der EU, dem EWR, dem Vereinigten Königreich und der Schweiz wird nichts im Browser gespeichert, bis dein Cookie-Banner zustimmt (ruf of('consent', 'granted') auf oder nutze data-consent=\"gcm\" bzw. \"tcf\"). Die Aufsichtsbehörden dort sehen Affiliate-Tracking-Cookies als einwilligungspflichtig an. Bis dahin wird ein Besuch über den Kurzlink eines Partners nur gezählt und dem Partner nicht zugeordnet. Ein Kauf mit dem Promo-Code des Partners wird in jedem Fall zugeordnet.",
     "consentSaved": "Einwilligungseinstellung gespeichert.",
-    "consentFailed": "Die Einwilligungseinstellung konnte nicht gespeichert werden."
+    "consentFailed": "Die Einwilligungseinstellung konnte nicht gespeichert werden.",
+    "siteLinksLabel": "Nur Links zu deiner Website",
+    "siteLinksHelp": "Partner teilen nur Links zu deiner eigenen Website (?via=ihr-Handle). So kann deine Website Besucher zuerst fragen und das Tracking-Skript erst nach einem Ja laden. Kurzlinks lassen sich nicht erstellen, und bereits geteilte Kurzlinks zeigen „nicht gefunden“.",
+    "siteLinksConfirm": "Kurzlinks ausschalten? Kurzlinks, die deine Partner schon geteilt haben, funktionieren dann nicht mehr, bis du sie wieder einschaltest.",
+    "siteLinksSaved": "Link-Einstellung gespeichert.",
+    "siteLinksFailed": "Die Link-Einstellung konnte nicht gespeichert werden.",
+    "siteLinksNote": "Dieses Programm nutzt nur Links zur Website. Kurzlinks sind ausgeschaltet."
   },
   "charts": {
     "ciRange": "95-%-Bereich {{low}}–{{high}}",

@@ -113,6 +113,7 @@ import {
   classifyDevice,
   classifyTrafficChannel,
   clickLandingUrl,
+  readLinkMarks,
   CONNECTOR_CUSTOMER_ID_ERROR,
   isConnectorCustomerId,
   extractUtmTags,
@@ -141,7 +142,7 @@ import {
   couponRewardPayload,
 } from "@openfiliate/db";
 import { enrichStripeEventForIngest } from "./stripe-ingest-enrichment.js";
-import { findRecentDuplicateClick } from "./click-dedupe.js";
+import { askedFirstLink, findRecentDuplicateClick } from "./click-dedupe.js";
 import {
   buildCompetitorMigrationPlan,
   fetchGooglePlayProductPurchase,
@@ -243,7 +244,7 @@ import { registerPortalLinkStatsRoutes } from "./portal-link-stats-routes.js";
 import { partnerMcpTokenProblem, registerPartnerMcpRoutes } from "./partner-mcp.js";
 import { linkClicksToCustomer, recordCustomerEvent } from "./journey-store.js";
 import { loadPeriodTotals, loadReportPrograms, periodBefore, reportCurrency } from "./analytics-store.js";
-import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, partnerDefaultSlug, SHORT_LINK_ON_SQL, SHORT_LINKS_OFF, shortLinksOff } from "./short-slugs.js";
 import { loadSetupStatus } from "./setup-status.js";
 import { fillBodyProgram, fillProgramFromKey, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
 
@@ -2074,6 +2075,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       cookie_window_days: number;
       attribution_model: "last_touch" | "first_touch";
       consent_policy?: string | null;
+      site_links_only: number;
       program_name: string;
       program_status: string;
       ios_app_store_url: string | null;
@@ -2089,7 +2091,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (domainProgramId) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.site_links_only, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -2103,10 +2105,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     // The domain's own program goes first. A slug of another brand in the same workspace still opens that brand's
     // page: links used to be made on any of the workspace's domains, and the ones already shared must keep working.
-    if (!link) {
+    // Not on the domain of a program that uses site links only: it has no short links at all.
+    const domainLinksOff = !link && domainProgramId ? await shortLinksOff(db, domainProgramId) : false;
+    if (!link && !domainLinksOff) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.site_links_only, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -2121,7 +2125,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!link && !domainProgramId && !hasExplicitOrg && isDefaultSharedOrg(ctx.orgId)) {
       link = await db
         .prepare(
-          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.name as program_name,
+          `SELECT l.*, p.primary_landing_url, p.cookie_window_days, p.attribution_model, p.consent_policy, p.site_links_only, p.name as program_name,
                   p.status as program_status, p.ios_app_store_url, p.android_play_store_url, p.branding_json,
                   a.referral_handle, a.display_name as affiliate_name, a.status as affiliate_status, a.env_mode as affiliate_env_mode
            FROM referral_links l
@@ -2149,6 +2153,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .first<ResolvedLinkRow>();
     }
 
+    // A link made before its program chose site links only.
+    if (link?.site_links_only) link = null;
     if (!link) {
       if (verifiedNotFoundUrl) {
         const safeFallback = isSafePublicHttpUrl(verifiedNotFoundUrl, { allowLocalhost: true });
@@ -2222,7 +2228,10 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     const sub3 = subParam("sub3");
     const sub4 = subParam("sub4");
     const sub5 = subParam("sub5");
-    const countryCode = c.req.header("cf-ipcountry") ?? null;
+    // Privacy by default (consent_policy "auto"): an EEA / UK / Swiss visitor hasn't been asked yet. Nothing
+    // about the visit is stored here; the site reports it once its consent banner says yes.
+    const askFirst = link.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry"));
+    const countryCode = askFirst ? null : (c.req.header("cf-ipcountry") ?? null);
     const ipSubnet = extractIpSubnet(c.req.header("cf-connecting-ip"));
     // The request address lets the shipped local-dev secret work on localhost only (never in production).
     const ipHashSecret = resolveVerifiedSigningSecret(bindings.SIGNING_SECRET, { requestUrl: c.req.url });
@@ -2242,7 +2251,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
 
     let refHost: string | null = null;
     try {
-      const rawRef = c.req.header("Referer");
+      const rawRef = askFirst ? null : c.req.header("Referer");
       if (rawRef) refHost = new URL(rawRef).hostname;
     } catch {
       refHost = null;
@@ -2264,7 +2273,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         linkOrCouponId: link.id,
         sub1: sub1 ?? undefined,
         countryCode: countryCode ?? undefined,
-        deviceOs,
+        deviceOs: askFirst ? undefined : deviceOs,
         referrerDomain: refHost ?? undefined,
         isUniqueVisitor: false,
       });
@@ -2276,88 +2285,93 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.redirect(safeBotTarget, 302);
     }
 
-    // Deduplicate unique visitors per (affiliate, ip_subnet_hash, UTC day)
-    let isUniqueVisitor = true;
-    if (ipSubnetHash) {
-      const dayStartMs = Math.floor(now / 86_400_000) * 86_400_000;
-      const seenToday = await db
+    const recordVisit = async () => {
+      // Deduplicate unique visitors per (affiliate, ip_subnet_hash, UTC day)
+      let isUniqueVisitor = true;
+      if (ipSubnetHash) {
+        const dayStartMs = Math.floor(now / 86_400_000) * 86_400_000;
+        const seenToday = await db
+          .prepare(
+            "SELECT id FROM attributed_clicks WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND ip_subnet_hash = ? AND clicked_at >= ? LIMIT 1",
+          )
+          .bind(effectiveOrgId, link.program_id, linkEnvMode, link.affiliate_id, ipSubnetHash, dayStartMs)
+          .first<{ id: string }>();
+        isUniqueVisitor = !seenToday;
+      }
+
+      // Persist incoming request URL query params on landing_url so paid-search brand bidding (gclid, msclkid, utm_*) is caught!
+      const page = link.destination_url.split("#", 1)[0]!;
+      const storedLandingUrl = clickLandingUrl(url.search ? `${page}${page.includes("?") ? "&" : "?"}${url.search.slice(1)}` : page);
+
+      // Campaign tags come from the visitor's link first, then the destination's own tags. Device is a
+      // coarse class (never the user agent itself).
+      const campaign = extractUtmTags(url.searchParams, link.destination_url);
+      const device = classifyDevice(ua, { mobile: c.req.header("Sec-CH-UA-Mobile"), platform: c.req.header("Sec-CH-UA-Platform") });
+      await db
         .prepare(
-          "SELECT id FROM attributed_clicks WHERE org_id = ? AND program_id = ? AND env_mode = ? AND affiliate_id = ? AND ip_subnet_hash = ? AND clicked_at >= ? LIMIT 1",
+          `INSERT INTO attributed_clicks
+           (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
+            utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, channel, channel_rules_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(effectiveOrgId, link.program_id, linkEnvMode, link.affiliate_id, ipSubnetHash, dayStartMs)
-        .first<{ id: string }>();
-      isUniqueVisitor = !seenToday;
-    }
+        .bind(
+          clickId,
+          effectiveOrgId,
+          link.program_id,
+          linkEnvMode,
+          link.affiliate_id,
+          link.id,
+          sub1,
+          sub2,
+          sub3,
+          sub4,
+          sub5,
+          storedLandingUrl,
+          refHost,
+          countryCode,
+          ipSubnetHash,
+          now,
+          expiresAt,
+          campaign.utmSource,
+          campaign.utmMedium,
+          campaign.utmCampaign,
+          campaign.utmContent,
+          campaign.utmTerm,
+          device.type,
+          device.os,
+          classifyTrafficChannel({ utmSource: campaign.utmSource, utmMedium: campaign.utmMedium, utmCampaign: campaign.utmCampaign, referrerDomain: refHost }),
+          CHANNEL_RULES_VERSION,
+        )
+        .run();
 
-    // Persist incoming request URL query params on landing_url so paid-search brand bidding (gclid, msclkid, utm_*) is caught!
-    const page = link.destination_url.split("#", 1)[0]!;
-    const storedLandingUrl = clickLandingUrl(url.search ? `${page}${page.includes("?") ? "&" : "?"}${url.search.slice(1)}` : page);
+      await ports.telemetry.recordClick({
+        orgId: effectiveOrgId,
+        programId: link.program_id,
+        envMode: linkEnvMode,
+        eventType: "click",
+        affiliateId: link.affiliate_id,
+        linkOrCouponId: link.id,
+        sub1: sub1 ?? undefined,
+        sub2: sub2 ?? undefined,
+        countryCode: countryCode ?? undefined,
+        deviceOs,
+        referrerDomain: refHost ?? undefined,
+        isUniqueVisitor,
+      });
 
-    // Campaign tags come from the visitor's link first, then the destination's own tags. Device is a
-    // coarse class (never the user agent itself).
-    const campaign = extractUtmTags(url.searchParams, link.destination_url);
-    const device = classifyDevice(ua, { mobile: c.req.header("Sec-CH-UA-Mobile"), platform: c.req.header("Sec-CH-UA-Platform") });
-    await db
-      .prepare(
-        `INSERT INTO attributed_clicks
-         (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
-          utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, channel, channel_rules_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        clickId,
-        effectiveOrgId,
-        link.program_id,
-        linkEnvMode,
-        link.affiliate_id,
-        link.id,
-        sub1,
-        sub2,
-        sub3,
-        sub4,
-        sub5,
-        storedLandingUrl,
-        refHost,
-        countryCode,
-        ipSubnetHash,
-        now,
-        expiresAt,
-        campaign.utmSource,
-        campaign.utmMedium,
-        campaign.utmCampaign,
-        campaign.utmContent,
-        campaign.utmTerm,
-        device.type,
-        device.os,
-        classifyTrafficChannel({ utmSource: campaign.utmSource, utmMedium: campaign.utmMedium, utmCampaign: campaign.utmCampaign, referrerDomain: refHost }),
-        CHANNEL_RULES_VERSION,
-      )
-      .run();
-
-    await ports.telemetry.recordClick({
-      orgId: effectiveOrgId,
-      programId: link.program_id,
-      envMode: linkEnvMode,
-      eventType: "click",
-      affiliateId: link.affiliate_id,
-      linkOrCouponId: link.id,
-      sub1: sub1 ?? undefined,
-      sub2: sub2 ?? undefined,
-      countryCode: countryCode ?? undefined,
-      deviceOs,
-      referrerDomain: refHost ?? undefined,
-      isUniqueVisitor,
-    });
-
-    await service.getLiveDO(effectiveOrgId).broadcastEvent({
-      id: createId("evt", now),
-      type: "click.recorded",
-      envMode: linkEnvMode,
-      programId: link.program_id,
-      timestamp: now,
-      summary: `Short-link click /r/${slug} (@${link.referral_handle})`,
-      payload: { clickId, slug, affiliateId: link.affiliate_id, mode: link.link_mode, referralHandle: link.referral_handle },
-    });
+      await service.getLiveDO(effectiveOrgId).broadcastEvent({
+        id: createId("evt", now),
+        type: "click.recorded",
+        envMode: linkEnvMode,
+        programId: link.program_id,
+        timestamp: now,
+        summary: `Short-link click /r/${slug} (@${link.referral_handle})`,
+        payload: { clickId, slug, affiliateId: link.affiliate_id, mode: link.link_mode, referralHandle: link.referral_handle },
+      });
+    };
+    // A number on the link, without a word about who came. The report after a yes takes it back (see the click ingest).
+    if (askFirst) await db.prepare("UPDATE referral_links SET archived_clicks = archived_clicks + 1 WHERE id = ? AND +org_id = ?").bind(link.id, effectiveOrgId).run();
+    else await recordVisit();
 
     // Flow M4: Privacy-Safe Branded Web-to-App Interstitial ("Copy ALEX20 & Download App") — Localized End-to-End!
     if (link.link_mode === "web_to_app_bridge") {
@@ -2382,7 +2396,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         stores: storeLinksFor(
           ua,
           { ios: link.ios_app_store_url, android: link.android_play_store_url, fallback: link.destination_url },
-          { via: link.referral_handle, of_cid: link.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry")) ? null : clickId, promo: coupon?.code ?? null, ...subIdsOf(url) },
+          { via: link.referral_handle, of_cid: askFirst ? null : clickId, promo: coupon?.code ?? null, ...subIdsOf(url) },
         ),
         brandingJson: link.branding_json,
         guard,
@@ -2405,14 +2419,16 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       }
     });
     dest.searchParams.set("via", link.referral_handle);
-    dest.searchParams.set("of_cid", clickId);
+    if (askFirst) {
+      // The script waits for the site's consent banner, then reports the visit for this link.
+      dest.searchParams.delete("of_cid");
+      dest.searchParams.set("of_c", "1");
+      dest.searchParams.set("of_l", link.id);
+    } else dest.searchParams.set("of_cid", clickId);
     // of.js stores the click for the program's cookie window and follows its attribution model
     // (first touch keeps an earlier click), unless the site's script tag sets data-attribution.
     dest.searchParams.set("of_w", String(link.cookie_window_days));
     dest.searchParams.set("of_m", link.attribution_model === "first_touch" ? "first" : "last");
-    // Privacy by default: for EEA / UK / Swiss visitors (consent_policy "auto") the script keeps the click
-    // id in memory until the site's consent banner says yes.
-    if (link.consent_policy === "auto" && visitorNeedsConsent(c.req.header("cf-ipcountry"))) dest.searchParams.set("of_c", "1");
     if (sub1) dest.searchParams.set("sub1", sub1);
 
     // Social Snowball-style SafeLinks: dynamically mint a single-use 24h shopper code per click to defeat Honey/RetailMeNot scrapers!
@@ -2493,6 +2509,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       sub4?: string | null;
       sub5?: string | null;
       previousClickId?: string | null;
+      /** The visitor agreed: needed to report a visit whose address says to ask first (`of_c=1`). */
+      consent?: boolean;
       userAgent?: string | null;
       /** Server-forwarded clicks: the visitor's country (ISO alpha-2) for the consent policy. */
       visitorCountry?: string | null;
@@ -2572,6 +2590,38 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     // The request address lets the shipped local-dev secret work on localhost only (never in production).
     const ipHashSecret = resolveVerifiedSigningSecret(bindings.SIGNING_SECRET, { requestUrl: c.req.raw.url });
     const ipSubnetHash = ipSubnet ? await hmacSha256Hex(ipHashSecret, `ip_subnet:${ctx.orgId}:${ipSubnet}`) : null;
+    const activeCoupon = await db
+      .prepare(
+        `SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
+      )
+      .bind(ctx.orgId, aff.id, now)
+      .first<{ code: string; buyer_discount_label: string | null }>();
+    const answer = (clickId: string | null, consentRequired: boolean) =>
+      c.json({
+        clickId,
+        cookieWindowDays: aff.cookie_window_days,
+        attributionModel: aff.attribution_model,
+        ...(consentRequired ? { consentRequired: true } : {}),
+        affiliateId: aff.id,
+        banner: {
+          affiliateName: aff.display_name,
+          couponCode: activeCoupon?.code ?? null,
+          discountLabel: activeCoupon?.buyer_discount_label ?? null,
+        },
+      });
+    const marks = readLinkMarks(body.landingUrl);
+    const agreed = body.consent === true;
+    // The short link that brought this visitor said to ask first, and nobody says they agreed: nothing is stored.
+    if (marks.askFirst && !agreed) return answer(null, true);
+    const fromAddress = (...names: string[]) => capTrackingField(names.map((k) => marks.params.get(k)).find(Boolean) ?? null);
+    const subs = [
+      body.sub1 ?? fromAddress("sub1", "tm_subid1"),
+      body.sub2 ?? fromAddress("sub2", "tm_subid2"),
+      body.sub3 ?? fromAddress("sub3"),
+      body.sub4 ?? fromAddress("sub4"),
+      body.sub5 ?? fromAddress("sub5"),
+    ] as const;
+    const link = await askedFirstLink(db, { orgId: ctx.orgId, affiliateId: aff.id, landingUrl: body.landingUrl });
     const landingUrl = clickLandingUrl(body.landingUrl);
     // The same page load reported twice (a Shopify web pixel and the theme embed both see `?ref=`) stays one click.
     const duplicateOf = await findRecentDuplicateClick(db, {
@@ -2623,9 +2673,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     if (!duplicateOf) await db
       .prepare(
         `INSERT INTO attributed_clicks
-         (id, org_id, program_id, env_mode, affiliate_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
+         (id, org_id, program_id, env_mode, affiliate_id, link_id, sub1, sub2, sub3, sub4, sub5, landing_url, referrer_domain, country_code, ip_subnet_hash, clicked_at, expires_at,
           utm_source, utm_medium, utm_campaign, utm_content, utm_term, device_type, device_os, previous_click_id, channel, channel_rules_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         clickId,
@@ -2633,11 +2683,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         aff.prog_id,
         ctx.envMode,
         aff.id,
-        body.sub1 ?? null,
-        body.sub2 ?? null,
-        body.sub3 ?? null,
-        body.sub4 ?? null,
-        body.sub5 ?? null,
+        link?.id ?? null,
+        ...subs,
         landingUrl,
         refDomain,
         countryCode,
@@ -2657,6 +2704,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       )
       .run();
 
+    if (!duplicateOf) await link?.countsItself();
+
     if (!duplicateOf) await ports.telemetry.recordClick({
       orgId: ctx.orgId,
       programId: aff.prog_id,
@@ -2664,19 +2713,12 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       eventType: "click",
       affiliateId: aff.id,
       linkOrCouponId: aff.referral_handle,
-      sub1: body.sub1 ?? undefined,
-      sub2: body.sub2 ?? undefined,
+      sub1: subs[0] ?? undefined,
+      sub2: subs[1] ?? undefined,
       countryCode: countryCode ?? undefined,
       referrerDomain: refDomain ?? undefined,
       isUniqueVisitor,
     });
-
-    const activeCoupon = await db
-      .prepare(
-        `SELECT code, buyer_discount_label FROM coupons WHERE +org_id = ? AND affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND ${USABLE_COUPON_SQL} ORDER BY created_at ASC LIMIT 1`,
-      )
-      .bind(ctx.orgId, aff.id, now)
-      .first<{ code: string; buyer_discount_label: string | null }>();
 
     if (!duplicateOf) await service.getLiveDO(ctx.orgId).broadcastEvent({
       id: createId("evt", now),
@@ -2684,27 +2726,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       envMode: ctx.envMode,
       programId: aff.prog_id,
       timestamp: now,
-      summary: `Web click tracked for @${aff.referral_handle}${body.isLegacyTap ? " (Tapfiliate legacy alias!)" : ""}`,
-      payload: { clickId, affiliateId: aff.id, sub1: body.sub1 ?? null, referralHandle: aff.referral_handle },
+      summary: `Web click tracked for @${aff.referral_handle}${body.isLegacyTap || marks.params.get("tap_s") ? " (Tapfiliate legacy alias!)" : ""}`,
+      payload: { clickId, affiliateId: aff.id, sub1: subs[0], referralHandle: aff.referral_handle },
     });
 
-    return c.json({
-      clickId,
-      cookieWindowDays: aff.cookie_window_days,
-      attributionModel: aff.attribution_model,
-      // Privacy by default (consent_policy "auto"): this visitor's browser stores nothing until consent.
-      // A server forwarding the click (secret key) says where the visitor is with visitorCountry.
-      ...((aff as { consent_policy?: string | null }).consent_policy === "auto" &&
-      visitorNeedsConsent(countryCode)
-        ? { consentRequired: true }
-        : {}),
-      affiliateId: aff.id,
-      banner: {
-        affiliateName: aff.display_name,
-        couponCode: activeCoupon?.code ?? null,
-        discountLabel: activeCoupon?.buyer_discount_label ?? null,
-      },
-    });
+    // Privacy by default (consent_policy "auto"): this visitor's browser stores nothing until consent.
+    // A server forwarding the click (secret key) says where the visitor is with visitorCountry.
+    return answer(clickId, !agreed && (aff as { consent_policy?: string | null }).consent_policy === "auto" && visitorNeedsConsent(countryCode));
   };
 
   app.post("/v1/sdk/clicks", (c) => handleSdkClickIngest(c));
@@ -2773,6 +2801,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             referrer: c.req.query("referrer") ?? null,
             sub1: c.req.query("sub1") ?? null,
             visitorCountry: c.req.query("visitorCountry") ?? null,
+            consent: false,
           }
         : ((await (c.req.json() as Promise<Record<string, unknown>>).catch(() => ({}))) as {
             programId?: string;
@@ -2782,6 +2811,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
             sub1?: string | null;
             /** Codes checked by a server: the visitor's country (ISO alpha-2) for the consent policy. */
             visitorCountry?: string | null;
+            /** The visitor agreed (see the click ingest). */
+            consent?: boolean;
           }),
     );
 
@@ -2908,7 +2939,9 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     // Where the visitor is: a server with a secret key states it, a browser's own request shows it.
     const countryCode = sdkAuth.keyType === "secret" ? statedCountryCode(body.visitorCountry) : (c.req.header("cf-ipcountry") ?? null);
     let clickId: string | null = null;
-    if (c.req.method !== "GET" && body.landingUrl) {
+    // A visitor a short link said to ask first: the code is checked, and the visit is stored only after a yes.
+    const askFirst = readLinkMarks(body.landingUrl).askFirst && body.consent !== true;
+    if (c.req.method !== "GET" && body.landingUrl && !askFirst) {
       clickId = createId("clk", now);
       const expiresAt = now + coupon.cookie_window_days * 86_400_000;
       // The request address lets the shipped local-dev secret work on localhost only (never in production).
@@ -2973,7 +3006,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       attributionModel: coupon.attribution_model,
       clickId,
       // As on clicks: this visitor's browser stores neither the code nor the click until consent.
-      ...(coupon.consent_policy === "auto" && visitorNeedsConsent(countryCode) ? { consentRequired: true } : {}),
+      ...(askFirst || (body.consent !== true && coupon.consent_policy === "auto" && visitorNeedsConsent(countryCode)) ? { consentRequired: true } : {}),
       affiliate: {
         id: coupon.affiliate_id,
         displayName: coupon.affiliate_name,
@@ -4395,7 +4428,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .bind(ctx.orgId, aff.id, now)
         .first<{ code: string; buyer_discount_label: string | null }>(),
       db
-        .prepare("SELECT short_slug FROM referral_links WHERE org_id = ? AND affiliate_id = ? ORDER BY created_at ASC LIMIT 1")
+        .prepare(`SELECT short_slug FROM referral_links WHERE org_id = ? AND affiliate_id = ? AND ${SHORT_LINK_ON_SQL} ORDER BY created_at ASC LIMIT 1`)
         .bind(ctx.orgId, aff.id)
         .first<{ short_slug: string }>(),
       canMintPortalSso
@@ -5923,6 +5956,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .bind(body.programId, ctx.orgId)
       .first<{ id: string }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
+    if (await shortLinksOff(db, body.programId)) return c.json({ error: SHORT_LINKS_OFF }, 409);
     const affOwned = await db
       .prepare("SELECT id, status, env_mode FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ?")
       .bind(body.affiliateId, ctx.orgId, body.programId)
@@ -11174,6 +11208,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
                   COALESCE((SELECT COUNT(*) FROM attributed_clicks ac WHERE ac.link_id = l.id), 0) + COALESCE(l.archived_clicks, 0) as click_count
            FROM referral_links l
            WHERE l.affiliate_id = ?
+             AND NOT EXISTS (SELECT 1 FROM programs sp WHERE sp.id = l.program_id AND sp.site_links_only = 1)
            ORDER BY l.created_at DESC`,
         )
         .bind(aff.id)
@@ -11682,6 +11717,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         name: program?.name,
         primaryLandingUrl: program?.primary_landing_url,
         primary_landing_url: program?.primary_landing_url,
+        // Partners share only links to the program's own site: the portal offers no short links.
+        siteLinksOnly: program?.site_links_only === 1,
         currency: program?.currency ?? "USD",
         // The minimum actually enforced when a partner requests a payout.
         minPayoutMinor: effectiveMinPayoutMinor,

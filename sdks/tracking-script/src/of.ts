@@ -79,7 +79,8 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
   let consent = !/^(opt-in|gcm|tcf)$/.test(cm) && !gpc;
   // The visitor said yes on this page: an answer that asks for consent in their region can't take it back.
   let said: boolean | undefined;
-  const ask = (x: unknown) => x && !said && (consent = !1);
+  // True when this visitor must be asked first and hasn't answered.
+  const ask = (x: unknown) => x && !said && !(consent = !1);
   // What this page knows, by storage key: the value, the code or mark kept with it, and the days it has left.
   // Without consent this is all there is; consent writes it to the browser, and a denial only empties the browser.
   type Known = { val?: string | null; c?: string | null; d: number };
@@ -324,7 +325,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     // keeps the id (1-365 days). The server checks every id and its own expiry before crediting it.
     // of_c: the server knows this visitor is in a region where storing a click id needs consent
     // (EEA, UK, Switzerland) and the program asks for it: keep ids in memory until consent is given.
-    ask(gp("of_c"));
+    const wait = ask(gp("of_c"));
     const winDays = Math.min(365, Math.max(1, +gp(W_Q)! || 30));
     const urlPromo = couponParams.map(gp).find(Boolean) || null;
     const mp = paramNames.find(gp);
@@ -339,22 +340,26 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     }
 
     if (!exCid && handle && pubKey) {
-      try {
-        const j = await postJ("clicks", {
+      const landingUrl = cleanLoc();
+      const report = () =>
+        postJ("clicks", {
+          // Everything else in the address (sub ids, `tap_s`) the server reads from landingUrl.
           handle,
-          isLegacyTap: mp == "tap_s",
-          landingUrl: cleanLoc(),
+          landingUrl,
           referrer: d.referrer,
           sub1: s1,
-          sub2: gp("sub2") || gp("tm_subid2"),
-          sub3: gp("sub3"),
-          sub4: gp("sub4"),
-          sub5: gp("sub5"),
           previousClickId: prev,
-        });
-        if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
-        if (j?.banner && !urlPromo) renderBnr(j.banner);
-      } catch {}
+          consent: said,
+        })
+          .then((j) => {
+            if (j?.clickId) saveClk(j.clickId, j.cookieWindowDays || winDays, urlPromo, j.cookieWindowDays);
+            if (j?.banner && !urlPromo) renderBnr(j.banner);
+            decDom();
+          })
+          .catch(() => {});
+      // A partner's short link to a visitor who must be asked first: the visit is not reported before a yes.
+      if (wait) held = report;
+      else await report();
     }
 
     if (urlPromo && pubKey && !keep) await applyCpn(urlPromo, s1);
@@ -366,13 +371,15 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
         customerSignature: ua(el, "customer-signature"),
       });
     if (cleanUrl) {
-      const c = stripQ([...paramNames, ...couponParams, CID_Q, K_CLK, W_Q, "of_m"]);
+      const c = stripQ([...paramNames, ...couponParams, CID_Q, K_CLK, W_Q, "of_m", "of_l"]);
       if (c != loc.href) history.replaceState(null, "", c);
     }
     decDom();
   };
 
   let tp: Promise<void>;
+  // The report of a visit that waits for a yes.
+  let held: (() => Promise<void>) | undefined;
   // A storage or network failure in tracking never makes later of() calls reject.
   const runTrack = () => (tp = track().catch(() => {}));
   // The server answers firstClickInvalid when the stored first click is unknown or expired: it is
@@ -391,6 +398,7 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     // Read before the switch: without consent the page's own memory is what counts.
     const now = ks.map(known);
     consent = said = yes;
+    if (yes) (tp = tp.then(held)), (held = void 0);
     ks.map((k, i) => (yes ? now[i]!.val && save(k, now[i]!.val!, now[i]!.d, now[i]!.c) : wipe(k)));
     if (!yes) wipe(K_CLK + "_js");
     else if (getCid()) told();

@@ -1672,7 +1672,7 @@ const initializedDataPlaneDbs = new WeakSet<object>();
  * Bump on every change to the upgrade code below (tests/schema-fingerprint.test.ts fails until you do); the
  * DDL and index lists are covered by the hash. Format: "<date>.<n>", always increasing.
  */
-export const DATA_PLANE_SCHEMA_REVISION = "2027-01-02.2";
+export const DATA_PLANE_SCHEMA_REVISION = "2027-01-02.3";
 let dataPlaneSchemaVersion: string | null = null;
 
 /**
@@ -1903,6 +1903,8 @@ async function upgradeDataPlaneSchema(target: D1Database): Promise<void> {
     "ALTER TABLE programs ADD COLUMN mobile_offering_key TEXT",
     "ALTER TABLE programs ADD COLUMN apple_offer_identifier TEXT",
     "ALTER TABLE programs ADD COLUMN google_play_offer_id TEXT",
+    // 1: partners share only links to the program's own site; its short links are off (see short-slugs.ts).
+    "ALTER TABLE programs ADD COLUMN site_links_only INTEGER NOT NULL DEFAULT 0",
     // The buyer of an app sale without a partner, for an hour: their code may arrive after the sale.
     "ALTER TABLE billing_events ADD COLUMN waiting_customer_id TEXT",
     // Monthly payouts run on this day of the month (1-28; NULL = 1).

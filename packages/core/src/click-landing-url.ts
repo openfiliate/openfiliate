@@ -36,3 +36,21 @@ export function clickLandingUrl(raw: string | null | undefined): string | null {
   const query = kept.toString();
   return (query ? `${page}?${query}` : page).slice(0, MAX_CHARS);
 }
+
+/** What a short link's redirect wrote into the landing address, next to the partner's handle. */
+export interface LinkMarks {
+  /** `of_c`: this visitor must agree before the visit is stored. */
+  askFirst: boolean;
+  /** `of_l`: the short link, so that a visit reported after a yes still counts for it. */
+  linkId: string | null;
+  /** Sub ids and the old platform's parameter, for reports that leave them to the address. */
+  params: URLSearchParams;
+}
+
+export function readLinkMarks(landingUrl: string | null | undefined): LinkMarks {
+  const raw = typeof landingUrl === "string" ? landingUrl.split("#", 1)[0]! : "";
+  const at = raw.indexOf("?");
+  const params = new URLSearchParams(at < 0 ? "" : raw.slice(at + 1));
+  const linkId = params.get("of_l") ?? "";
+  return { askFirst: Boolean(params.get("of_c")), linkId: /^[\w-]{4,64}$/.test(linkId) ? linkId : null, params };
+}

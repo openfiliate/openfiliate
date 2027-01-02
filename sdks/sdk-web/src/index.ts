@@ -208,6 +208,11 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
    */
   function setConsent(granted: boolean): void {
     consentGranted = consentStated = granted;
+    if (granted && heldClick) {
+      const held = heldClick;
+      heldClick = null;
+      void trackClick(held).catch(() => {});
+    }
     if (typeof document === "undefined") return;
     const clickId = getClickId();
     const couponCode = getCoupon();
@@ -227,6 +232,13 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     }
   }
 
+  /** A visit that waits for a yes: a partner's short link said to ask this visitor first. */
+  let heldClick: Parameters<typeof trackClick>[0] | null = null;
+
+  /**
+   * Reports a visit. On a page opened from a short link that says to ask first (`of_c=1`), nothing is sent until
+   * `setConsent(true)`: the answer then has `clickId: null` and `consentRequired: true`.
+   */
   async function trackClick(input: {
     handle: string;
     landingUrl?: string;
@@ -237,7 +249,12 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     sub4?: string;
     sub5?: string;
     isLegacyTap?: boolean;
-  }): Promise<{ clickId: string; cookieWindowDays: number; attributionModel?: "last_touch" | "first_touch"; consentRequired?: boolean }> {
+  }): Promise<{ clickId: string | null; cookieWindowDays: number; attributionModel?: "last_touch" | "first_touch"; consentRequired?: boolean }> {
+    const landingUrl = sanitizeLandingUrl(input.landingUrl ?? (typeof location !== "undefined" ? location.href : undefined));
+    if (!consentStated && landingUrl && new URL(landingUrl).searchParams.get("of_c")) {
+      heldClick = { ...input, landingUrl };
+      return { clickId: null, cookieWindowDays: clickDays, consentRequired: true };
+    }
     const res = await fetch(`${baseUrl}/v1/sdk/clicks`, {
       method: "POST",
       headers: {
@@ -246,13 +263,14 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
       },
       body: JSON.stringify({
         ...input,
-        landingUrl: sanitizeLandingUrl(input.landingUrl ?? (typeof location !== "undefined" ? location.href : undefined)),
+        landingUrl,
         referrer: input.referrer ?? (typeof document !== "undefined" ? document.referrer || null : null),
+        consent: consentStated || undefined,
       }),
     });
     if (!res.ok) throw new Error(`OpenFiliate trackClick failed: ${res.status}`);
     const data = (await res.json()) as {
-      clickId: string;
+      clickId: string | null;
       cookieWindowDays: number;
       attributionModel?: "last_touch" | "first_touch";
       consentRequired?: boolean;
@@ -261,7 +279,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
     askFirst(data.consentRequired);
     const priorClickId = getClickId();
     const isFirstTouch = config.attributionModel === "first_touch" || data.attributionModel === "first_touch";
-    if (!(isFirstTouch && priorClickId)) {
+    if (data.clickId && !(isFirstTouch && priorClickId)) {
       setClickId(data.clickId, data.cookieWindowDays);
     }
     return data;
@@ -334,6 +352,7 @@ export function createOpenFiliateClient(config: OpenFiliateWebConfig) {
       },
       body: JSON.stringify({
         code,
+        consent: consentStated || undefined,
         landingUrl: sanitizeLandingUrl(typeof location !== "undefined" ? location.href : undefined),
         referrer: typeof document !== "undefined" ? document.referrer || null : null,
       }),

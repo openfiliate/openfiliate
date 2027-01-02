@@ -206,7 +206,7 @@ export class OpenFiliateMobile {
     sub1?: string;
     sub2?: string;
     sub3?: string;
-  }): Promise<{ clickId: string; cookieWindowDays: number }> {
+  }): Promise<{ clickId: string | null; cookieWindowDays: number }> {
     const cfg = this.instanceConfig ?? OpenFiliateMobile.config;
     if (!cfg) {
       throw new Error("Configure OpenFiliateMobile via constructor or OpenFiliateMobile.configure() before trackClick()");
@@ -224,7 +224,7 @@ export class OpenFiliateMobile {
     if (!res.ok) {
       throw new Error(`OpenFiliate trackClick failed (${res.status})`);
     }
-    const data = (await res.json()) as { clickId: string; cookieWindowDays: number };
+    const data = (await res.json()) as { clickId: string | null; cookieWindowDays: number };
     if (data.clickId) {
       this.instanceClickId = data.clickId;
       OpenFiliateMobile.activeClickId = data.clickId;
@@ -297,7 +297,7 @@ export class OpenFiliateMobile {
     sub1?: string;
     sub2?: string;
     sub3?: string;
-  }): Promise<{ clickId: string; cookieWindowDays: number }> {
+  }): Promise<{ clickId: string | null; cookieWindowDays: number }> {
     return new OpenFiliateMobile().trackClick(input);
   }
 

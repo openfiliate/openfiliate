@@ -40,6 +40,7 @@ export const OPENAPI_RESOURCE_SCHEMAS: Record<string, Schema> = {
       coupon_vs_click_priority: str("Which wins when a sale has both a code and a click.", { examples: ["coupon_wins"] }),
       commission_basis: str(undefined, { examples: ["net_proceeds"] }),
       mlm_enabled: flag("Second-tier commissions are on"),
+      site_links_only: flag("Partners share only links to your own site; short links are off"),
       created_at: ms("Created"),
       updated_at: ms("Last changed"),
     },

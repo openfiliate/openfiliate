@@ -272,6 +272,8 @@ interface PortalMeResponse {
     };
     acceptedPayoutMethods?: string[];
     primary_landing_url: string | null;
+    /** Partners share only links to the program's own site: no short links here. */
+    siteLinksOnly?: boolean;
     mlm_enabled: number;
     mlm_tier2_rate_bps: number | null;
     branding_json: string;
@@ -3197,7 +3199,7 @@ export function PortalPage({
                           {t("portal.copyAutoApplyLink", undefined, "Copy link that applies this code")}
                         </button>
                       )}
-                      {c.status === "active" && (
+                      {c.status === "active" && !me.program.siteLinksOnly && (
                         <button
                           type="button"
                           className="of-btn of-btn-sm"
@@ -3218,139 +3220,141 @@ export function PortalPage({
               </div>
             </div>
 
-            <div className="of-card of-stack">
-              <h3 className="of-card-title">{t("portal.shortLinksTitle", undefined, "Create a short link")}</h3>
-              <div className="of-row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
-                <div className="of-field" style={{ flex: "1 1 160px" }}>
-                  <label className="of-label" htmlFor="portal-new-slug">
-                    {t("portal.shortLinkNameLabel", undefined, "Link name (letters, numbers, - or _)")}
-                  </label>
-                  <input
-                    id="portal-new-slug"
-                    className="of-input"
-                    placeholder="yt-review"
-                    value={newSlug}
-                    onChange={(e) => setNewSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
-                  />
-                </div>
-                <div className="of-field" style={{ flex: "1 1 220px" }}>
-                  <label className="of-label" htmlFor="portal-new-link-mode">
-                    {t("portal.shortLinkTypeLabel", undefined, "Link type")}
-                  </label>
-                  <select
-                    id="portal-new-link-mode"
-                    className="of-select"
-                    value={newLinkMode}
-                    onChange={(e) => setNewLinkMode(e.target.value as typeof newLinkMode)}
+            {!me.program.siteLinksOnly && (
+              <div className="of-card of-stack">
+                <h3 className="of-card-title">{t("portal.shortLinksTitle", undefined, "Create a short link")}</h3>
+                <div className="of-row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+                  <div className="of-field" style={{ flex: "1 1 160px" }}>
+                    <label className="of-label" htmlFor="portal-new-slug">
+                      {t("portal.shortLinkNameLabel", undefined, "Link name (letters, numbers, - or _)")}
+                    </label>
+                    <input
+                      id="portal-new-slug"
+                      className="of-input"
+                      placeholder="yt-review"
+                      value={newSlug}
+                      onChange={(e) => setNewSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
+                    />
+                  </div>
+                  <div className="of-field" style={{ flex: "1 1 220px" }}>
+                    <label className="of-label" htmlFor="portal-new-link-mode">
+                      {t("portal.shortLinkTypeLabel", undefined, "Link type")}
+                    </label>
+                    <select
+                      id="portal-new-link-mode"
+                      className="of-select"
+                      value={newLinkMode}
+                      onChange={(e) => setNewLinkMode(e.target.value as typeof newLinkMode)}
+                    >
+                      <option value="direct">{linkModeLabel("direct")}</option>
+                      <option value="web_to_app_bridge">{linkModeLabel("web_to_app_bridge")}</option>
+                      <option value="safelink">{linkModeLabel("safelink")}</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className="of-btn of-btn-primary"
+                    disabled={
+                      me.affiliate.status !== "active" ||
+                      !hasLandingPage ||
+                      newSlug.trim().length < 2 ||
+                      isLocked("portal-create-link")
+                    }
+                    onClick={() =>
+                      void runLocked("portal-create-link", async () => {
+                        if (newSlug.trim().length < 2 || !builtDeepLink) return;
+                        try {
+                          await apiFetch("/portal/api/links", {
+                            method: "POST",
+                            headers: { Authorization: `Bearer ${portalToken}` },
+                            body: JSON.stringify({
+                              shortSlug: newSlug,
+                              destinationUrl: deepLinkValidation.url,
+                              defaultSub1: sub1,
+                              linkMode: newLinkMode,
+                            }),
+                          });
+                          setNewSlug("");
+                          qc.invalidateQueries({ queryKey: ["portal-me"] });
+                          notify(t("portal.shortLinkCreated", undefined, "Short link created."));
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : t("portal.shortLinkCreateFailed", undefined, "Couldn't create the short link. Try a different name."), "error");
+                        }
+                      })
+                    }
                   >
-                    <option value="direct">{linkModeLabel("direct")}</option>
-                    <option value="web_to_app_bridge">{linkModeLabel("web_to_app_bridge")}</option>
-                    <option value="safelink">{linkModeLabel("safelink")}</option>
-                  </select>
+                    {t("portal.createShortLink", undefined, "Create")}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="of-btn of-btn-primary"
-                  disabled={
-                    me.affiliate.status !== "active" ||
-                    !hasLandingPage ||
-                    newSlug.trim().length < 2 ||
-                    isLocked("portal-create-link")
-                  }
-                  onClick={() =>
-                    void runLocked("portal-create-link", async () => {
-                      if (newSlug.trim().length < 2 || !builtDeepLink) return;
-                      try {
-                        await apiFetch("/portal/api/links", {
-                          method: "POST",
-                          headers: { Authorization: `Bearer ${portalToken}` },
-                          body: JSON.stringify({
-                            shortSlug: newSlug,
-                            destinationUrl: deepLinkValidation.url,
-                            defaultSub1: sub1,
-                            linkMode: newLinkMode,
-                          }),
-                        });
-                        setNewSlug("");
-                        qc.invalidateQueries({ queryKey: ["portal-me"] });
-                        notify(t("portal.shortLinkCreated", undefined, "Short link created."));
-                      } catch (err) {
-                        notify(err instanceof Error ? err.message : t("portal.shortLinkCreateFailed", undefined, "Couldn't create the short link. Try a different name."), "error");
-                      }
-                    })
-                  }
-                >
-                  {t("portal.createShortLink", undefined, "Create")}
-                </button>
-              </div>
-              {newLinkMode !== "direct" && (
-                <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
-                  {newLinkMode === "web_to_app_bridge"
-                    ? t("portal.linkModeAppHelp", undefined, "Shows a page with your promo code to copy, then opens the app store.")
-                    : t("portal.linkModeSafelinkHelp", undefined, "Each visitor gets a unique one-time discount code, so your code can't be copied to coupon sites.")}
-                </p>
-              )}
-              <div className="of-stack" style={{ gap: 6 }}>
-                {me.links.map((l) => {
-                  const fullShort = formatShortUrl(l.short_slug);
-                  return (
-                    <div key={l.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12.5 }}>
-                      <span className="of-mono of-muted">{fullShort}</span>
-                      <div className="of-row" style={{ gap: 6 }}>
-                        <span className="of-badge">
-                          {t("portal.clicksCount", { count: l.click_count ?? 0 }, "{{count}} clicks")}
-                        </span>
-                        <span className="of-badge">{linkModeLabel(l.link_mode)}</span>
-                        <button
-                          type="button"
-                          className="of-btn of-btn-sm"
-                          style={{ padding: "2px 7px" }}
-                          aria-label={t("portal.copyShortLinkAria", { url: fullShort }, "Copy link {{url}}")}
-                          title={t("portal.copyLink")}
-                          onClick={async () => {
-                            if (await copyWithFeedback(fullShort, t("portal.linkCopied", undefined, "Link copied."))) {
-                              markLinkCopied();
-                            }
-                          }}
-                        >
-                          <Copy size={11} aria-hidden="true" />
-                        </button>
-                        {l.short_slug !== me.affiliate.referral_handle && (
+                {newLinkMode !== "direct" && (
+                  <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
+                    {newLinkMode === "web_to_app_bridge"
+                      ? t("portal.linkModeAppHelp", undefined, "Shows a page with your promo code to copy, then opens the app store.")
+                      : t("portal.linkModeSafelinkHelp", undefined, "Each visitor gets a unique one-time discount code, so your code can't be copied to coupon sites.")}
+                  </p>
+                )}
+                <div className="of-stack" style={{ gap: 6 }}>
+                  {me.links.map((l) => {
+                    const fullShort = formatShortUrl(l.short_slug);
+                    return (
+                      <div key={l.id} className="of-row" style={{ justifyContent: "space-between", fontSize: 12.5 }}>
+                        <span className="of-mono of-muted">{fullShort}</span>
+                        <div className="of-row" style={{ gap: 6 }}>
+                          <span className="of-badge">
+                            {t("portal.clicksCount", { count: l.click_count ?? 0 }, "{{count}} clicks")}
+                          </span>
+                          <span className="of-badge">{linkModeLabel(l.link_mode)}</span>
                           <button
                             type="button"
                             className="of-btn of-btn-sm"
                             style={{ padding: "2px 7px" }}
-                            aria-label={t("portal.deleteShortLinkAria", { url: fullShort }, "Delete link {{url}}")}
-                            title={t("common.delete")}
-                            disabled={isLocked(`del-link-${l.id}`)}
-                            onClick={() =>
-                              void runLocked(`del-link-${l.id}`, async () => {
-                                if (!window.confirm(t("confirm.deleteLink"))) return;
-                                try {
-                                  await apiFetch(`/portal/api/links/${l.id}`, {
-                                    method: "DELETE",
-                                    headers: { Authorization: `Bearer ${portalToken}` },
-                                  });
-                                  qc.invalidateQueries({ queryKey: ["portal-me"] });
-                                  notify(t("portal.shortLinkDeleted", undefined, "Link deleted."));
-                                } catch (err) {
-                                  notify(
-                                    err instanceof Error ? err.message : t("portal.shortLinkDeleteFailed", undefined, "Couldn't delete the link. Please try again."),
-                                    "error",
-                                  );
-                                }
-                              })
-                            }
+                            aria-label={t("portal.copyShortLinkAria", { url: fullShort }, "Copy link {{url}}")}
+                            title={t("portal.copyLink")}
+                            onClick={async () => {
+                              if (await copyWithFeedback(fullShort, t("portal.linkCopied", undefined, "Link copied."))) {
+                                markLinkCopied();
+                              }
+                            }}
                           >
-                            <Trash2 size={11} aria-hidden="true" />
+                            <Copy size={11} aria-hidden="true" />
                           </button>
-                        )}
+                          {l.short_slug !== me.affiliate.referral_handle && (
+                            <button
+                              type="button"
+                              className="of-btn of-btn-sm"
+                              style={{ padding: "2px 7px" }}
+                              aria-label={t("portal.deleteShortLinkAria", { url: fullShort }, "Delete link {{url}}")}
+                              title={t("common.delete")}
+                              disabled={isLocked(`del-link-${l.id}`)}
+                              onClick={() =>
+                                void runLocked(`del-link-${l.id}`, async () => {
+                                  if (!window.confirm(t("confirm.deleteLink"))) return;
+                                  try {
+                                    await apiFetch(`/portal/api/links/${l.id}`, {
+                                      method: "DELETE",
+                                      headers: { Authorization: `Bearer ${portalToken}` },
+                                    });
+                                    qc.invalidateQueries({ queryKey: ["portal-me"] });
+                                    notify(t("portal.shortLinkDeleted", undefined, "Link deleted."));
+                                  } catch (err) {
+                                    notify(
+                                      err instanceof Error ? err.message : t("portal.shortLinkDeleteFailed", undefined, "Couldn't delete the link. Please try again."),
+                                      "error",
+                                    );
+                                  }
+                                })
+                              }
+                            >
+                              <Trash2 size={11} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <PortalLinkStatsCard

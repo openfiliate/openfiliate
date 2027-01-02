@@ -1159,6 +1159,7 @@ export function ConsolePage() {
                   onSelectCustomer={(id) => goToTarget(id ? { section: "customers", customerId: id } : { section: "customers" })}
                   onOpenPartner={(affiliateId) => goToTarget({ section: "partners", partnerId: affiliateId })}
                   canEditRetention={rbac.canWritePrograms}
+                  onProgramChanged={() => void qc.invalidateQueries({ queryKey: ["programs"] })}
                   notify={notify}
                 />
               )}

@@ -464,6 +464,7 @@ export function CustomersPanel({
   onSelectCustomer,
   onOpenPartner,
   canEditRetention,
+  onProgramChanged,
   notify,
 }: {
   t: T;
@@ -478,6 +479,8 @@ export function CustomersPanel({
   onOpenPartner?: (affiliateId: string) => void;
   /** Show the program's click retention setting (editable when true). */
   canEditRetention?: boolean;
+  /** A setting other pages read from the program changed. */
+  onProgramChanged?: () => void;
   notify?: (msg: string, kind?: "info" | "error") => void;
 }) {
   const [q, setQ] = useState("");
@@ -630,7 +633,7 @@ export function CustomersPanel({
           />
         ) : null}
       </div>
-      {programId ? <ClickRetentionCard t={t} apiFetch={apiFetch} programId={programId} canWrite={Boolean(canEditRetention)} notify={notify} locale={locale} /> : null}
+      {programId ? <ClickRetentionCard t={t} apiFetch={apiFetch} programId={programId} canWrite={Boolean(canEditRetention)} notify={notify} locale={locale} onProgramChanged={onProgramChanged} /> : null}
     </div>
   );
 }
@@ -982,24 +985,29 @@ export function ClickRetentionCard({
   canWrite,
   notify,
   locale,
+  onProgramChanged,
 }: {
   t: T;
   apiFetch: ApiFetch;
   programId: string;
   canWrite: boolean;
   locale?: string;
+  /** A setting other pages read from the program changed. */
+  onProgramChanged?: () => void;
   notify?: (msg: string, kind?: "info" | "error") => void;
 }) {
   const [value, setValue] = useState<string | null>(null);
   const [consent, setConsent] = useState<"auto" | "site">("site");
+  const [siteLinks, setSiteLinks] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    apiFetch<{ data: { click_retention_months?: number | null; consent_policy?: string } }>(`/v1/programs/${encodeURIComponent(programId)}/guardrails`)
+    apiFetch<{ data: { click_retention_months?: number | null; consent_policy?: string; site_links_only?: number } }>(`/v1/programs/${encodeURIComponent(programId)}/guardrails`)
       .then((r) => {
         if (!live) return;
         setValue(r.data.click_retention_months == null ? "" : String(r.data.click_retention_months));
         setConsent(r.data.consent_policy === "auto" ? "auto" : "site");
+        setSiteLinks(r.data.site_links_only === 1);
       })
       .catch(() => live && setValue(""));
     return () => {
@@ -1040,6 +1048,23 @@ export function ClickRetentionCard({
       setBusy(false);
     }
   };
+  const saveSiteLinks = async (next: boolean) => {
+    if (busy || !canWrite) return;
+    const ask = (globalThis as { confirm?: (msg: string) => boolean }).confirm;
+    if (next && ask && !ask(t("journey.siteLinksConfirm", undefined, "Turn off short links? Short links your partners have already shared stop working until you turn them on again."))) return;
+    setBusy(true);
+    setSiteLinks(next);
+    try {
+      await apiFetch(`/v1/programs/${encodeURIComponent(programId)}/guardrails`, { method: "PUT", body: JSON.stringify({ siteLinksOnly: next }) });
+      onProgramChanged?.();
+      notify?.(t("journey.siteLinksSaved", undefined, "Link setting saved."));
+    } catch (err) {
+      setSiteLinks(!next);
+      notify?.(err instanceof Error && err.message ? err.message : t("journey.siteLinksFailed", undefined, "Couldn't save the link setting."), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
   if (value == null) return null;
   return (
     <section className="of-card of-stack" style={{ gap: 8 }} aria-labelledby="ofj-retention-title" data-testid="click-retention">
@@ -1061,7 +1086,27 @@ export function ClickRetentionCard({
             {t(
               "journey.consentHelp",
               undefined,
-              "Visitors from the EU, EEA, UK and Switzerland get nothing stored until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Without consent, a sale on the same page is still credited.",
+              "Visitors from the EU, EEA, UK and Switzerland get nothing stored in their browser until your consent banner says yes (call of('consent', 'granted'), or use data-consent=\"gcm\" or \"tcf\"). Regulators there treat affiliate tracking cookies as needing consent. Until then, a visit through a partner's short link is only counted and not credited to the partner. A sale with the partner's promo code is credited either way.",
+            )}
+          </span>
+        </span>
+      </label>
+      <label style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr)", gap: 8, alignItems: "start", fontSize: 13, cursor: canWrite ? "pointer" : undefined }}>
+        <input
+          type="checkbox"
+          checked={siteLinks}
+          disabled={!canWrite || busy}
+          onChange={(e) => void saveSiteLinks(Boolean((e.target as { checked?: boolean }).checked))}
+          data-testid="site-links-only"
+          style={{ marginTop: 3 }}
+        />
+        <span>
+          <strong>{t("journey.siteLinksLabel", undefined, "Site links only")}</strong>
+          <span className="of-muted" style={{ display: "block", fontSize: 12.5 }}>
+            {t(
+              "journey.siteLinksHelp",
+              undefined,
+              "Partners share only links to your own site (?via=their-handle), so your site can ask visitors first and load the tracking script only after a yes. Short links can't be created, and short links already shared show \"not found\".",
             )}
           </span>
         </span>

@@ -265,6 +265,7 @@ export class OpenFiliateServer {
                 body: JSON.stringify({
                   code: cleanCode,
                   visitorCountry,
+                  consent: options.consentGiven,
                   landingUrl: cleanLanding,
                   referrer: request.headers.get("Referer"),
                   sub1: url.searchParams.get("sub1") ?? url.searchParams.get("tm_subid1"),
@@ -305,7 +306,8 @@ export class OpenFiliateServer {
       const params = options.queryParams ?? ["via", "ref", "aff", "tap_s", "fpr", "dub_id", "am_id"];
       for (const p of params) {
         const handle = url.searchParams.get(p);
-        if (handle && sdkAuthKey) {
+        // A partner's short link said to ask this visitor first: the visit is not reported before a yes.
+        if (handle && sdkAuthKey && !consentBlocked) {
           try {
             const clickRes = await this.fetchImpl(`${this.baseUrl}/v1/sdk/clicks`, {
               method: "POST",
@@ -314,6 +316,7 @@ export class OpenFiliateServer {
               body: JSON.stringify({
                 handle,
                 visitorCountry,
+                consent: options.consentGiven,
                 userAgent: visitorUa,
                 isLegacyTap: p === "tap_s",
                 landingUrl: cleanLanding,

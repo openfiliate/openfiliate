@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "La comisión es para {{partner}} a través de su enlace (primer clic).",
     "privacyTitle": "Privacidad y datos",
     "consentLabel": "Preguntar primero a los visitantes de la UE y el Reino Unido",
-    "consentHelp": "A los visitantes de la UE, el EEE, el Reino Unido y Suiza no se les guarda nada hasta que tu banner de consentimiento lo permita (llama a of('consent', 'granted') o usa data-consent=\"gcm\" o \"tcf\"). Allí los reguladores consideran que las cookies de seguimiento de afiliados requieren consentimiento. Sin consentimiento, una venta en la misma página se sigue atribuyendo.",
+    "consentHelp": "A los visitantes de la UE, el EEE, el Reino Unido y Suiza no se les guarda nada en el navegador hasta que tu banner de consentimiento lo permita (llama a of('consent', 'granted') o usa data-consent=\"gcm\" o \"tcf\"). Allí los reguladores consideran que las cookies de seguimiento de afiliados requieren consentimiento. Hasta entonces, una visita por el enlace corto de un socio solo se cuenta y no se le atribuye. Una venta con el código promocional del socio se atribuye en cualquier caso.",
     "consentSaved": "Ajuste de consentimiento guardado.",
-    "consentFailed": "No se pudo guardar el ajuste de consentimiento."
+    "consentFailed": "No se pudo guardar el ajuste de consentimiento.",
+    "siteLinksLabel": "Solo enlaces a tu sitio",
+    "siteLinksHelp": "Los socios comparten solo enlaces a tu propio sitio (?via=su-identificador), así tu sitio puede preguntar primero a los visitantes y cargar el script de seguimiento solo si aceptan. No se pueden crear enlaces cortos, y los ya compartidos muestran «no encontrado».",
+    "siteLinksConfirm": "¿Desactivar los enlaces cortos? Los que tus socios ya han compartido dejan de funcionar hasta que los vuelvas a activar.",
+    "siteLinksSaved": "Ajuste de enlaces guardado.",
+    "siteLinksFailed": "No se pudo guardar el ajuste de enlaces.",
+    "siteLinksNote": "Este programa usa solo enlaces al sitio. Los enlaces cortos están desactivados."
   },
   "charts": {
     "ciRange": "Rango del 95 %: {{low}}–{{high}}",

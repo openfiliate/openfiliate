@@ -15,6 +15,10 @@ export {
   isShortSlugUnavailable,
   partnerDefaultSlug,
   pickAvailableShortSlug,
+  partnerLinker,
+  SHORT_LINK_ON_SQL,
+  SHORT_LINKS_OFF,
+  shortLinksOff,
 } from "./short-slugs.js";
 export { DATA_PLANE_DDL_STATEMENTS, applyDataPlaneSchema };
 

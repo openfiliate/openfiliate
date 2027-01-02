@@ -3823,9 +3823,15 @@
     "creditedSentence_firstClick": "{{partner}} 通过其链接获得佣金（首次点击）。",
     "privacyTitle": "隐私与数据",
     "consentLabel": "先征得欧盟和英国访客的同意",
-    "consentHelp": "对来自欧盟、欧洲经济区、英国和瑞士的访客，在你的同意横幅获得同意之前不存储任何内容（调用 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。这些地区的监管机构认为联盟营销跟踪 Cookie 需要征得同意。即使没有同意，同一页面上的购买仍会被归因。",
+    "consentHelp": "对来自欧盟、欧洲经济区、英国和瑞士的访客，在你的同意横幅获得同意之前不在其浏览器中存储任何内容（调用 of('consent', 'granted')，或使用 data-consent=\"gcm\" 或 \"tcf\"）。这些地区的监管机构认为联盟营销跟踪 Cookie 需要征得同意。在此之前，通过合作伙伴短链接的访问只会计数，不会归因给合作伙伴。使用合作伙伴优惠码的购买始终会被归因。",
     "consentSaved": "同意设置已保存。",
-    "consentFailed": "无法保存同意设置。"
+    "consentFailed": "无法保存同意设置。",
+    "siteLinksLabel": "仅使用网站链接",
+    "siteLinksHelp": "合作伙伴只分享指向你自己网站的链接（?via=合作伙伴标识），这样你的网站可以先征求访客同意，同意后才加载跟踪脚本。无法创建短链接，已分享的短链接会显示“未找到”。",
+    "siteLinksConfirm": "要关闭短链接吗？合作伙伴已分享的短链接将停止工作，直到你重新开启。",
+    "siteLinksSaved": "链接设置已保存。",
+    "siteLinksFailed": "无法保存链接设置。",
+    "siteLinksNote": "此计划仅使用网站链接。短链接已关闭。"
   },
   "charts": {
     "ciRange": "95% 区间 {{low}}–{{high}}",

@@ -18,7 +18,7 @@ import {
 import { afterBrandSignIn } from "./brand-sign-in-alert.js";
 import { loadInviteTerms, loadPartnerEmailBrand } from "./partner-email-brand.js";
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
-import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
+import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable, SHORT_LINK_ON_SQL, SHORT_LINKS_OFF, shortLinksOff } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
 import { SIGNUP_PREVIEW_SCOPE } from "./landing-page-routes.js";
 import { publicDefaultRule } from "./public-terms.js";
@@ -2817,6 +2817,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         message: `A program's currency can't be changed after it is created (this one uses ${existing.currency}). Create a new program in the other currency and archive this one.`,
       });
     }
+    if (existing.site_links_only && body.primaryLandingUrl !== undefined && appStoreOf(body.primaryLandingUrl)) {
+      progErrors.push({
+        field: "primaryLandingUrl",
+        message: "This program uses site links only, and app stores ignore partner links. Turn on short links in the program's settings first.",
+      });
+    }
     // The custom domain ends up in partner emails and links: a bare public hostname only.
     if (body.customDomain !== undefined && body.customDomain !== null && String(body.customDomain).trim() !== "") {
       const host = normalizeCustomHostname(body.customDomain);
@@ -4252,6 +4258,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if (ctx.restrictedProgramId && existing.program_id !== ctx.restrictedProgramId) {
       return c.json({ error: { code: "forbidden_program_scope", message: "This key is restricted to another program." } }, 403);
     }
+    if (await shortLinksOff(db, existing.program_id)) return c.json({ error: SHORT_LINKS_OFF }, 409);
 
     const body = (await c.req.json()) as {
       shortSlug?: string;
@@ -6717,6 +6724,9 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         403,
       );
     }
+    if (await shortLinksOff(db, claims.programId)) {
+      return c.json({ error: { code: SHORT_LINKS_OFF.code, message: "This program uses links to its own site only. Share your referral link instead." } }, 409);
+    }
 
     const body = (await c.req.json()) as {
       shortSlug: string;
@@ -7753,9 +7763,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         .bind(programId, ctx.orgId)
         .first<Record<string, unknown>>(),
       db
-        .prepare("SELECT allow_house_promo_stacking, consent_policy, mlm_enabled FROM programs WHERE id = ? AND org_id = ?")
+        .prepare("SELECT allow_house_promo_stacking, consent_policy, mlm_enabled, site_links_only FROM programs WHERE id = ? AND org_id = ?")
         .bind(programId, ctx.orgId)
-        .first<{ allow_house_promo_stacking: number; consent_policy: string | null; mlm_enabled: number }>(),
+        .first<{ allow_house_promo_stacking: number; consent_policy: string | null; mlm_enabled: number; site_links_only: number }>(),
     ]);
     const row = guardrailsWithoutSecret(storedRow);
     const allowStacking = progRow?.allow_house_promo_stacking ?? 1;
@@ -7782,6 +7792,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           i18n_overrides_json: "{}",
           prohibit_paid_social_ads: 0,
           consent_policy: consentPolicy,
+          site_links_only: progRow?.site_links_only ?? 0,
         },
       });
     }
@@ -7793,6 +7804,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
         allow_house_promo_stacking: allowStacking,
         allowHousePromoStacking: allowStacking === 1,
         consent_policy: consentPolicy,
+        site_links_only: progRow?.site_links_only ?? 0,
       },
     });
   });
@@ -7895,9 +7907,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const { ctx, db, ports, service } = await initRequest(c.req.raw);
     const programId = c.req.param("id");
     const progOwned = await db
-      .prepare("SELECT id FROM programs WHERE id = ? AND org_id = ?")
+      .prepare("SELECT id, primary_landing_url FROM programs WHERE id = ? AND org_id = ?")
       .bind(programId, ctx.orgId)
-      .first<{ id: string }>();
+      .first<{ id: string; primary_landing_url: string | null }>();
     if (!progOwned) return c.json({ error: { code: "program_not_found", message: "Program not found in workspace" } }, 404);
     const existing = await db
       .prepare("SELECT * FROM program_guardrails WHERE program_id = ? AND org_id = ?")
@@ -7948,11 +7960,19 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       clickRetentionMonths?: number | null;
       /** "auto": EEA/UK/Swiss visitors get nothing stored until consent; "site": the script tag decides. */
       consentPolicy?: "auto" | "site";
+      /** No short links: partners share only links to the program's own site, and short links made before stop working. */
+      siteLinksOnly?: boolean;
     };
     {
       const reviewErrors: Array<{ field: string; message: string }> = [];
       if (body.consentPolicy !== undefined && body.consentPolicy !== "auto" && body.consentPolicy !== "site") {
         reviewErrors.push({ field: "consentPolicy", message: 'Use "auto" (ask EEA, UK and Swiss visitors for consent first) or "site" (the script tag decides).' });
+      }
+      if (body.siteLinksOnly !== undefined && typeof body.siteLinksOnly !== "boolean") {
+        reviewErrors.push({ field: "siteLinksOnly", message: "Use true or false." });
+      }
+      if (body.siteLinksOnly === true && appStoreOf(progOwned.primary_landing_url)) {
+        reviewErrors.push({ field: "siteLinksOnly", message: "The landing page is an app store page, and app stores ignore partner links: partners need short links. Set a page of your own site as the landing page first." });
       }
       const crm = body.clickRetentionMonths;
       if (crm !== undefined && crm !== null && (typeof crm !== "number" || !Number.isInteger(crm) || crm < CLICK_RETENTION_MIN_MONTHS || crm > CLICK_RETENTION_MAX_MONTHS)) {
@@ -8168,6 +8188,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
     if (body.consentPolicy !== undefined) {
       await db.prepare("UPDATE programs SET consent_policy = ? WHERE id = ? AND org_id = ?").bind(body.consentPolicy, programId, ctx.orgId).run();
+    }
+    if (body.siteLinksOnly !== undefined) {
+      await db.prepare("UPDATE programs SET site_links_only = ? WHERE id = ? AND org_id = ?").bind(body.siteLinksOnly ? 1 : 0, programId, ctx.orgId).run();
     }
     if (body.clickRetentionMonths !== undefined) {
       await db
@@ -13518,7 +13541,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     const [aff, prog, link, cpn, convCnt] = await Promise.all([
       db.prepare("SELECT * FROM affiliates WHERE id = ? AND org_id = ?").bind(claims.sub, claims.orgId).first<AffiliateRow>(),
       db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ?").bind(claims.programId, claims.orgId).first<ProgramRow>(),
-      db.prepare("SELECT short_slug FROM referral_links WHERE affiliate_id = ? LIMIT 1").bind(claims.sub).first<{ short_slug: string }>(),
+      db.prepare(`SELECT short_slug FROM referral_links WHERE affiliate_id = ? AND ${SHORT_LINK_ON_SQL} LIMIT 1`).bind(claims.sub).first<{ short_slug: string }>(),
       db
         .prepare(
           "SELECT code, buyer_discount_label FROM coupons WHERE affiliate_id = ? AND status = 'active' AND COALESCE(is_safelink, 0) = 0 AND (expires_at IS NULL OR expires_at >= ?) LIMIT 1",

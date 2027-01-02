@@ -264,3 +264,40 @@ describe("Google Consent Mode", () => {
 it("the served bundle stays under 4000 bytes", () => {
   expect(OF_SCRIPT_BROTLI_BYTES).toBeLessThan(4000);
 });
+
+describe("a partner's short link opened by a visitor who must be asked first", () => {
+  const url = "https://shop.example/?via=maya&of_w=30&of_c=1&of_l=lnk_abc&sub1=video7";
+  const clicks = (p: { calls: Array<{ path: string; body: Record<string, any> }> }) => p.calls.filter((c) => c.path === "/v1/sdk/clicks").map((c) => c.body);
+
+  it("sends nothing until the visitor agrees, and then reports the visit once", async () => {
+    const b = newBrowser();
+    const p = await openPage(b, { url, clicksReply: { clickId: "clk_after01", cookieWindowDays: 45 } });
+    expect(p.calls).toEqual([]);
+    p.of("consent", "granted");
+    await p.of("conversion", {});
+    expect(clicks(p)).toEqual([expect.objectContaining({ handle: "maya", consent: true, sub1: "video7", landingUrl: url })]);
+    expect(ck(b, "_of_clk")).toEqual({ v: "clk_after01", maxAge: 45 * DAY });
+    p.of("consent", "granted");
+    await p.of("conversion", {});
+    expect(clicks(p)).toHaveLength(1);
+  });
+
+  it("sends nothing after a no, and still reports a yes given later on the page", async () => {
+    const b = newBrowser();
+    const p = await openPage(b, { url, clicksReply: { clickId: "clk_after02", cookieWindowDays: 30 } });
+    p.of("consent", "denied");
+    await p.of("conversion", {});
+    expect(p.calls).toEqual([]);
+    expect(ids(b)).toEqual([]);
+    p.of("consent", "granted");
+    await p.of("conversion", {});
+    expect(ck(b, "_of_clk")?.v).toBe("clk_after02");
+  });
+
+  it("reports at once when the yes was given before the script loaded", async () => {
+    const b = newBrowser();
+    const p = await openPage(b, { url, queue: [["consent", "granted"]], clicksReply: { clickId: "clk_after03", cookieWindowDays: 30 } });
+    expect(clicks(p)).toHaveLength(1);
+    expect(ck(b, "_of_clk")?.v).toBe("clk_after03");
+  });
+});

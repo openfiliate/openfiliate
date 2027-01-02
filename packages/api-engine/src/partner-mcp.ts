@@ -519,6 +519,7 @@ const UNTRUSTED_TEXT_TOOLS = new Set<string>(["list_resources", "list_briefs", "
 
 /** What an agent should do next for each portal error code (returned as `error.nextStep`). */
 const NEXT_STEPS: Record<string, string> = {
+  short_links_off: "This program uses links to its own site only. Share the referral link from list_my_programs; don't retry create_link.",
   slug_taken: "That slug is used (or was used before and is retired). Pick another shortSlug, for example add the partner's handle or a number, and call create_link again.",
   invalid_slug: "Use a shortSlug of at least 2 letters, digits, - or _.",
   slug_not_allowed: "Pick a shortSlug that doesn't imitate the brand or a reserved word, then call create_link again.",

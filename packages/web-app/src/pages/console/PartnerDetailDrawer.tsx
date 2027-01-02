@@ -275,7 +275,7 @@ export function PartnerDetailDrawer({
   const partnerOverrides = (rulesQuery.data?.data ?? []).filter(
     (r) => r.scope_type === "affiliate_override" && r.scope_target_id === partner.id,
   );
-  const partnerLinks = (linksQuery.data?.data ?? []).filter((l) => l.affiliate_id === partner.id);
+  const partnerLinks = (program?.site_links_only === 1 ? [] : (linksQuery.data?.data ?? [])).filter((l) => l.affiliate_id === partner.id);
   const partnerCustomers = (customersQuery.data?.data ?? []).filter(
     (cu) => (cu.affiliate_id ?? cu.attributed_affiliate_id) === partner.id,
   );
@@ -880,7 +880,11 @@ export function PartnerDetailDrawer({
                 {t("console.linkInactiveNote", undefined, "Clicks only count while the partner is active.")}
               </p>
             )}
-            {linksQuery.isLoading || linksQuery.isError ? (
+            {program?.site_links_only === 1 ? (
+              <p className="of-muted" style={{ margin: 0, fontSize: 12 }}>
+                {t("journey.siteLinksNote", undefined, "This program uses site links only. Short links are off.")}
+              </p>
+            ) : linksQuery.isLoading || linksQuery.isError ? (
               <QueryStatusLine q={linksQuery} />
             ) : (
               partnerLinks.map((l) => {

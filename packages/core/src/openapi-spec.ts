@@ -520,6 +520,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             isLegacyTap: { type: "boolean", default: false },
             previousClickId: { type: ["string", "null"], description: "The click this browser had before (of.js sends it): links the visitor's clicks into one conversion path. Never changes which click is credited." },
             userAgent: { type: ["string", "null"], description: "Clicks sent by a server (secret key): the visitor's user agent, reduced to a device class and OS (never stored). With a secret key the request's own `User-Agent` header is ignored." },
+            consent: { type: "boolean", description: "`true`: the visitor agreed to tracking. Needed when `landingUrl` has `of_c=1` (a partner's short link opened by a visitor who must be asked first): without it nothing is stored and `clickId` is null." },
             visitorCountry: { type: ["string", "null"], examples: ["DE"], description: "Clicks sent by a server (secret key): the visitor's country, ISO 3166-1 alpha-2. Stored as the click's country, and decides `consentRequired`. Without it the click has no country: your server's own is never used. Ignored with a publishable key." },
           },
         },
@@ -530,6 +531,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             code: { type: "string", examples: ["MAYA20"] },
             landingUrl: { type: "string", format: "uri", description: "Stored without its query, except campaign tags (`utm_*`) and ad click ids." },
             referrer: { type: ["string", "null"] },
+            consent: { type: "boolean", description: "`true`: the visitor agreed to tracking. Without it, a code checked on a page with `of_c=1` in `landingUrl` records no click." },
             visitorCountry: { type: ["string", "null"], examples: ["DE"], description: "Codes checked by a server (secret key): the visitor's country, ISO 3166-1 alpha-2. Stored on the click this records, and decides `consentRequired`. Ignored with a publishable key." },
           },
         },
@@ -682,7 +684,7 @@ Conventions: authenticate with \`Authorization: Bearer <of_sk_* key or OAuth tok
             content: { "application/json": { schema: { $ref: "#/components/schemas/ClickIngestRequest" } } },
           },
           responses: {
-            "200": { description: "Click recorded and cookie window returned" },
+            "200": { description: "Click recorded and cookie window returned. `consentRequired: true`: ask the visitor before storing anything in the browser. `clickId` is null when `landingUrl` has `of_c=1` and `consent` isn't `true`: nothing was stored, send the click again after a yes." },
             "400": { description: "`program_required`: several programs have this handle and neither `programId` nor the page's site says which one", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } },
             "401": {
               description: "Invalid publishable key",

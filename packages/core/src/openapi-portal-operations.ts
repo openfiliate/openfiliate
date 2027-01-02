@@ -925,7 +925,7 @@ export const PORTAL_OPERATIONS: ReadonlyArray<OperationDef> = [
       "400": "`invalid_slug` / `slug_not_allowed` / `invalid_destination_url` / `destination_domain_not_allowed` / `program_landing_url_invalid`",
       "401": SESSION_401,
       "403": "`affiliate_not_active` / " + SESSION_403,
-      "409": "`slug_taken`",
+      "409": "`short_links_off` (the brand uses links to its own site only) / `slug_taken`",
     },
   },
   {

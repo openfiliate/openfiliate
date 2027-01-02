@@ -19,7 +19,7 @@ import {
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
   defaultLinkMode,
 } from "@openfiliate/core";
-import { isShortSlugUnavailable } from "./short-slugs.js";
+import { isShortSlugUnavailable, SHORT_LINKS_OFF } from "./short-slugs.js";
 import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
 import { FUNNEL_GROUPS, loadFunnel, loadTrackingHealth, type FunnelGroupBy } from "./analytics-store.js";
 import type { OpenFiliateService } from "./service.js";
@@ -3061,15 +3061,16 @@ export async function handleMcpRequest(
         enforceRestrictedProgram(programId);
         const [progRow, affOwned] = await Promise.all([
           db
-            .prepare("SELECT id, primary_landing_url FROM programs WHERE id = ? AND org_id = ?")
+            .prepare("SELECT id, primary_landing_url, site_links_only FROM programs WHERE id = ? AND org_id = ?")
             .bind(programId, ctx.orgId)
-            .first<{ id: string; primary_landing_url: string }>(),
+            .first<{ id: string; primary_landing_url: string; site_links_only: number }>(),
           db
             .prepare("SELECT id, status, env_mode FROM affiliates WHERE id = ? AND org_id = ? AND program_id = ?")
             .bind(String(args.affiliateId), ctx.orgId, programId)
             .first<{ id: string; status: string; env_mode: string | null }>(),
         ]);
         if (!progRow) throw new Error(`Program '${programId}' not found in workspace. Call list_programs({}) first.`);
+        if (progRow.site_links_only) throw new Error(`${SHORT_LINKS_OFF.message} Nothing was changed.`);
         if (!affOwned) {
           throw new Error(
             `Affiliate '${String(args.affiliateId)}' not found in program '${programId}'. Call search_partners({ programId: '${programId}' }) first.`,

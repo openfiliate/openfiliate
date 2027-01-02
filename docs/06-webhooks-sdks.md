@@ -90,8 +90,11 @@ Deleted clicks are counted on their link first, so link totals never change. The
 
 **Consent (EU, EEA, UK, Switzerland):** France's CNIL (FAQ question 13, April 2026) and the EDPB (Guidelines 2/2023)
 treat affiliate tracking, including tracking links, as needing the visitor's prior consent. New programs use the
-consent policy `auto`: visitors from those countries (or an unknown country) get nothing stored until consent, while
-the click stays in memory so a sale on the same page is still credited. Give consent from your banner with
+consent policy `auto`: visitors from those countries (or an unknown country) get nothing stored in the browser until
+consent, and a visit through a short link (`/r/<slug>`) is only counted, without anything about the visitor, until the
+script reports it after a yes. A visit through a site link (`?via=`) is reported when the script loads. To send nothing
+before a yes, turn on "Site links only" (`siteLinksOnly`: no short links for the program, `/r/` answers 404) and load the
+script after the yes. Give consent from your banner with
 `of("consent", "granted")`, or load the script with `data-consent="gcm"` (Google Consent Mode) or `"tcf"`. Programs
 created earlier keep `site` (the script tag decides) until switched (Customers → Privacy & data, or
 `consentPolicy` on `PUT /v1/programs/{id}/guardrails`); Reports → Tracking health warns when EU/UK clicks are stored

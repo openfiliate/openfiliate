@@ -45,8 +45,11 @@ question 13, April 2026, and the EDPB's Guidelines 2/2023, which cover tracking 
 marketing) treat affiliate tracking as needing the visitor's prior consent. Programs created from December 2026
 have the consent policy `auto`: for visitors whose country (from the network edge) is in the EEA, the UK or
 Switzerland, or unknown, the server tells the script (`of_c=1` on short-link redirects, `consentRequired` on
-recorded clicks) and the script stores nothing until consent is given as above. The click stays in memory, so a sale
-on the same page is still credited. Promo codes follow the same rule. Older programs keep `site` (the script tag decides) until you switch them in
+recorded clicks) and the script stores nothing until consent is given as above. A visit through a short link is only
+counted until then, with nothing about the visitor; the script reports it after the yes. A visit through a site link
+(`?via=`) is reported when the script loads, and its click id stays in memory on that page. Promo codes follow the same
+rule. To send nothing before a yes, turn on "Site links only" (`siteLinksOnly`, same place) and load the script after the
+yes. Older programs keep `site` (the script tag decides) until you switch them in
 Console → Customers → Privacy & data or with `PUT /v1/programs/{id}/guardrails { "consentPolicy": "auto" }`;
 Reports → Tracking health warns when EU/UK traffic is stored without consent. You remain responsible for your
 consent banner and privacy notice; this is not legal advice.
@@ -55,8 +58,8 @@ consent banner and privacy notice; this is not legal advice.
 <script src="https://t.openfiliate.com/of.js" data-key="of_pk_live_..." data-consent="opt-in" data-gpc="respect" defer></script>
 ```
 
-**`of_c=1` in the address** means "ask this visitor first". Partner links add it next to the click id (`of_cid`) for the
-visitors above. The script, `sdk-web` and `sdk-server`'s `withTrackingCookie` store nothing while it is there, until the
+**`of_c=1` in the address** means "ask this visitor first". Short links add it for the visitors above, with `via` and
+`of_l` (the link's id) instead of a click id (`of_cid`): no click exists yet. The script, `sdk-web` and `sdk-server`'s `withTrackingCookie` store nothing while it is there, until the
 visitor agrees (`of("consent", "granted")`, `setConsent(true)`, `consentGiven: true`). Keep it if your site or CDN removes
 unknown parameters, and add it to links you build yourself with `of_cid`: a click id alone doesn't say where the visitor
 is, so it is stored. The other server SDKs read the cookies and never set any.
@@ -85,6 +88,9 @@ Every `verifyAndParse` / `verify_webhook_signature` helper needs the request bod
   shows in reports.
 - `sdk-web`: clicks and promo codes of visitors who must be asked first are kept in memory until `setConsent(true)`, and
   then stored for the program's window. `setConsent(false)` removes the stored ids.
+- **A short link opened by a visitor who must be asked first records nothing about them.** The link's count goes up by
+  one; the script, `sdk-web` and `withTrackingCookie` report the click after a yes (`consent: true` on
+  `POST /v1/sdk/clicks`). Before a yes `trackClick` in `sdk-web` and `sdk-mobile` can answer `clickId: null`.
 - The script treats promo codes like clicks before consent, and removes stored ids when the page starts with consent
   denied.
 

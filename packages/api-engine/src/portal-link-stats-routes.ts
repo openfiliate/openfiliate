@@ -136,7 +136,7 @@ export function registerPortalLinkStatsRoutes(
 
     const links = (
       await db
-        .prepare("SELECT id, short_slug, destination_url, created_at FROM referral_links WHERE org_id = ? AND affiliate_id = ? ORDER BY created_at DESC")
+        .prepare("SELECT id, short_slug, destination_url, created_at FROM referral_links WHERE org_id = ? AND affiliate_id = ? AND NOT EXISTS (SELECT 1 FROM programs sp WHERE sp.id = referral_links.program_id AND sp.site_links_only = 1) ORDER BY created_at DESC")
         .bind(orgId, aff.id)
         .all<{ id: string; short_slug: string; destination_url: string; created_at: number }>()
     ).results;

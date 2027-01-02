@@ -10,6 +10,8 @@ export interface ProgramRow {
   android_play_store_url: string | null;
   /** In-app offers shown for every partner's code that has none of its own. */
   mobile_offering_key?: string | null;
+  /** 1: no short links, only links to the program's own site. */
+  site_links_only?: number;
   apple_offer_identifier?: string | null;
   google_play_offer_id?: string | null;
   cookie_window_days: number;
