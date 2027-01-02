@@ -103,7 +103,7 @@ import {
   clearStoredAuthState,
   scrubSensitiveUrlParams,
 } from "../lib/auth-client";
-import { appStoreOf, defaultLinkMode, ProgramChooser, programPageHref, type ProgramChoice, readProgramBranding, withLinkLabels } from "@openfiliate/ui";
+import { appStoreOf, defaultLinkMode, JoinGate, joinGateState, ProgramChooser, programPageHref, type ProgramChoice, readProgramBranding, withLinkLabels } from "@openfiliate/ui";
 import { applyBootTheme, formatMoney, getBootConfig } from "../lib/boot";
 import { extractLocaleFromPath, getActiveLocale, useI18n, type CustomI18nOverrides } from "../lib/i18n";
 
@@ -605,6 +605,7 @@ export function PortalPage({
     sso?: string;
     reset?: string;
     lang?: string;
+    preview?: string;
   };
 
   const urlTab = asEnumValue(params.tab !== "join" ? (params.tab ?? routeSearch.tab) : routeSearch.tab, OSS_PORTAL_TABS);
@@ -985,8 +986,15 @@ export function PortalPage({
 
   // An invitation belongs to one program: its page shows that program, not the workspace's newest one.
   const publicProgramId = invitePreviewQuery.data?.programId || queryProgramId;
+  // Before a program opens, its page answers only to an invitation or to the brand's preview link.
+  const publicProgAccess = invitePreviewQuery.data
+    ? `invite=${encodeURIComponent(inviteToken)}`
+    : routeSearch.preview
+      ? `preview=${encodeURIComponent(routeSearch.preview)}`
+      : "";
+  const publicProgParams = [publicProgramId ? `programId=${encodeURIComponent(publicProgramId)}` : "", publicProgAccess].filter(Boolean).join("&");
   const publicProgQuery = useQuery({
-    queryKey: ["portal-public-prog", boot.orgId || "", publicProgramId],
+    queryKey: ["portal-public-prog", boot.orgId || "", publicProgramId, ...(publicProgAccess ? [publicProgAccess] : [])],
     // Public data: also needed when a stored session has expired (the sign-in screen shows it).
     enabled: !invitePreviewQuery.isLoading,
     queryFn: () =>
@@ -1015,7 +1023,11 @@ export function PortalPage({
         } | null;
         /** Several brands share this address and the link names none: the visitor chooses. */
         programs?: ProgramChoice[];
-      }>(`/portal/api/public-program${publicProgramId ? `?programId=${encodeURIComponent(publicProgramId)}` : ""}`, {}, publicPortalCtx),
+        /** The program exists but takes no applications (draft or paused). */
+        notOpen?: boolean;
+        /** Opened through the brand's preview link, before the program is open. */
+        preview?: boolean;
+      }>(`/portal/api/public-program${publicProgParams ? `?${publicProgParams}` : ""}`, {}, publicPortalCtx),
   });
 
   // What a sign-in sends: the program of the link, invitation or domain. One the page only shows because it is
@@ -1631,6 +1643,8 @@ export function PortalPage({
 
   if (!portalToken || meUnauthorized || wantsProgramJoin || wantsOtherProgramSignIn) {
     const pubProg = publicProgQuery.data?.data;
+    const joinGate = authView === "join" ? joinGateState(publicProgQuery) : null;
+    const joinPreview = authView === "join" && publicProgQuery.data?.preview === true;
     const sharedPrograms = !inviteToken && !magicToken ? publicProgQuery.data?.programs : undefined;
     return (
       <main id="main" tabIndex={-1} className="of-portal-wrap" style={{ maxWidth: 470, paddingTop: 44 }}>
@@ -1786,14 +1800,21 @@ export function PortalPage({
                 );
               }}
             />
+          ) : joinGate ? (
+            <JoinGate t={t} state={joinGate} onRetry={() => void publicProgQuery.refetch()} />
           ) : (
             <form className="of-stack" style={{ gap: 12 }} onSubmit={handlePortalAuth}>
+              {joinPreview && (
+                <p role="status" className="of-muted" style={{ margin: 0 }} data-testid="join-preview">
+                  {t("portal.joinPreviewNote", undefined, "This is a preview of your sign-up page. The program isn't open, so nobody can apply. The link works for one hour.")}
+                </p>
+              )}
               {!inviteToken && pubProg?.googleOAuthEnabled && (
                 <>
                   <button
                     type="button"
                     className="of-btn of-btn-lg"
-                    disabled={busy}
+                    disabled={busy || joinPreview}
                     onClick={(e) => {
                       if (authView === "join") {
                         // Same application as the email path: name, required answers and the terms first.
@@ -1996,7 +2017,7 @@ export function PortalPage({
               <button
                 type="submit"
                 className="of-btn of-btn-primary"
-                disabled={busy || isLocked("portal-auth") || (authView === "join" && !acceptedTerms)}
+                disabled={busy || isLocked("portal-auth") || joinPreview || (authView === "join" && !acceptedTerms)}
                 style={{ width: "100%" }}
               >
                 {busy ? t("common.pleaseWait") : authView === "join" ? t("portal.joinCta") : t("portal.signInCta")}

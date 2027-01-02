@@ -30,6 +30,7 @@ export * from "./agent-setup.js";
 export * from "./openapi-spec.js";
 export * from "./openapi-resources.js";
 export * from "./brand.js";
+export * from "./brand-app.js";
 export * from "./freemail.js";
 export * from "./totp.js";
 export * from "./portal-session.js";

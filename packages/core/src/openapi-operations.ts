@@ -696,6 +696,21 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     },
   },
   {
+    method: "post",
+    path: "/v1/programs/{id}/signup-preview",
+    tag: "Programs",
+    operationId: "previewSignupPage",
+    summary: "A link token that shows the sign-up page before the program is open",
+    description:
+      "Until a program is active its sign-up page only says that it isn't open yet. Add `preview=<token>` to the sign-up link to see the page with the program's real terms. Anyone with the link can see it for one hour; nobody can apply with it.",
+    auth: "secret",
+    scope: "programs:write",
+    responses: {
+      "200": { description: "The token and when it stops working (ms)", schema: obj({ token: str(), expiresAt: int() }, ["token", "expiresAt"]) },
+      "404": notFound,
+    },
+  },
+  {
     method: "get",
     path: "/v1/programs/{id}/trademark-monitoring",
     tag: "Brand Protection",

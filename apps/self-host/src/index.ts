@@ -21,7 +21,11 @@ import {
   localizePathname,
   normalizeCouponCode,
   normalizeLocale,
+  brandAppFile,
+  brandHeadHtml,
   OPENFILIATE_WEB_MANIFEST,
+  type PortalAppBrand,
+  readProgramBranding,
   parseCustomI18nOverridesJson,
   renderDocGuideMarkdown,
   renderHreflangHeadHtml,
@@ -717,6 +721,8 @@ async function serveSpaFromAssets(
   request: Request,
   boot: {
     initialSurface: string;
+    /** Partner portal of a program: its icon, color and name in the tab and on the home screen. */
+    app?: { brand: PortalAppBrand; query: string } | null;
     brandName: string;
     primaryColorHex?: string;
     customCss?: string;
@@ -808,7 +814,7 @@ async function serveSpaFromAssets(
             /<title>[^<]*<\/title>/i,
             () => `<title>${safeTitle}</title>`,
           );
-        return new Response(html, {
+        return new Response(boot.app ? brandHeadHtml(html, boot.app.brand, boot.app.query) : html, {
           status: 200,
           headers: baseHeaders,
         });
@@ -821,7 +827,7 @@ async function serveSpaFromAssets(
     .replace(/<html(\s+lang="[^"]*")?(\s+dir="[^"]*")?>/i, `<html lang="${activeLocale}" dir="${dir}">`)
     .replace(/<script(?![^>]*\bnonce=)(?![^>]*type="application\/json")/gi, `<script nonce="${cspNonce}"`);
   const fb = seoHeadHtml ? fbRaw.replace("</head>", `${seoHeadHtml}</head>`) : fbRaw;
-  return new Response(fb, {
+  return new Response(boot.app ? brandHeadHtml(fb, boot.app.brand, boot.app.query) : fb, {
     status: 200,
     headers: baseHeaders,
   });
@@ -836,6 +842,26 @@ export function buildApp(env: SelfHostEnv) {
   });
 
   const brand = env.BRAND_NAME ?? "OpenFiliate Self-Hosted";
+
+  const DEFAULT_COLOR = "#5b6f00";
+  const programApp = (row: { id: string; name: string; branding_json: string }): { brand: PortalAppBrand; query: string } => {
+    const branding = readProgramBranding(row.branding_json);
+    return {
+      brand: { name: row.name, primaryColorHex: branding.primaryColor ?? DEFAULT_COLOR, logoUrl: branding.logoUrl },
+      query: `?program=${encodeURIComponent(row.id)}`,
+    };
+  };
+  /** `?program=` on the manifest or an icon: that program's, as its portal page links them. */
+  const programAppFile = async (rawUrl: string): Promise<Response | null> => {
+    const url = new URL(rawUrl);
+    const id = url.searchParams.get("program");
+    if (!id) return null;
+    await applyDataPlaneSchema(env.DB);
+    const row = await env.DB.prepare("SELECT id, name, branding_json FROM programs WHERE id = ? LIMIT 1").bind(id).first<{ id: string; name: string; branding_json: string }>();
+    if (!row) return null;
+    const app = programApp(row);
+    return brandAppFile(url.pathname, app.brand, app.query);
+  };
 
   const serveOssPortalSurface = async (rawReq: Request) => {
     await applyDataPlaneSchema(env.DB);
@@ -859,20 +885,15 @@ export function buildApp(env: SelfHostEnv) {
           .first<{ custom_css?: string | null; default_locale?: string | null; i18n_overrides_json?: string | null }>()
           .catch(() => null)
       : null;
-    let primaryColorHex = "#5b6f00";
-    if (pRow?.branding_json) {
-      try {
-        const parsedBrand = JSON.parse(pRow.branding_json) as { primaryColor?: string };
-        if (parsedBrand.primaryColor) primaryColorHex = parsedBrand.primaryColor;
-      } catch {}
-    }
+    const app = pRow ? programApp(pRow) : null;
     return serveSpaFromAssets(
       env,
       rawReq,
       {
         initialSurface: "portal",
         brandName: pRow?.name ? partnerSenderName(pRow.name) : partnerSenderName(brand),
-        primaryColorHex,
+        app,
+        primaryColorHex: app?.brand.primaryColorHex ?? DEFAULT_COLOR,
         customCss: sanitizeCustomCssSafe(gRow?.custom_css ?? ""),
         defaultLocale: gRow?.default_locale ?? null,
         i18nOverrides: parseCustomI18nOverridesJson(gRow?.i18n_overrides_json),
@@ -898,7 +919,8 @@ export function buildApp(env: SelfHostEnv) {
       },
     );
   };
-  app.get("/favicon.svg", () =>
+  app.get("/favicon.svg", async (c) =>
+    (await programAppFile(c.req.url)) ??
     new Response(renderOpenFiliateMarkSvg({ variant: "adaptive-favicon" }), {
       status: 200,
       headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" },
@@ -922,7 +944,8 @@ export function buildApp(env: SelfHostEnv) {
       headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" },
     }),
   );
-  app.get("/site.webmanifest", () =>
+  app.get("/site.webmanifest", async (c) =>
+    (await programAppFile(c.req.url)) ??
     new Response(JSON.stringify(OPENFILIATE_WEB_MANIFEST, null, 2), {
       status: 200,
       headers: { "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" },

@@ -63,6 +63,7 @@ import {
   type ActivityEvent,
   type AppOfferValues,
   MobileAppFields,
+  openSignupPreview,
 } from "@openfiliate/ui";
 import { apiFetch, getApiContext } from "../../lib/auth-client";
 import { formatMoney } from "../../lib/boot";
@@ -2130,6 +2131,14 @@ export function ProgramsTab({
 
 
   const signupUrl = selectedProgram ? buildSignupLink(selectedProgram.id) : "";
+  // Before the program opens, its sign-up page is shown only through a preview link.
+  const previewSignup =
+    selectedProgram && selectedProgram.status !== "active" && selectedProgram.status !== "archived" && canWritePrograms
+      ? () =>
+          void openSignupPreview(apiFetch, selectedProgram.id, signupUrl).catch(() =>
+            notify(t("programsPage.previewSignupFailed", undefined, "The preview couldn't be opened. Try again."), "error"),
+          )
+      : undefined;
 
   // ---- Settings form ----
   const [form, setForm] = useState<ProgramForm | null>(selectedProgram ? programToForm(selectedProgram) : null);
@@ -2738,6 +2747,11 @@ export function ProgramsTab({
                   >
                     {t("common.copy")}
                   </button>
+                  {previewSignup && (
+                    <button type="button" className="of-hp-linkbtn" onClick={previewSignup} data-testid="program-signup-preview">
+                      {t("programsPage.previewSignup", undefined, "Preview")}
+                    </button>
+                  )}
                 </dd>
               </div>
             </dl>
@@ -4089,6 +4103,7 @@ export function ProgramsTab({
             canWrite={canWritePrograms}
             notify={notify}
             previewUrl={`/portal?program=${encodeURIComponent(selectedProgram.id)}`}
+            onPreview={previewSignup}
           />
           <TrademarkMonitorCard
             t={t}

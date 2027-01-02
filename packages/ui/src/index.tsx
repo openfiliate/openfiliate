@@ -106,6 +106,7 @@ export {
   type DataTableProps,
 } from "./components/DataTable.js";
 export { ProgramChooser, programPageHref, type ProgramChoice } from "./components/ProgramChooser.js";
+export { JoinGate, joinGateState, openSignupPreview, type JoinGateState } from "./components/JoinGate.js";
 export { readProgramBranding } from "@openfiliate/core";
 export { copyToClipboard } from "./components/clipboard.js";
 export {

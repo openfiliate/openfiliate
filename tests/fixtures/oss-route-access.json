@@ -1335,6 +1335,9 @@
   "POST /v1/programs/:id/landing-page/draft": {
     "class": "merchant"
   },
+  "POST /v1/programs/:id/signup-preview": {
+    "class": "merchant"
+  },
   "GET /v1/programs/:id/trademark-monitoring": {
     "class": "merchant"
   },

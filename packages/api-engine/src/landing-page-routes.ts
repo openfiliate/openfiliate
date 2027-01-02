@@ -7,10 +7,12 @@ import {
   parseLandingPage,
   resolveRequestLocale,
   sanitizeLandingPage,
+  signPayloadToken,
   toCommissionRule,
   type ProgramLandingPage,
 } from "@openfiliate/core";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
+import { requireSigningSecret } from "./auth.js";
 import { publicDefaultRule } from "./public-terms.js";
 import { isSafeOutboundWebhookUrl } from "./service.js";
 
@@ -19,8 +21,12 @@ import { isSafeOutboundWebhookUrl } from "./service.js";
  *   GET  /v1/programs/:id/landing-page         the saved page
  *   PUT  /v1/programs/:id/landing-page         save (cleaned: plain text, length limits)
  *   POST /v1/programs/:id/landing-page/draft   AI draft from the program's website (not saved)
+ *   POST /v1/programs/:id/signup-preview       a token that shows the sign-up page before the program opens
  * The public page comes back on GET /portal/api/public-program as `landingPage` when enabled.
  */
+export const SIGNUP_PREVIEW_SCOPE = "signup_preview";
+const SIGNUP_PREVIEW_MS = 3_600_000;
+
 export function registerLandingPageRoutes(
   app: Hono,
   helpers: Pick<ExtendedRouteHelpers, "initRequest"> & { checkRateLimit: (db: D1Database, key: string, limit: number, windowMs: number) => Promise<boolean> },
@@ -152,5 +158,15 @@ export function registerLandingPageRoutes(
     } catch {
       return c.json({ error: { code: "ai_failed", message: "The AI draft didn't work this time. Try again in a moment." } }, 502);
     }
+  });
+
+  app.post("/v1/programs/:id/signup-preview", async (c) => {
+    const r = await load(c.req.raw, c.req.param("id"));
+    if (!r) return c.json(notFound, 404);
+    const secret = requireSigningSecret(r.bindings.SIGNING_SECRET, c.req.raw);
+    if (!secret.ok) return c.json({ error: { code: secret.code, message: secret.message } }, secret.status);
+    const expiresAt = Date.now() + SIGNUP_PREVIEW_MS;
+    const token = await signPayloadToken({ sub: r.prog.id, exp: expiresAt, scope: SIGNUP_PREVIEW_SCOPE }, secret.secret);
+    return c.json({ token, expiresAt });
   });
 }

@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 import {
+  brandInitials,
   generateBrandThemeTokens,
   OPENFILIATE_BADGE_PATHS,
   OPENFILIATE_BARE_PATHS,
@@ -212,11 +213,7 @@ export function TenantProgramMark({
   }
 
   const tokens = generateBrandThemeTokens(primaryColorHex ?? "#5b6f00");
-  const words = cleanName.split(/[\s_-]+/).filter(Boolean);
-  const initials =
-    words.length >= 2
-      ? `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase()
-      : cleanName.slice(0, 2).toUpperCase();
+  const initials = brandInitials(cleanName);
 
   return (
     <span

@@ -104,6 +104,7 @@ export interface OssPortalSearch {
   reset?: string;
   oauth_google?: string;
   lang?: string;
+  preview?: string;
 }
 
 export type OssRootSearch = OssConsoleSearch & OssDocsSearch & OssAuthSearch & OssPortalSearch;
@@ -183,7 +184,9 @@ export function validateOssPortalSearch(raw: Record<string, unknown>): OssPortal
   const reset = asOptionalString(raw.reset, 2048);
   const oauth_google = asEnumValue(raw.oauth_google, ["login", "join", "1", "true"] as const);
   const lang = asOptionalString(raw.lang, 16);
+  const preview = asOptionalString(raw.preview, 512);
   return {
+    ...(preview ? { preview } : {}),
     ...(tab ? { tab } : {}),
     ...(program ? { program } : {}),
     ...(programId ? { programId } : {}),

@@ -138,6 +138,7 @@ export function LandingPageEditor({
   canWrite,
   notify,
   previewUrl,
+  onPreview,
 }: {
   t: T;
   apiFetch: <R = unknown>(path: string, init?: RequestInit) => Promise<R>;
@@ -145,6 +146,8 @@ export function LandingPageEditor({
   canWrite: boolean;
   notify: (msg: string, kind?: "info" | "error") => void;
   previewUrl?: string;
+  /** Opens the page of a program that isn't open yet; its plain address shows nothing. */
+  onPreview?: () => void;
 }) {
   type Page = LandingPageData & { enabled: boolean };
   const [page, setPage] = useState<Page | null>(null);
@@ -299,7 +302,11 @@ export function LandingPageEditor({
           >
             {page.enabled ? t("programLanding.unpublish", undefined, "Hide page") : t("programLanding.publish", undefined, "Save and publish")}
           </button>
-          {previewUrl && (
+          {onPreview ? (
+            <button type="button" className="of-btn of-btn-sm of-btn-ghost" onClick={onPreview}>
+              {t("programLanding.view", undefined, "View sign-up page")}
+            </button>
+          ) : previewUrl && (
             <a className="of-btn of-btn-sm of-btn-ghost" href={previewUrl} target="_blank" rel="noopener noreferrer">
               {t("programLanding.view", undefined, "View sign-up page")}
             </a>

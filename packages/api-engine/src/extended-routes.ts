@@ -20,6 +20,7 @@ import { loadInviteTerms, loadPartnerEmailBrand } from "./partner-email-brand.js
 import { registerBrandAccountSecurityRoutes } from "./brand-account-security-routes.js";
 import { isReservedPartnerHandle, insertDefaultReferralLink, isShortSlugUnavailable } from "./short-slugs.js";
 import { tenantContextForOrg } from "./tenant-context.js";
+import { SIGNUP_PREVIEW_SCOPE } from "./landing-page-routes.js";
 import { publicDefaultRule } from "./public-terms.js";
 import { allowEmailAgain, recordEmailOptOut, renderEmailOptOutPage } from "./email-optouts.js";
 import { fillBodyProgram, fillProgramFromKey, portalJoinUrl, programRefFromInput, resolvePortalProgramRef, resolveProgramRef, withLinkParams, withPortalProgram } from "./program-ref.js";
@@ -825,6 +826,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     db: D1Database,
     ctx: TenantContext,
     ref: string,
+    /** Also a program that isn't open (draft, paused). Only to tell a visitor so: nobody can join it. */
+    opts: { unopened?: boolean } = {},
   ): Promise<{ program: ProgramRow; problem: null } | { program: null; problem: ReturnType<typeof programPickProblem> }> => {
     const hasScopedOrg = Boolean(c.req.header("X-OpenFiliate-Org")) || !isSharedDefaultOrg(ctx.orgId);
     const notFound = {
@@ -838,10 +841,13 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
       },
     };
     const load = async (id: string, orgId: string) => {
-      const program = await db.prepare("SELECT * FROM programs WHERE id = ? AND org_id = ? AND status = 'active'").bind(id, orgId).first<ProgramRow>();
+      const program = await db
+        .prepare(`SELECT * FROM programs WHERE id = ? AND org_id = ? AND ${opts.unopened ? "status != 'archived'" : "status = 'active'"}`)
+        .bind(id, orgId)
+        .first<ProgramRow>();
       return program ? { program, problem: null } : notFound;
     };
-    const named = ref ? await resolvePortalProgramRef(db, ref, { orgId: ctx.orgId, hasScopedOrg, activeOnly: true }) : null;
+    const named = ref ? await resolvePortalProgramRef(db, ref, { orgId: ctx.orgId, hasScopedOrg, activeOnly: !opts.unopened }) : null;
     if (ref && !named) return notFound;
     const bound = await boundPortalProgram(c.req.raw);
     if (bound) return named && named.id !== bound ? notFound : load(bound, ctx.orgId);
@@ -9337,7 +9343,32 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     // `programId` / `program` take the program ID (canonical); `slug` and a slug in `program` are
     // the deprecated form, resolved only inside this workspace. With several programs and none named the
     // page gets the list to choose from instead of whichever brand is newest.
-    const found = await portalProgramFor(c, db, ctx, String(programLookup ?? "").trim());
+    const ref = String(programLookup ?? "").trim();
+    let found = await portalProgramFor(c, db, ctx, ref);
+    let preview = false;
+    if (!found.program && !found.problem.error.programs) {
+      // Named, but not open yet (or paused). Its terms are shown only to somebody the brand invited, and to the
+      // brand itself through a preview link; everybody else learns no more than that it isn't open.
+      const unopened = await portalProgramFor(c, db, ctx, ref, { unopened: true });
+      if (unopened.program) {
+        const programId = unopened.program.id;
+        const secret = requireSigningSecret(bindings.SIGNING_SECRET, c.req.raw);
+        const claims = secret.ok
+          ? await verifyPayloadToken<{ sub: string }>(c.req.query("preview") ?? "", secret.secret, { expectedScope: SIGNUP_PREVIEW_SCOPE })
+          : null;
+        preview = claims?.sub === programId;
+        const inviteToken = c.req.query("invite");
+        const invited =
+          !preview && inviteToken
+            ? await db
+                .prepare("SELECT 1 AS ok FROM affiliate_invitations WHERE invite_token = ? AND program_id = ? AND status = 'pending' AND expires_at >= ?")
+                .bind(inviteToken, programId, Date.now())
+                .first()
+            : null;
+        if (!preview && !invited) return c.json({ data: null, notOpen: true });
+        found = unopened;
+      }
+    }
     const prog = found.program
       ? await db
           .prepare(`SELECT ${publicProgramCols} FROM programs WHERE id = ? AND org_id = ?`)
@@ -9365,6 +9396,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       .catch(() => null);
     const termsLocale = resolveRequestLocale(c.req.raw, guard?.default_locale).locale;
     return c.json({
+      ...(preview ? { preview: true } : {}),
       data: {
         ...prog,
         cookieWindowDays: prog.cookie_window_days,
