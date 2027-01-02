@@ -280,6 +280,7 @@ function isFromOpenFiliate(fullUrl, headers, secret) {
         paragraphs: [
           "Each program can publish a recruiting page above its partner sign-up form: a title and introduction, the rewards (always taken from your commission settings), About and Features, an earnings calculator and FAQs. Build it under **Programs** → **Recruiting page**; **Draft with AI from my website** fills it in from your program's website for you to review (it needs the same Workers AI binding as the [AI fit check](guide:ai-screening)). Nothing is shown until you choose **Save and publish**, and everything is plain text.",
           "The earnings calculator multiplies the sales a visitor enters by your average sale and your commission rate, and says it is an estimate. Over the API: `GET`/`PUT /v1/programs/{id}/landing-page` and `POST /v1/programs/{id}/landing-page/draft`; the published page comes back as `landingPage` on `GET /portal/api/public-program`.",
+          "While a program is a draft or paused, its sign-up page says that the program isn't open, and nobody can apply. People you invited still see its terms. To look at the page before you open the program, choose **Preview** next to the sign-up link under **Programs**; the preview link works for one hour.",
         ],
       },
     ],
