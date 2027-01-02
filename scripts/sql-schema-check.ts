@@ -33,6 +33,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
+import { sqlContains, sqlStartsWith } from "../packages/core/src/sql-text.js";
+
+/** SQL made by a function of one fixed column: evaluated, so the column is checked too. */
+const COLUMN_HELPERS: Record<string, (column: string) => string> = { sqlContains, sqlStartsWith };
 
 export type DbTarget = string;
 
@@ -236,6 +240,11 @@ class Evaluator {
       return [[{ kind: "text", text: node.text }]];
     }
     if (ts.isNumericLiteral(node)) return [[{ kind: "text", text: node.text }]];
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.arguments.length === 1) {
+      const helper = COLUMN_HELPERS[node.expression.text];
+      const column = node.arguments[0]!;
+      if (helper && ts.isStringLiteral(column)) return [[{ kind: "text", text: helper(column.text) }]];
+    }
     if (ts.isTemplateExpression(node)) {
       const parts: Variant[][] = [[[{ kind: "text", text: node.head.text }]]];
       for (const span of node.templateSpans) {

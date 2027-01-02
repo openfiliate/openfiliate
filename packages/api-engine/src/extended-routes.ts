@@ -120,6 +120,8 @@ import {
   effectiveBuyerDiscountLabel,
   resolveBuyerDiscountEdit,
   consoleLink,
+  searchText,
+  sqlStartsWith,
 } from "@openfiliate/core";
 import { couponCodeInOtherProgram, isOwnCreativeFileKey, pickProgram, programPickProblem, type AffiliateRow, type CommissionRuleRow, type CouponRow, type ProgramRow } from "@openfiliate/db";
 import { eventStreamPermissionsOf, redactWebhookDeliveryRow } from "./event-stream-routes.js";
@@ -419,7 +421,7 @@ async function stripeAccountTakenByOtherPartner(db: D1Database, orgId: string, a
       await db
         .prepare(
           `SELECT scope_key, response_json FROM operation_idempotency
-           WHERE +org_id = ? AND ((scope_key >= ? AND scope_key < ?) OR (scope_key >= ? AND scope_key < ?)) AND scope_key NOT IN (?, ?) AND response_json LIKE ? LIMIT 20`,
+           WHERE +org_id = ? AND ((scope_key >= ? AND scope_key < ?) OR (scope_key >= ? AND scope_key < ?)) AND scope_key NOT IN (?, ?) AND instr(response_json, ?) > 0 LIMIT 20`,
         )
         .bind(
           orgId,
@@ -429,7 +431,7 @@ async function stripeAccountTakenByOtherPartner(db: D1Database, orgId: string, a
           `stripe_account_link:${orgId};`,
           platformConnectRecordKey(orgId, affiliateId),
           brandStripeLinkKey(orgId, affiliateId),
-          `%"accountId":"${accountId}"%`,
+          `"accountId":"${accountId}"`,
         )
         .all<{ scope_key: string; response_json: string }>()
         .catch(() => ({ results: [] as Array<{ scope_key: string; response_json: string }> }))
@@ -4571,12 +4573,12 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     if ("error" in lf) return c.json(validationErrorBody([{ field: lf.field, message: lf.error }]), 400);
     // `q`: the start of a customer's external id (exact prefix, case-insensitive).
     const q = (c.req.query("q") ?? "").trim().slice(0, 100);
-    const qLike = q ? `${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
+    const qText = q ? searchText(q) : null;
     const rows = await db
       .prepare(
-        `SELECT * FROM customers WHERE ${lf.org}org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR external_id LIKE ? ESCAPE '\\')${lf.sql}${pageKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+        `SELECT * FROM customers WHERE ${lf.org}org_id = ? AND env_mode = ? AND (? IS NULL OR program_id = ?) AND (? IS NULL OR ${sqlStartsWith("external_id")})${lf.sql}${pageKeyset.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       )
-      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, qLike, qLike, ...lf.binds, ...pageKeyset.binds, pageReq.limit + 1)
+      .bind(ctx.orgId, ctx.envMode, programId ?? null, programId ?? null, qText, qText, ...lf.binds, ...pageKeyset.binds, pageReq.limit + 1)
       .all<{ created_at: number; id: string }>();
     const out = buildPage(rows.results, pageReq.limit);
     return c.json({ ...out, data: await withPartnerNames(db, ctx.orgId, out.data as Array<(typeof out.data)[number] & { affiliate_id?: string | null }>) });
@@ -4915,7 +4917,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         `SELECT * FROM audit_logs
          WHERE org_id = ?
            AND (? IS NULL OR actor_type = ?)
-           AND (? IS NULL OR action LIKE ?)
+           AND (? IS NULL OR ${sqlStartsWith("action")})
            AND created_at >= COALESCE(?, ?, 0)
            AND created_at <= COALESCE(?, ?, 9007199254740991)
          ORDER BY created_at DESC LIMIT ?`,
@@ -4924,8 +4926,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
         ctx.orgId,
         actorType,
         actorType,
-        actionPrefix ? `${actionPrefix.replace(/[%_]/g, "")}%` : null,
-        actionPrefix ? `${actionPrefix.replace(/[%_]/g, "")}%` : null,
+        actionPrefix ? searchText(actionPrefix) : null,
+        actionPrefix ? searchText(actionPrefix) : null,
         Number.isFinite(fromMs ?? NaN) ? fromMs : null,
         Number.isFinite(fromMs ?? NaN) ? fromMs : null,
         Number.isFinite(toMs ?? NaN) ? toMs : null,
@@ -4970,7 +4972,7 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
            FROM audit_logs
            WHERE org_id = ?
              AND (? IS NULL OR actor_type = ?)
-             AND (? IS NULL OR action LIKE ?)
+             AND (? IS NULL OR ${sqlStartsWith("action")})
              AND created_at >= COALESCE(?, ?, 0)
              AND created_at <= COALESCE(?, ?, 9007199254740991)
            ORDER BY created_at DESC LIMIT ?`,
@@ -4979,8 +4981,8 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
           ctx.orgId,
           actorType,
           actorType,
-          actionPrefix ? `${actionPrefix.replace(/[%_]/g, "")}%` : null,
-          actionPrefix ? `${actionPrefix.replace(/[%_]/g, "")}%` : null,
+          actionPrefix ? searchText(actionPrefix) : null,
+          actionPrefix ? searchText(actionPrefix) : null,
           Number.isFinite(fromMs ?? NaN) ? fromMs : null,
           Number.isFinite(fromMs ?? NaN) ? fromMs : null,
           Number.isFinite(toMs ?? NaN) ? toMs : null,

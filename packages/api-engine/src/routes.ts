@@ -1830,8 +1830,8 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       auth: issuingAuth ? await encryptField(issuingAuth, ticketSecret.secret, { orgId, purpose: "operation_idempotency.response_json.liveTicketAuth" }) : null,
     };
     await db
-      .prepare("DELETE FROM operation_idempotency WHERE scope_key LIKE ? AND expires_at <= ?")
-      .bind(`${LIVE_TICKET_SCOPE_PREFIX}%`, now)
+      .prepare("DELETE FROM operation_idempotency WHERE scope_key >= ? AND scope_key < ? AND expires_at <= ?")
+      .bind(LIVE_TICKET_SCOPE_PREFIX, `${LIVE_TICKET_SCOPE_PREFIX}\uffff`, now)
       .run()
       .catch(() => {});
     await db

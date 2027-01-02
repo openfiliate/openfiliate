@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { Hono } from "hono";
+import { searchText, sqlContains } from "@openfiliate/core";
 import { hasActorPermission } from "./auth.js";
 import type { ExtendedRouteHelpers } from "./extended-routes.js";
 
@@ -11,11 +12,10 @@ interface SearchScope {
 }
 
 const PER_KIND = 6;
-const contains = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 /** Partners by name, handle, email or promo code. */
 async function findPartners(db: D1Database, scope: SearchScope, q: string) {
-  const like = contains(q.replace(/^@/, ""));
+  const text = searchText(q.replace(/^@/, ""));
   const code = q.toUpperCase();
   const programs = scope.programIds ? JSON.stringify(scope.programIds) : null;
   const { results } = await db
@@ -24,11 +24,11 @@ async function findPartners(db: D1Database, scope: SearchScope, q: string) {
        FROM affiliates a JOIN programs p ON p.id = a.program_id
        WHERE a.org_id = ? AND a.env_mode = ? AND a.gdpr_redacted_at IS NULL
          AND (? IS NULL OR a.program_id IN (SELECT value FROM json_each(?)))
-         AND (a.display_name LIKE ? ESCAPE '\\' OR a.referral_handle LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\'
+         AND (${sqlContains("a.display_name")} OR ${sqlContains("a.referral_handle")} OR ${sqlContains("a.email")}
               OR a.id IN (SELECT c.affiliate_id FROM coupons c WHERE UPPER(c.code) >= ? AND UPPER(c.code) < ? AND c.org_id = ? AND c.is_safelink = 0))
        ORDER BY LOWER(a.referral_handle) = ? DESC, a.created_at DESC LIMIT ?`,
     )
-    .bind(scope.orgId, scope.envMode, programs, programs, like, like, like, code, `${code}\uffff`, scope.orgId, q.replace(/^@/, "").toLowerCase(), PER_KIND)
+    .bind(scope.orgId, scope.envMode, programs, programs, text, text, text, code, `${code}\uffff`, scope.orgId, q.replace(/^@/, "").toLowerCase(), PER_KIND)
     .all<{ id: string; display_name: string; referral_handle: string; email: string; status: string; program_id: string; program_name: string }>();
   return results.map((r) => ({
     id: r.id,

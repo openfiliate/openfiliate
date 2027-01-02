@@ -18,6 +18,8 @@ import {
   isNonOrganisationEmailDomain,
   OPENFILIATE_MCP_SERVER_VERSION as MCP_SERVER_VERSION,
   defaultLinkMode,
+  searchText,
+  sqlContains,
 } from "@openfiliate/core";
 import { isShortSlugUnavailable, SHORT_LINKS_OFF } from "./short-slugs.js";
 import { loadConversionPaths, loadCustomerJourney } from "./journey-store.js";
@@ -2378,9 +2380,8 @@ export async function handleMcpRequest(
           throw new Error(`Unknown partner status '${statusArg}'. Use one of: ${PARTNER_STATUSES.join(", ")}, all.`);
         }
         const statusFilter = PARTNER_STATUSES.includes(partnerStatusAlias) ? partnerStatusAlias : null;
-        const q = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
-        // Escape LIKE wildcards instead of deleting them, so "maya_lin" still matches.
-        const likePattern = q ? `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%` : null;
+        const q = typeof args.query === "string" ? args.query.trim() : "";
+        const partnerText = q ? searchText(q) : null;
 
         const countRow = await db
           .prepare(
@@ -2389,7 +2390,7 @@ export async function handleMcpRequest(
              LEFT JOIN coupons cp ON cp.affiliate_id = a.id AND cp.env_mode = a.env_mode
              WHERE a.org_id = ? AND a.program_id = ? AND a.env_mode = ?
                AND (? IS NULL OR a.status = ?)
-               AND (? IS NULL OR LOWER(a.referral_handle) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(a.display_name, '')) LIKE ? ESCAPE '\\' OR LOWER(a.email) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(cp.code, '')) LIKE ? ESCAPE '\\')`,
+               AND (? IS NULL OR ${sqlContains("a.referral_handle")} OR ${sqlContains("a.display_name")} OR ${sqlContains("a.email")} OR ${sqlContains("cp.code")})`,
           )
           .bind(
             ctx.orgId,
@@ -2397,11 +2398,11 @@ export async function handleMcpRequest(
             ctx.envMode,
             statusFilter,
             statusFilter,
-            likePattern,
-            likePattern,
-            likePattern,
-            likePattern,
-            likePattern,
+            partnerText,
+            partnerText,
+            partnerText,
+            partnerText,
+            partnerText,
           )
           .first<{ cnt: number }>();
 
@@ -2418,7 +2419,7 @@ export async function handleMcpRequest(
              LEFT JOIN affiliate_balances_projection b ON b.affiliate_id = a.id AND COALESCE(b.env_mode, 'live') = COALESCE(a.env_mode, 'live')
              WHERE a.org_id = ? AND a.program_id = ? AND a.env_mode = ?
                AND (? IS NULL OR a.status = ?)
-               AND (? IS NULL OR LOWER(a.referral_handle) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(a.display_name, '')) LIKE ? ESCAPE '\\' OR LOWER(a.email) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(cp.code, '')) LIKE ? ESCAPE '\\')
+               AND (? IS NULL OR ${sqlContains("a.referral_handle")} OR ${sqlContains("a.display_name")} OR ${sqlContains("a.email")} OR ${sqlContains("cp.code")})
              ORDER BY a.created_at DESC
              LIMIT ? OFFSET ?`,
           )
@@ -2428,11 +2429,11 @@ export async function handleMcpRequest(
             ctx.envMode,
             statusFilter,
             statusFilter,
-            likePattern,
-            likePattern,
-            likePattern,
-            likePattern,
-            likePattern,
+            partnerText,
+            partnerText,
+            partnerText,
+            partnerText,
+            partnerText,
             limit,
             offset,
           )

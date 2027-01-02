@@ -78,6 +78,8 @@ D1 bills every row a query looks at and runs one query at a time per database. `
 
 - Indexes are in `DATA_PLANE_LOOKUP_INDEXES`, most specific column first, `org_id` second. Every index adds a billed write per changed row: extend an existing one where you can. A changed index needs a new name, with the old one in `DATA_PLANE_RETIRED_INDEXES`.
 - Always filter by `org_id`. Next to a specific id, write it `+org_id = ?`: it still filters, and SQLite uses the id's index.
+- Bind every value with `?`; never build one into the SQL text. Search typed text with `sqlContains` / `sqlStartsWith` (`packages/core/src/sql-text.ts`), not `LIKE ?`: D1 refuses patterns over 50 bytes. `scripts/sql-text-guard.ts` checks both in the tests.
+- D1 takes at most 100 bound values per statement. For a list that can be longer, bind one JSON array: `id IN (SELECT value FROM json_each(?))`. Tests run with D1's limits (`tests/setup/d1-limits.ts`).
 - Optional dates: `created_at >= COALESCE(?, ?, 0)`, not `(? IS NULL OR created_at >= ?)`. No functions around an indexed column, no `LIKE '%…'`.
 - Don't run `ANALYZE` or `PRAGMA optimize`: statistics taken while one workspace holds most rows make SQLite read whole tables for all the others, and the test would no longer see the plans production uses.
 

@@ -637,12 +637,12 @@ export class OpenFiliateService {
   ): Promise<boolean> {
     if (!/^acct_[A-Za-z0-9_]+$/.test(accountId)) return false;
     const res = await db
-      .prepare("UPDATE operation_idempotency SET response_json = ? WHERE scope_key = ? AND org_id = ? AND response_json LIKE ?")
+      .prepare("UPDATE operation_idempotency SET response_json = ? WHERE scope_key = ? AND org_id = ? AND instr(response_json, ?) > 0")
       .bind(
         JSON.stringify({ accountId, payoutsEnabled, checkedAt: nowMs }),
         `stripe_connect_account:${orgId}:${affiliateId}`,
         orgId,
-        `%"accountId":"${accountId}"%`,
+        `"accountId":"${accountId}"`,
       )
       .run()
       .catch(() => null);
@@ -654,8 +654,8 @@ export class OpenFiliateService {
     if (!/^acct_[A-Za-z0-9_]+$/.test(accountId)) return 0;
     const rows = (
       await db
-        .prepare("SELECT scope_key FROM operation_idempotency WHERE +org_id = ? AND scope_key >= ? AND scope_key < ? AND response_json LIKE ? LIMIT 5")
-        .bind(orgId, `stripe_connect_account:${orgId}:`, `stripe_connect_account:${orgId};`, `%"accountId":"${accountId}"%`)
+        .prepare("SELECT scope_key FROM operation_idempotency WHERE +org_id = ? AND scope_key >= ? AND scope_key < ? AND instr(response_json, ?) > 0 LIMIT 5")
+        .bind(orgId, `stripe_connect_account:${orgId}:`, `stripe_connect_account:${orgId};`, `"accountId":"${accountId}"`)
         .all<{ scope_key: string }>()
         .catch(() => ({ results: [] as Array<{ scope_key: string }> }))
     ).results ?? [];
@@ -5839,9 +5839,9 @@ export class OpenFiliateService {
       if ((sig.ruleCode === "coupon_scraper_referrer" || sig.ruleCode === "coupon_velocity_leak_spike") && couponRow) {
         const recentAlert = await db
           .prepare(
-            "SELECT id FROM email_deliveries WHERE org_id = ? AND template = 'merchant.coupon_leak_alert' AND subject LIKE ? AND created_at >= ? LIMIT 1",
+            "SELECT id FROM email_deliveries WHERE org_id = ? AND template = 'merchant.coupon_leak_alert' AND instr(subject, ?) > 0 AND created_at >= ? LIMIT 1",
           )
-          .bind(ctx.orgId, `%${couponRow.code}%`, now - 3_600_000)
+          .bind(ctx.orgId, couponRow.code, now - 3_600_000)
           .first<{ id: string }>()
           .catch(() => null);
         if (!recentAlert) {

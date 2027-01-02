@@ -1510,8 +1510,8 @@ export default {
         }
         for (const grp of byProgEnv.values()) {
           await service.getCouponDO("org_default", grp.programId, grp.envMode).purgeExpiredUnredeemedQuotas(grp.codes).catch(() => {});
-          const placeholders = grp.ids.map(() => "?").join(", ");
-          await env.DB.prepare(`DELETE FROM coupons WHERE id IN (${placeholders}) AND redeemed_count = 0`).bind(...grp.ids).run().catch(() => {});
+          // One value however many codes there are: D1 takes at most 100 per statement.
+          await env.DB.prepare("DELETE FROM coupons WHERE id IN (SELECT value FROM json_each(?)) AND redeemed_count = 0").bind(JSON.stringify(grp.ids)).run().catch(() => {});
         }
       }
       await env.DB.batch([

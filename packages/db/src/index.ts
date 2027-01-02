@@ -460,8 +460,7 @@ export async function importOrgDataBundle(
       const foreignOwner = await db
         .prepare(`SELECT ${ownerCheckCol} as pk, org_id FROM ${table} WHERE ${ownerCheckCol} IN (${inPlaceholders}) AND org_id != ? LIMIT 1`)
         .bind(...idChunk, targetOrgId)
-        .first<{ pk: string; org_id: string }>()
-        .catch(() => null);
+        .first<{ pk: string; org_id: string }>(); // a failed read stops the import: who owns the row is unknown then
       if (foreignOwner) {
         throw new ImportRejectedError(`Import rejected: row '${foreignOwner.pk}' in '${table}' belongs to another workspace`);
       }

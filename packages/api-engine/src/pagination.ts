@@ -5,6 +5,7 @@
  * - `cursor`: opaque token from the previous page's `nextCursor`.
  * Keyset pages stay correct while rows are inserted (unlike OFFSET) and cost the same at any depth.
  */
+import { searchText, sqlStartsWith } from "@openfiliate/core";
 export interface PageRequest {
   limit: number;
   /** created_at / id of the last row of the previous page, or null for the first page. */
@@ -126,9 +127,9 @@ export function orderSearchClause(
   const starts = [...new Set([q, q.toUpperCase(), q.toLowerCase(), `#${q}`])];
   const orders = starts.map(() => "(external_order_id >= ? AND external_order_id < ?)").join(" OR ");
   const orderBinds = starts.flatMap((s) => [s, `${s}\uffff`]);
-  const partnerLike = `${q.replace(/^@/, "").replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-  const partners = `affiliate_id IN (SELECT id FROM affiliates WHERE org_id = ? AND env_mode = ? AND (referral_handle LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR normalized_email LIKE ? ESCAPE '\\'))`;
-  const partnerBinds = [scope.orgId, scope.envMode, partnerLike, partnerLike, partnerLike];
+  const partnerText = searchText(q.replace(/^@/, ""));
+  const partners = `affiliate_id IN (SELECT id FROM affiliates WHERE org_id = ? AND env_mode = ? AND (${sqlStartsWith("referral_handle")} OR ${sqlStartsWith("display_name")} OR ${sqlStartsWith("normalized_email")}))`;
+  const partnerBinds = [scope.orgId, scope.envMode, partnerText, partnerText, partnerText];
   return on === "conversions"
     ? { sql: ` AND (${orders} OR ${partners})`, binds: [...orderBinds, ...partnerBinds] }
     : {
