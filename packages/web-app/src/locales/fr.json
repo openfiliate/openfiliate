@@ -3266,7 +3266,7 @@
     "oDuplicate": "Déjà enregistré",
     "oError": "Échec",
     "rBilling": "Votre forfait OpenFiliate est suspendu. Mettez à jour la facturation, puis traitez-le à nouveau.",
-    "rProgram": "Le programme est en pause. Activez-le, puis traitez-le à nouveau.",
+    "rProgram": "Le programme n'est pas actif. Activez-le, puis traitez-le à nouveau.",
     "rNoReferral": "Aucun lien ou code partenaire actif n'a été trouvé pour cet acheteur.",
     "rPartner": "Le partenaire n'est pas actif.",
     "rHousePromo": "Votre propre code promo a été utilisé, et le programme ne rémunère pas ces ventes.",

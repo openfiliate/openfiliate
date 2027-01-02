@@ -3266,7 +3266,7 @@
     "oDuplicate": "Bereits erfasst",
     "oError": "Fehlgeschlagen",
     "rBilling": "Dein OpenFiliate-Tarif ist pausiert. Aktualisiere die Abrechnung und verarbeite es dann erneut.",
-    "rProgram": "Das Programm ist pausiert. Schalte es ein und verarbeite es dann erneut.",
+    "rProgram": "Das Programm ist nicht aktiv. Schalte es ein und verarbeite es dann erneut.",
     "rNoReferral": "Für diesen Käufer wurde kein aktiver Partnerlink oder -code gefunden.",
     "rPartner": "Der Partner ist nicht aktiv.",
     "rHousePromo": "Dein eigener Promo-Code wurde verwendet, und das Programm zahlt dafür keine Provision.",

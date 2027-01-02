@@ -16,6 +16,7 @@ export * from "./partner-display-name.js";
 export * from "./rbac.js";
 export * from "./d1-errors.js";
 export * from "./sql-text.js";
+export * from "./program-status.js";
 export * from "./request-limits.js";
 export * from "./wildcard.js";
 export * from "./qrcode.js";

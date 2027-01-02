@@ -250,7 +250,7 @@ export const ERRORS_GUIDE: DocGuideEntry = {
           ["409", "`slug_taken`, `handle_taken`, `coupon_code_taken`, `coupon_taken`", "The value is already used.", "Pick another value."],
           ["409", "`short_links_off`", "The program uses site links only, so short links can't be created or changed.", "Share the program's own page with `?via=<handle>`, or turn off **Site links only** under **Customers** → **Privacy & data**."],
           ["409", "`invalid_transition`", "That partner status change isn't allowed.", "Approve, pause, resume or ban in an allowed order."],
-          ["400/403/409", "`program_inactive`, `program_not_active`, `affiliate_inactive`, `affiliate_not_active`, `partner_not_active`", "The program or partner isn't active.", "Reactivate it first."],
+          ["400/403/409", "`program_inactive`, `program_not_active`, `affiliate_inactive`, `affiliate_not_active`, `partner_not_active`", "The program or partner isn't active. For a program, `message` names its status (draft, paused or archived).", "Activate it first."],
           ["409", "`coupon_rotated` / `coupon_not_rotatable`", "The code was replaced after a leak, or can't be rotated now.", "Use the replacement code."],
           ["409", "`secret_missing`", "Signed identify was turned on before a secret was created.", "Create the identify secret first."],
           ["401", "`identity_verification_failed`", "The program requires signed identify and `identitySignature` is missing or wrong.", "Compute the HMAC on your server. See [Website tracking](guide:web)."],

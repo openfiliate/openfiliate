@@ -31,6 +31,7 @@ export const TEST_MODE_GUIDE: DocGuideEntry = {
       paragraphs: [
         "Keys decide the mode of API calls: `of_pk_test_…` and `of_sk_test_…` always read and write test data, `of_pk_live_…` and `of_sk_live_…` live data. Create both under **Settings** → **Developers**. A key used on the other mode's data gets `403 env_mode_mismatch`, and a live ID looked up with a test key returns `404 not_found`.",
         "Put the test publishable key on a staging copy of your site (or temporarily on your own) to test links: `<script async src=\"{{TRACKING_ORIGIN}}/of.js\" data-key=\"{{TEST_PUBLISHABLE_KEY}}\"></script>`. Send test sales from your server with the test secret key (see [Start here](guide:quickstart)).",
+        "A program's status counts in test mode too: while it is a draft, paused or archived, new clicks and first sales are refused with `program_inactive`. Activate the program before you test.",
       ],
     },
     {

@@ -3266,7 +3266,7 @@
     "oDuplicate": "Já registrado",
     "oError": "Falhou",
     "rBilling": "Seu plano do OpenFiliate está pausado. Atualize o faturamento e processe novamente.",
-    "rProgram": "O programa está pausado. Ative-o e processe novamente.",
+    "rProgram": "O programa não está ativo. Ative-o e processe novamente.",
     "rNoReferral": "Nenhum link ou código de parceiro ativo foi encontrado para este comprador.",
     "rPartner": "O parceiro não está ativo.",
     "rHousePromo": "Seu próprio código promocional foi usado, e o programa não paga por essas vendas.",

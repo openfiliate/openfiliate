@@ -261,7 +261,7 @@ function outcomeLabel(t: T, outcome: string): string {
 export function reasonLabel(t: T, reason: string | null): string {
   if (!reason) return "";
   if (reason.startsWith("org_billing_")) return t("billingEvents.rBilling", undefined, "Your OpenFiliate plan is paused. Update billing, then process it again.");
-  if (reason === "program_inactive") return t("billingEvents.rProgram", undefined, "The program is paused. Turn it on, then process it again.");
+  if (reason === "program_inactive") return t("billingEvents.rProgram", undefined, "The program isn't active. Turn it on, then process it again.");
   if (reason === "no_valid_attribution_touchpoint") return t("billingEvents.rNoReferral", undefined, "No active partner link or code was found for this buyer.");
   if (reason === "store_offer_shared") return t("billingEvents.rStoreOffer", undefined, "The buyer used a store offer that several partners share, and no partner's code was typed in the app.");
   if (reason === "customer_in_live_mode") return t("billingEvents.rBuyerLive", undefined, "A test purchase, but the buyer typed the code in live mode. Use your test key in test builds.");

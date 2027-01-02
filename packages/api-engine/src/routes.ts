@@ -126,6 +126,7 @@ import {
   partnerShareUrl,
   readJsonBodyAsObject,
   parseJsonBodyAsObject,
+  programInactiveError,
 } from "@openfiliate/core";
 import {
   applyDataPlaneSchema,
@@ -2579,13 +2580,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .bind(effectiveProgramId, ctx.orgId)
           .first<{ status: string }>();
         if (progCheck && progCheck.status !== "active") {
-          return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+          return c.json({ error: programInactiveError(progCheck.status) }, 403);
         }
       }
       return c.json({ error: { code: "affiliate_not_found", message: "No active affiliate found" } }, 404);
     }
     if (aff.program_status !== "active") {
-      return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+      return c.json({ error: programInactiveError(aff.program_status) }, 403);
     }
 
     const now = Date.now();
@@ -2922,13 +2923,13 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .bind(effectiveProgramId, ctx.orgId)
           .first<{ status: string }>();
         if (progCheck && progCheck.status !== "active") {
-          return c.json({ valid: false, code, reason: "program_inactive", error: { code: "program_inactive", message: "Program is paused or archived" } }, 403);
+          return c.json({ valid: false, code, reason: "program_inactive", error: programInactiveError(progCheck.status) }, 403);
         }
       }
       return c.json({ valid: false, code, reason: "not_found" });
     }
     if (coupon.program_status !== "active") {
-      return c.json({ valid: false, code: coupon.code, reason: "program_inactive", error: { code: "program_inactive", message: "Program is paused or archived" } }, 403);
+      return c.json({ valid: false, code: coupon.code, reason: "program_inactive", error: programInactiveError(coupon.program_status) }, 403);
     }
     if (coupon.status !== "active" || coupon.affiliate_status !== "active") {
       return c.json({ valid: false, code: coupon.code, reason: coupon.status === "rotated_leaked" ? "rotated" : "inactive" });
@@ -3121,7 +3122,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
     // Enforce active program & affiliate status BEFORE calling `couponDO.redeemCoupon` so paused/archived entities never burn DO quota!
     if (coupon && coupon.program_status !== "active") {
       return c.json(
-        { valid: false, reason: "program_inactive", error: { code: "program_inactive", message: "Program is paused or archived" } },
+        { valid: false, reason: "program_inactive", error: programInactiveError(coupon.program_status) },
         403,
       );
     }
@@ -3132,7 +3133,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
         .first<{ status: string }>();
       if (progCheck && progCheck.status !== "active") {
         return c.json(
-          { valid: false, reason: "program_inactive", error: { code: "program_inactive", message: "Program is paused or archived" } },
+          { valid: false, reason: "program_inactive", error: programInactiveError(progCheck.status) },
           403,
         );
       }
@@ -3707,7 +3708,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .bind(programId, ctx.orgId)
       .first<ProgramRow>();
     if (!progRow || progRow.status !== "active") {
-      return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+      return c.json({ error: programInactiveError(progRow?.status) }, 403);
     }
 
     const [appleUuid, clientAppleUuid, googleObfId] = await Promise.all([
@@ -4017,7 +4018,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
           .bind(effectiveProgramId, ctx.orgId)
           .first<{ status: string }>();
         if (progCheck && progCheck.status !== "active") {
-          return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+          return c.json({ error: programInactiveError(progCheck.status) }, 403);
         }
       }
       return c.json({ error: { code: "partner_not_found", message: "Active partner or template coupon not found" } }, 404);
@@ -4027,7 +4028,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       .bind(aff.program_id, ctx.orgId)
       .first<{ status: string; consent_policy: string | null }>();
     if (!mintProg || mintProg.status !== "active") {
-      return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+      return c.json({ error: programInactiveError(mintProg?.status) }, 403);
     }
 
     const now = Date.now();
@@ -4201,7 +4202,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.json({ error: { code: "program_not_found", message: "No active referral program found" } }, 404);
     }
     if (program.status !== "active") {
-      return c.json({ error: { code: "program_inactive", message: "Referral program is paused or archived" } }, 403);
+      return c.json({ error: programInactiveError(program.status) }, 403);
     }
 
     const normEmail = normalizeEmail(rawEmail);
@@ -6103,7 +6104,7 @@ export function createOpenFiliateApp(options: CreateEngineOptions) {
       return c.json({ error: { code: "program_not_found", message: "Program not found" } }, 404);
     }
     if (progRow.status !== "active") {
-      return c.json({ error: { code: "program_inactive", message: "Program is paused or archived" } }, 403);
+      return c.json({ error: programInactiveError(progRow.status) }, 403);
     }
 
     const cpn = body.couponCode

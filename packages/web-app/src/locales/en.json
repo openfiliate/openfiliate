@@ -3266,7 +3266,7 @@
     "oDuplicate": "Already recorded",
     "oError": "Failed",
     "rBilling": "Your OpenFiliate plan is paused. Update billing, then process it again.",
-    "rProgram": "The program is paused. Turn it on, then process it again.",
+    "rProgram": "The program isn't active. Turn it on, then process it again.",
     "rNoReferral": "No active partner link or code was found for this buyer.",
     "rPartner": "The partner isn't active.",
     "rHousePromo": "Your own promo code was used, and the program doesn't pay on those.",
