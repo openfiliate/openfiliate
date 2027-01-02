@@ -90,6 +90,7 @@ import {
   toSafeExternalHref,
   useActionLock,
   portalSsoSwitchesAccount,
+  signInLongExpired,
   type DataTableLabels,
 } from "@openfiliate/ui";
 import { DataTable } from "../components/DataTable";
@@ -612,9 +613,13 @@ export function PortalPage({
 
   const urlTab = asEnumValue(params.tab !== "join" ? (params.tab ?? routeSearch.tab) : routeSearch.tab, OSS_PORTAL_TABS);
 
-  const [portalToken, setPortalToken] = useState<string>(() =>
-    typeof window !== "undefined" ? localStorage.getItem("of_portal_token") ?? "" : "",
-  );
+  const [portalToken, setPortalToken] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const stored = localStorage.getItem("of_portal_token") ?? "";
+    if (!signInLongExpired(stored)) return stored;
+    localStorage.removeItem("of_portal_token");
+    return "";
+  });
   const [authView, setAuthView] = useState<"login" | "join">(defaultAuthView);
   const [tab, setTab] = useState<PortalTab>(urlTab ?? initialTab);
   const [toast, setToast] = useState<{ msg: string; kind: "info" | "error" } | null>(null);
@@ -973,7 +978,8 @@ export function PortalPage({
 
   const invitePreviewQuery = useQuery({
     queryKey: ["portal-invite-preview", inviteToken],
-    enabled: !portalToken && Boolean(inviteToken),
+    // Also for somebody signed in to another program: it says which program this is, and opens one that isn't public yet.
+    enabled: Boolean(inviteToken),
     queryFn: () =>
       apiFetch<{
         valid: boolean;

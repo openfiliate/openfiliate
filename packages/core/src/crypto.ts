@@ -577,6 +577,15 @@ export function peekPayloadTokenClaims(token: string | null | undefined): Record
 }
 
 /**
+ * Whether a stored sign-in ran out so long ago (a day or more) that not even a wrong clock explains it. Asking the
+ * server about it would only keep the visitor on a loading screen before the page they came for.
+ */
+export function signInLongExpired(token: string | null | undefined, now = Date.now()): boolean {
+  const exp = peekPayloadTokenClaims(token)?.exp;
+  return typeof exp === "number" && exp < now - 86_400_000;
+}
+
+/**
  * Login-CSRF guard for portal `?sso=` links: true when a partner portal session already exists and
  * the link would sign this browser in as someone else (another partner, workspace or team member),
  * so the portal must ask before replacing the session. False with no session, or for the same account.

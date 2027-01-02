@@ -709,6 +709,24 @@ export async function computeApplicationStats(
   };
 }
 
+/** Whether `next` is what's left of `saved` after deleting characters, and adds nothing. */
+export function onlyShortens(next: string, saved: string): boolean {
+  let kept = 0;
+  for (const ch of saved.split("")) if (ch === next[kept]) kept++;
+  return kept === next.length;
+}
+
+/** Whether a list only keeps or drops entries of the saved one: always allowed, also below the plan that adds entries. */
+function isSubsetOfSavedList(next: unknown[], savedJson: string | null | undefined): boolean {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(savedJson || "[]");
+  } catch {
+    return false;
+  }
+  return Array.isArray(saved) && next.every((entry) => saved.includes(entry));
+}
+
 /** A group's own hold window: whole days 0–365, or null to use the program's. */
 export function groupHoldDaysError(value: unknown): string | null {
   if (value === undefined || value === null) return null;
@@ -8053,7 +8071,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     }
 
     const sanitizedCss = body.customCss !== undefined ? sanitizeCustomCssSafe(body.customCss) : undefined;
-    if (sanitizedCss !== undefined && sanitizedCss.trim().length > 0 && sanitizedCss.trim() !== (existing?.custom_css ?? "").trim()) {
+    if (sanitizedCss !== undefined && sanitizedCss.trim().length > 0 && !onlyShortens(sanitizedCss.trim(), existing?.custom_css ?? "")) {
       const wlGate = await ports.quota.check(ctx, "full_white_label");
       if (!wlGate.allowed) {
         return c.json(
@@ -8066,7 +8084,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
     if (
       Array.isArray(body.blockedUtmTerms) &&
       body.blockedUtmTerms.length > 0 &&
-      JSON.stringify(body.blockedUtmTerms) !== (existing?.blocked_utm_terms_json ?? "[]")
+      !isSubsetOfSavedList(body.blockedUtmTerms, existing?.blocked_utm_terms_json)
     ) {
       const brandShieldGate = await ports.quota.check(ctx, "brand_bid_shield");
       if (!brandShieldGate.allowed) {

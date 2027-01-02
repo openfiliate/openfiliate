@@ -21,7 +21,7 @@ vi.mock("cloudflare:workers", () => {
   return { DurableObject: Base, WorkflowEntrypoint: Base, WorkerEntrypoint: Base };
 });
 
-import { portalSsoSwitchesAccount, sanitizeCustomCssSafe, signPayloadToken } from "../packages/core/src/index.js";
+import { portalSsoSwitchesAccount, sanitizeCustomCssSafe, signInLongExpired, signPayloadToken } from "../packages/core/src/index.js";
 import { CouponCoordinatorDO, LiveStreamDO, ProgramLedgerDO } from "../packages/durable-objects/src/index.js";
 import { applyDataPlaneSchema } from "../packages/db/src/index.js";
 import { createDoSqlCtx, createMemoryD1, doNamespace, json, type Headers } from "./helpers/access-matrix.js";
@@ -107,6 +107,18 @@ describe("2. ?sso= account switch detection", () => {
     expect(portalSsoSwitchesAccount(null, sso)).toBe(false);
     const session = await tok({ sub: "aff_me", orgId: "org_a", scope: "portal_session" });
     expect(portalSsoSwitchesAccount(session, sso)).toBe(false);
+  });
+});
+
+describe("a stored sign-in that ran out", () => {
+  const now = Date.now();
+  const day = 86_400_000;
+  const tok = (exp?: number) => signPayloadToken({ sub: "aff_me", iat: now - 60 * day, ...(exp ? { exp } : {}) }, "frontend_security_sso_secret_32_bytes!!");
+
+  it("is dropped after a day, so a program's page doesn't wait for the server to refuse it", async () => {
+    expect(signInLongExpired(await tok(now - 2 * day), now)).toBe(true);
+    // A clock that is hours off signs nobody out, and what can't be read is left to the server.
+    for (const kept of [await tok(now - day / 2), await tok(now + day), await tok(), "garbage", "", null]) expect(signInLongExpired(kept, now)).toBe(false);
   });
 });
 

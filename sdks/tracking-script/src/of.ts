@@ -327,13 +327,13 @@ if (!w.__ofLoaded && (top === self || (innerWidth > 1 && innerHeight > 1))) {
     // (EEA, UK, Switzerland) and the program asks for it: keep ids in memory until consent is given.
     const wait = ask(gp("of_c"));
     const winDays = Math.min(365, Math.max(1, +gp(W_Q)! || 30));
-    const urlPromo = couponParams.map(gp).find(Boolean) || null;
-    const mp = paramNames.find(gp);
+    const urlPromo = gp(couponParams.find(gp)!);
     const s1 = gp("sub1") || gp("tm_subid1");
     // The click this browser had before: the server chains a visitor's clicks into one conversion path.
     const prev = getCid();
     // data-partner: the page belongs to this partner. Like a ?via= link, but only for visitors no click brought before.
-    const handle = mp ? gp(mp) : !prev && da("partner");
+    // Our own short links (of_l) always say `via`, whatever names the tag reads.
+    const handle = gp(gp("of_l") ? "via" : paramNames.find(gp)!) || (!prev && da("partner"));
     if (exCid) {
       if (prev && prev != exCid && pubKey && consent) post("clicks/confirm", { clickId: exCid, previousClickId: prev }).catch(() => {});
       saveClk(exCid, winDays, urlPromo);

@@ -11,6 +11,7 @@ import {
   isDatabaseBusyError,
   isRouteTemplatePath,
   isScannerPath,
+  isWellKnownSiteFile,
   overSharedLimit,
   RefusedRequests,
   requestLimitKind,
@@ -179,6 +180,14 @@ describe("refused again and again", () => {
     await guard.note({ RL_REFUSED: counter(0).limiter }, from("203.0.113.9", "https://app.example/.env"), "scan");
     expect(guard.pausedFor(from("203.0.113.9"), "/admin")).toBeGreaterThan(0);
     for (const p of ["/r/alex", "/t/of.js", "/_of/sdk/clicks"]) expect(guard.pausedFor(from("203.0.113.9"), p), p).toBe(0);
+  });
+});
+
+describe("files every website is asked for", () => {
+  it("are told apart from what only a scanner wants", () => {
+    for (const p of ["/favicon.png", "/apple-touch-icon-precomposed.png", "/apple-touch-icon-120x120.png", "/sitemap.xml", "/sitemap_index.xml", "/ads.txt", "/app-ads.txt", "/llms.txt", "/manifest.json", "/security.txt"])
+      expect([p, isWellKnownSiteFile(p), isScannerPath(p)]).toEqual([p, true, false]);
+    for (const p of ["/licensor.js", "/config.json", "/asset-manifest.json", "/js/favicon.png", "/wlwmanifest.xml", "/.env"]) expect(isWellKnownSiteFile(p), p).toBe(false);
   });
 });
 

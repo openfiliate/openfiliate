@@ -275,7 +275,9 @@ export function PartnerDetailDrawer({
   const partnerOverrides = (rulesQuery.data?.data ?? []).filter(
     (r) => r.scope_type === "affiliate_override" && r.scope_target_id === partner.id,
   );
-  const partnerLinks = (program?.site_links_only === 1 ? [] : (linksQuery.data?.data ?? [])).filter((l) => l.affiliate_id === partner.id);
+  const allPartnerLinks = (linksQuery.data?.data ?? []).filter((l) => l.affiliate_id === partner.id);
+  // Short links that no longer open aren't offered, but the clicks they brought still count.
+  const partnerLinks = program?.site_links_only === 1 ? [] : allPartnerLinks;
   const partnerCustomers = (customersQuery.data?.data ?? []).filter(
     (cu) => (cu.affiliate_id ?? cu.attributed_affiliate_id) === partner.id,
   );
@@ -285,7 +287,7 @@ export function PartnerDetailDrawer({
   const shortOrigin = boot.shortLinkOrigin || (typeof window !== "undefined" ? window.location.origin : "");
   const referralLink = buildReferralLink(program?.primary_landing_url, partner);
   const canWrite = rbac.canWriteAffiliates;
-  const totalClicks = partnerLinks.reduce((sum, l) => sum + Number(l.clicks_count ?? 0), 0);
+  const totalClicks = allPartnerLinks.reduce((sum, l) => sum + Number(l.clicks_count ?? 0), 0);
 
 
   const updatePartnerStatus = async (nextStatus: string, rejectionReason?: string, unban = false) => {

@@ -34,6 +34,13 @@ export function isScannerPath(pathname: string): boolean {
 }
 
 /**
+ * Files that browsers, search engines and ad networks ask every website for by themselves. Having none is normal, so
+ * asking isn't held against an address: a crawler that wants the sitemap of each of a workspace's domains is no scanner.
+ */
+export const isWellKnownSiteFile = (pathname: string): boolean =>
+  /^\/(?:favicon\.(?:ico|png|svg|gif)|apple-touch-icon(?:-[\w-]+)?\.png|sitemap[\w-]*\.xml|(?:app-)?ads\.txt|llms(?:-full)?\.txt|humans\.txt|security\.txt|manifest\.(?:json|webmanifest)|browserconfig\.xml)$/i.test(pathname);
+
+/**
  * An address with an unfilled placeholder, such as `/$orgSlug/portal` or `/compare/$vendor`. Crawlers read those
  * names in our scripts and ask for them on every brand's domain. No page, link or code of ours has one, so the
  * answer needs no database. Search engines do it too, so it isn't held against the address that asks.

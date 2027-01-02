@@ -7,7 +7,7 @@ export interface PortalRenderOptions {
   locale?: string | null;
 }
 
-export { sanitizeCustomCssSafe, portalSsoSwitchesAccount } from "@openfiliate/core";
+export { sanitizeCustomCssSafe, portalSsoSwitchesAccount, signInLongExpired } from "@openfiliate/core";
 /** Rewrites legacy `?program=<slug>` portal URLs to the canonical `?program=<programId>`. */
 export { useWorkspaceSearch, type SearchHit } from "./components/workspace-search.js";
 export { PendingInvitesList, type PendingInvite } from "./components/PendingInvitesList.js";

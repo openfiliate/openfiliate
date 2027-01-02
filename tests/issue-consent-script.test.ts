@@ -282,6 +282,21 @@ describe("a partner's short link opened by a visitor who must be asked first", (
     expect(clicks(p)).toHaveLength(1);
   });
 
+  it("finds our link's partner also when the tag reads other names, or none", async () => {
+    for (const param of ["ref", "none"]) {
+      const b = newBrowser();
+      const p = await openPage(b, { url, attrs: { "data-param": param }, clicksReply: { clickId: "clk_after09", cookieWindowDays: 30 } });
+      expect(p.calls, param).toEqual([]);
+      p.of("consent", "granted");
+      await p.of("conversion", {});
+      expect(clicks(p), param).toEqual([expect.objectContaining({ handle: "maya", consent: true })]);
+      expect(ck(b, "_of_clk")?.v, param).toBe("clk_after09");
+      // A `via` that isn't from our short link stays the site's own business.
+      const other = await openPage(newBrowser(), { url: "https://shop.example/?via=maya", attrs: { "data-param": param } });
+      expect(clicks(other), param).toEqual([]);
+    }
+  });
+
   it("sends nothing after a no, and still reports a yes given later on the page", async () => {
     const b = newBrowser();
     const p = await openPage(b, { url, clicksReply: { clickId: "clk_after02", cookieWindowDays: 30 } });
