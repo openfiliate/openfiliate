@@ -8057,7 +8057,7 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
       const wlGate = await ports.quota.check(ctx, "full_white_label");
       if (!wlGate.allowed) {
         return c.json(
-          { error: { code: "plan_upgrade_required", message: wlGate.reason ?? "Custom portal styling needs the Scale plan or higher", upgradeTier: wlGate.upgradeTier } },
+          { error: { code: "plan_upgrade_required", field: "customCss", message: wlGate.reason ?? "Custom portal styling needs the Scale plan or higher", upgradeTier: wlGate.upgradeTier } },
           403,
         );
       }
@@ -8074,7 +8074,9 @@ ${withheldReceiptMinor > 0 ? `<div class="row"><span>Backup Tax Withheld</span><
           {
             error: {
               code: "plan_upgrade_required",
-              message: brandShieldGate.reason ?? "Brand-bidding alerts need the Scale plan or higher",
+              // One setting the plan lacks refuses the whole save, so the answer says which one it is.
+              field: "blockedUtmTerms",
+              message: `${brandShieldGate.reason ?? "Brand-bidding alerts need the Scale plan or higher"}. Nothing was saved: leave out \`blockedUtmTerms\` (search ad keywords partners may not bid on) to save the other settings.`,
               upgradeTier: brandShieldGate.upgradeTier ?? "scale",
             },
           },

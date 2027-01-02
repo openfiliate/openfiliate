@@ -4,8 +4,10 @@ import { parseKeywords } from "./trademark-monitor.js";
 
 /**
  * Trademark-bidding monitoring settings and findings (see trademark-monitor.ts).
- *   GET /v1/programs/:id/trademark-monitoring   { enabled, keywords, available }
+ *   GET /v1/programs/:id/trademark-monitoring   { enabled, keywords, available, planAllows }
  *   PUT /v1/programs/:id/trademark-monitoring   { enabled, keywords: string[] (1–5, each 2–80 chars) }
+ * Starting it needs a plan that includes brand-bidding alerts. A program that already has it on keeps it, and can
+ * change its keywords: nothing a brand relies on stops by itself.
  *   GET /v1/programs/:id/trademark-findings     latest findings with the partner
  */
 /** Latest ads found bidding on the program's brand keywords, with the partner they lead to (newest first). */
@@ -36,12 +38,12 @@ export async function listTrademarkFindings(db: D1Database, orgId: string, progr
 export function registerTrademarkRoutes(app: Hono, helpers: Pick<ExtendedRouteHelpers, "initRequest">): void {
   const { initRequest } = helpers;
   const load = async (req: Request, programId: string) => {
-    const { ctx, db, service } = await initRequest(req);
+    const { ctx, db, service, ports } = await initRequest(req);
     if (ctx.restrictedProgramId && ctx.restrictedProgramId !== programId) return null;
     const prog = await db.prepare("SELECT id FROM programs WHERE id = ? AND org_id = ?").bind(programId, ctx.orgId).first<{ id: string }>();
     if (!prog) return null;
     await db.prepare("INSERT OR IGNORE INTO program_guardrails (program_id, org_id, updated_at) VALUES (?, ?, ?)").bind(programId, ctx.orgId, Date.now()).run().catch(() => {});
-    return { ctx, db, service };
+    return { ctx, db, service, ports };
   };
   const notFound = { error: { code: "not_found", message: "No program with this id in this workspace (or your key is limited to another program). Get program ids from GET /v1/programs." } };
 
@@ -52,7 +54,15 @@ export function registerTrademarkRoutes(app: Hono, helpers: Pick<ExtendedRouteHe
       .prepare("SELECT trademark_monitoring, trademark_keywords_json FROM program_guardrails WHERE program_id = ?")
       .bind(c.req.param("id"))
       .first<{ trademark_monitoring: number | null; trademark_keywords_json: string | null }>();
-    return c.json({ data: { enabled: g?.trademark_monitoring === 1, keywords: parseKeywords(g?.trademark_keywords_json), available: r.service.trademarkMonitoringAvailable() } });
+    const plan = await r.ports.quota.check(r.ctx, "brand_bid_shield");
+    return c.json({
+      data: {
+        enabled: g?.trademark_monitoring === 1,
+        keywords: parseKeywords(g?.trademark_keywords_json),
+        available: r.service.trademarkMonitoringAvailable(),
+        planAllows: plan.allowed,
+      },
+    });
   });
 
   app.put("/v1/programs/:id/trademark-monitoring", async (c) => {
@@ -66,12 +76,25 @@ export function registerTrademarkRoutes(app: Hono, helpers: Pick<ExtendedRouteHe
     if (body.enabled === true && keywords.length === 0) {
       return c.json({ error: { code: "validation_failed", field: "keywords", message: "Add at least one brand keyword to `keywords` before setting `enabled: true`." } }, 400);
     }
+    const plan = await r.ports.quota.check(r.ctx, "brand_bid_shield");
+    if (body.enabled === true && !plan.allowed) {
+      const saved = await r.db
+        .prepare("SELECT trademark_monitoring FROM program_guardrails WHERE program_id = ?")
+        .bind(c.req.param("id"))
+        .first<{ trademark_monitoring: number | null }>();
+      if (saved?.trademark_monitoring !== 1) {
+        return c.json(
+          { error: { code: "plan_upgrade_required", message: plan.reason ?? "Brand-bidding alerts need the Scale plan or higher", upgradeTier: plan.upgradeTier ?? "scale" } },
+          403,
+        );
+      }
+    }
     await r.db
       .prepare("UPDATE program_guardrails SET trademark_monitoring = ?, trademark_keywords_json = ?, updated_at = ? WHERE program_id = ? AND org_id = ?")
       .bind(body.enabled === true ? 1 : 0, JSON.stringify(keywords), Date.now(), c.req.param("id"), r.ctx.orgId)
       .run();
     await r.service.writeAuditLog(r.db, r.ctx.orgId, r.ctx.actorType ?? "merchant_user", r.ctx.actorId ?? "console", "program.trademark_monitoring_saved", "program", c.req.param("id"), { enabled: body.enabled === true, keywords }).catch(() => {});
-    return c.json({ data: { enabled: body.enabled === true, keywords, available: r.service.trademarkMonitoringAvailable() } });
+    return c.json({ data: { enabled: body.enabled === true, keywords, available: r.service.trademarkMonitoringAvailable(), planAllows: plan.allowed } });
   });
 
   app.get("/v1/programs/:id/trademark-findings", async (c) => {

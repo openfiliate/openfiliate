@@ -720,8 +720,8 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     scope: "programs:read",
     responses: {
       "200": {
-        description: "`available`: whether this deployment has an ad-search provider configured",
-        schema: dataOf(obj({ enabled: bool(), keywords: arr(str()), available: bool() }, ["enabled", "keywords", "available"])),
+        description: "`available`: whether this deployment has an ad-search provider configured. `planAllows`: whether the workspace's plan can start it (on OpenFiliate Cloud, Scale and up)",
+        schema: dataOf(obj({ enabled: bool(), keywords: arr(str()), available: bool(), planAllows: bool() }, ["enabled", "keywords", "available", "planAllows"])),
       },
       "404": notFound,
     },
@@ -737,8 +737,9 @@ export const OPENAPI_OPERATIONS: ReadonlyArray<OperationDef> = [
     body: obj({ enabled: bool(), keywords: arr(str(undefined, { minLength: 2, maxLength: 80 }), { maxItems: 5 }) }, ["enabled", "keywords"]),
     bodyExample: { enabled: true, keywords: ["acme", "acme invoicing"] },
     responses: {
-      "200": { description: "Saved", schema: dataOf(obj({ enabled: bool(), keywords: arr(str()), available: bool() })) },
+      "200": { description: "Saved", schema: dataOf(obj({ enabled: bool(), keywords: arr(str()), available: bool(), planAllows: bool() })) },
       "400": "`validation_failed`: up to 5 keywords of 2–80 characters; at least one to enable",
+      "403": "`plan_upgrade_required`: the plan doesn't include brand-bidding alerts (a program that already has them on keeps them)",
       "404": notFound,
     },
   },
