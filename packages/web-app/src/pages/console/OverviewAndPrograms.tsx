@@ -1915,10 +1915,10 @@ type ProgramForm = {
   mlmBps: number;
   churnDays: string;
   terms: string;
-  status: "active" | "paused" | "archived";
+  status: "draft" | "active" | "paused" | "archived";
 };
 
-function programToForm(p: ProgramItem): ProgramForm {
+export function programToForm(p: ProgramItem): ProgramForm {
   return {
     name: p.name ?? "",
     landingUrl: p.primary_landing_url ?? "",
@@ -1959,7 +1959,8 @@ function programToForm(p: ProgramItem): ProgramForm {
     mlmBps: p.mlm_tier2_rate_bps ?? 500,
     churnDays: p.allow_reattribution_after_churn_days != null ? String(p.allow_reattribution_after_churn_days) : "",
     terms: p.terms_markdown ?? "",
-    status: p.status === "paused" ? "paused" : p.status === "archived" ? "archived" : "active",
+    // A draft stays a draft until someone chooses "Active": saving another setting must not open the program.
+    status: p.status === "draft" || p.status === "paused" || p.status === "archived" ? p.status : "active",
   };
 }
 
@@ -1983,7 +1984,7 @@ const SECTION_FIELDS: Record<SectionKey, Array<keyof ProgramForm>> = {
 };
 
 /** The program PATCH body for the given sections (the API merges partial updates). */
-function programPatchFor(form: ProgramForm, sections: SectionKey[]): Record<string, unknown> {
+export function programPatchFor(form: ProgramForm, sections: SectionKey[]): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   if (sections.includes("basics")) {
     body.name = form.name.trim();
@@ -2276,7 +2277,7 @@ export function ProgramsTab({
       return;
     }
     // Every partner of this program is emailed when it pauses or closes.
-    if (sections.includes("advanced") && form.status !== baseline?.status && form.status !== "active") {
+    if (sections.includes("advanced") && form.status !== baseline?.status && form.status !== "active" && (baseline?.status !== "draft" || form.status === "archived")) {
       const ask =
         form.status === "archived"
           ? t(
@@ -3234,6 +3235,7 @@ export function ProgramsTab({
                       disabled={!canWritePrograms}
                       onChange={(e) => setField("status", e.target.value as ProgramForm["status"])}
                     >
+                      {baseline?.status === "draft" && <option value="draft">{t("statusLabel.draft", undefined, "Draft")}</option>}
                       <option value="active">{t("ux.statusActive")}</option>
                       <option value="paused">{t("ux.statusPaused")}</option>
                       <option value="archived">{t("console.statusArchived", undefined, "Archived")}</option>

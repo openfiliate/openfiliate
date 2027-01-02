@@ -3103,7 +3103,14 @@ export function registerExtendedRoutes(app: Hono, helpers: ExtendedRouteHelpers)
     // (Paused/archived programs also drop out of the public marketplace automatically.)
     if (body.status && body.status !== existing.status) {
       const notice: "paused" | "archived" | "resumed" | null =
-        body.status === "active" ? "resumed" : body.status === "paused" || body.status === "archived" ? body.status : null;
+        // A draft was never open, so opening it isn't "open again" and setting it to paused stops nothing.
+        existing.status === "draft" && body.status !== "archived"
+          ? null
+          : body.status === "active"
+            ? "resumed"
+            : body.status === "paused" || body.status === "archived"
+              ? body.status
+              : null;
       if (notice) {
         const sendProgramNotices = async () => {
           const partners = (

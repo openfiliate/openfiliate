@@ -35,11 +35,35 @@ describe("a program that isn't active", () => {
       }
     });
 
+  it("opening a draft tells no partner that it is open again; reopening a paused one does", async () => {
+    const sent = () => (w.sq.prepare("SELECT COUNT(*) AS n FROM email_deliveries WHERE template LIKE 'partner.program_%'").get() as { n: number }).n;
+    const to = async (status: string) => {
+      expect((await w.call("PATCH", `/v1/programs/${w.alpha}`, { status })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    w.sq.prepare("UPDATE programs SET status = 'draft' WHERE id = ?").run(w.alpha);
+    await to("active");
+    expect(sent()).toBe(0);
+    await to("paused");
+    await to("active");
+    expect(sent()).toBe(2);
+  });
+
   it("active again: the same calls are accepted", async () => {
     w.sq.prepare("UPDATE programs SET status = 'active' WHERE id = ?").run(w.alpha);
     for (const i of [0, 2]) {
       const [path, body] = calls(w.alpha)[i]!;
       expect((await w.call("POST", path, body, key)).status).toBeLessThan(300);
+    }
+  });
+});
+
+describe("the settings form of a draft", () => {
+  it("keeps the draft when another setting is saved", async () => {
+    const { programPatchFor, programToForm } = await import("../packages/web-app/src/pages/console/OverviewAndPrograms.js");
+    for (const status of ["draft", "active", "paused", "archived"]) {
+      const form = programToForm({ id: "prg_1", name: "Alpha", status } as never);
+      expect(programPatchFor({ ...form, attribution: "first_click" } as never, ["advanced"])).toMatchObject({ status });
     }
   });
 });
